@@ -6,6 +6,7 @@ import { waiverGate } from './_waiver-evidence.mjs';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { stripeMode } from './_stripe.mjs';
 import { getEvent, listEvents, toPublicEvent } from './_events.mjs';
 import { json, readBody } from './_response.mjs';
 import { sameOrigin } from './_security.mjs';
@@ -84,10 +85,6 @@ function configuredCertificate(name) { return Boolean(env(`${name}_BASE64`) || e
 function eventPrefix(eventId) { return String(eventId || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').toUpperCase(); }
 function cents(key) { const value = Number(env(key)); return Number.isInteger(value) && value >= 50 ? value : null; }
 function integer(key, min = 1, max = 100) { const value = Number(env(key)); return Number.isInteger(value) && value >= min && value <= max ? value : null; }
-function stripeMode() {
-  const key = String(env('STRIPE_SECRET_KEY') || '');
-  return key.startsWith('sk_live_') ? 'live' : key.startsWith('sk_test_') ? 'test' : key ? 'configured' : 'missing';
-}
 function itemState(runbook, id) { return runbook.items.find((item) => item.id === id)?.status || 'pending'; }
 function light(id, label, state, detail) { return { id, label, state, detail }; }
 function runbookLight(runbook, id, label, { hard = false } = {}) {
