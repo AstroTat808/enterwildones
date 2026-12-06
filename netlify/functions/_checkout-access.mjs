@@ -19,6 +19,8 @@ function commissioningEmails(eventId) {
   );
 }
 
+export function commissioningEmailCount(eventId){return commissioningEmails(eventId).size;}
+
 export function commissioningCheckoutAllowed(event, invitation, ...trustedEmails) {
   if (!event?.eventId) return false;
   const allowed = commissioningEmails(event.eventId);
