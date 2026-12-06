@@ -1,11 +1,17 @@
+import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
+import { googleWalletConfig } from './_google-wallet.mjs';
+import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
+import { optionalRehearsal, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
+import { waiverGate } from './_waiver-evidence.mjs';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { stripeMode } from './_stripe.mjs';
 import { getEvent, listEvents, toPublicEvent } from './_events.mjs';
 import { json, readBody } from './_response.mjs';
 import { sameOrigin } from './_security.mjs';
-import { STORES } from './_stores.mjs';
-import { listDrinkLedgers } from './_drink-ledger.mjs';
+import { STORES, eventKey } from './_stores.mjs';
+import { listDrinkLedgers, getDrinkLedger } from './_drink-ledger.mjs';
 import { writeAudit } from './_audit.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
 import { admissionCapacity, commissionAdmissionInventory, getAdmissionInventory } from './_admission-inventory.mjs';
@@ -20,13 +26,21 @@ const MANUAL_ITEMS = Object.freeze([
   ['stripe-checkout', 'Stripe sandbox checkout', 'Complete a controlled Stripe sandbox checkout and confirm fulfillment.'],
   ['live-stripe-payment', 'Live Stripe payment', 'After live Stripe is installed, complete one controlled real payment and verify webhook fulfillment, receipt, and ticket issuance.'],
   ['waiver-qr', 'Waiver → QR unlock', 'Sign the waiver and verify the QR becomes available only afterward.'],
-  ['wallet-install', 'Apple Wallet', 'Install the resulting pass on a physical iPhone and open it successfully.'],
+  ['passport-login', 'Passport email authentication', 'Verify a real one-hour, single-use sign-in link and access to the correct guest ticket.'],
+  ['wallet-install', 'Apple Wallet (optional)', 'If enabled, install the pass on a physical iPhone. Browser QR admission remains available without it.'],
+  ['google-wallet-install', 'Google Wallet (optional)', 'If enabled, verify pass issuance and installation. Browser QR admission remains available without it.'],
   ['gate-scan', 'Gate scan', 'Scan the ticket on a physical gate device and verify duplicate-scan handling.'],
   ['drink-package', 'Drink package purchase', 'Purchase a controlled drink package and verify the entitlement.'],
   ['late-stay-addon', 'Late-stay add-on', 'Purchase late checkout / car camping and verify the attendee entitlement and departure time.'],
   ['bartender-redemption', 'Bartender redemption', 'Activate a wristband and redeem credits from the bartender console, including the final credit.'],
   ['refund', 'Admission + add-on refund', 'Refund controlled admission/add-ons and verify ticket and entitlement state.'],
   ['failed-payment', 'Failure drill', 'Exercise cancelled/failed payment behavior without issuing admission.'],
+  ['waiver-legal-approval','Legal waiver approval','Document review of both agreements, the two LLC names, event-specific hazards and Hawaiʻi law.'],
+  ['insurance-confirmed','Insurance and coverage','Verify written coverage for both LLCs, premises, entertainment, alcohol service and late stay; retain confirmation securely.'],
+  ['site-safety-inspection','Site safety inspection','Complete and record parking, walking surfaces, lighting, electrical, fire, weather and emergency-access checks.'],
+  ['safety-briefing','Risk disclosure and safety instructions','Document staff briefing, guest instructions, ability-to-participate measures and escalation procedures.'],
+  ['late-stay-verify','Late-stay waiver and scan','Verify both waivers, active entitlement, photo ID and separate late-stay staff scan.'],
+  ['waiver-archive-restore','Evidence integrity and restore','Verify the configured archive mode and recovery of a synthetic signed agreement; local storage is not independent retention-locking. Record evidence, not personal data.'],
   ['offline-fallback', 'Event-day fallback', 'Verify manual token entry and the documented recovery path if camera/network access fails.']
 ]);
 
@@ -71,31 +85,25 @@ function configuredCertificate(name) { return Boolean(env(`${name}_BASE64`) || e
 function eventPrefix(eventId) { return String(eventId || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').toUpperCase(); }
 function cents(key) { const value = Number(env(key)); return Number.isInteger(value) && value >= 50 ? value : null; }
 function integer(key, min = 1, max = 100) { const value = Number(env(key)); return Number.isInteger(value) && value >= min && value <= max ? value : null; }
-function stripeMode() {
-  const key = String(env('STRIPE_SECRET_KEY') || '');
-  return key.startsWith('sk_live_') ? 'live' : key.startsWith('sk_test_') ? 'test' : key ? 'configured' : 'missing';
-}
 function itemState(runbook, id) { return runbook.items.find((item) => item.id === id)?.status || 'pending'; }
 function light(id, label, state, detail) { return { id, label, state, detail }; }
 function runbookLight(runbook, id, label, { hard = false } = {}) {
   const status = itemState(runbook, id);
-  const state = status === 'passed' ? 'green' : status === 'failed' || hard ? 'red' : 'yellow';
-  return light(id, label, state, status === 'passed' ? 'Passed' : status === 'failed' ? 'Failed — resolve before GO' : 'Pending certification');
+  const optional=optionalRehearsal(id);
+  const state = status === 'passed' ? 'green' : !optional&&(status === 'failed' || hard) ? 'red' : 'yellow';
+  return light(id, label, state, status === 'passed' ? 'Passed' : optional ? 'Optional — not a launch blocker' : status === 'failed' ? 'Failed — resolve before GO' : 'Pending certification');
 }
 
 async function rehearsal(eventId) {
   const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json' }).catch(() => null);
   const saved = stored?.items && typeof stored.items === 'object' ? stored.items : {};
   const items = MANUAL_ITEMS.map(([id, label, detail]) => ({
-    id, label, detail,
+    id, label, detail, optional:optionalRehearsal(id),
     status: ['passed', 'failed'].includes(saved[id]?.status) ? saved[id].status : 'pending',
     note: String(saved[id]?.note || ''),
     updatedAt: saved[id]?.updatedAt || null
   }));
-  const passed = items.filter((item) => item.status === 'passed').length;
-  const failed = items.filter((item) => item.status === 'failed').length;
-  const pending = items.length - passed - failed;
-  return { items, tester: String(stored?.tester || ''), updatedAt: stored?.updatedAt || null, passed, failed, pending, percent: items.length ? Math.round(passed / items.length * 100) : 0, ready: failed === 0 && pending === 0 };
+  return {items,tester:String(stored?.tester||''),updatedAt:stored?.updatedAt||null,...summarizeRehearsal(items)};
 }
 
 function pricingState(eventId, runbook) {
@@ -141,7 +149,7 @@ async function snapshot(event) {
   ]);
   const appById = new Map(apps.map((app) => [app.applicationId, app]));
   const activeTickets = tickets.filter((ticket) => ACTIVE.has(ticket.status));
-  const signed = activeTickets.filter((ticket) => ticket.waiverSignedAt).length;
+  const signed = (await Promise.all(activeTickets.map(ticket=>waiverGate(ticket)))).filter(state=>state.ready).length;
   const checked = activeTickets.filter((ticket) => ticket.status === 'checked_in' || ticket.checkedInAt).length;
   const admissionRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType !== 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
   const addonRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType === 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
@@ -191,20 +199,20 @@ function readiness(event, runbook, inventory, live) {
     bar: configured('WILDONES_BAR_KEY', 'WILDONES_BAR_SESSION_SECRET'),
     passport: configured('WILDONES_PASSPORT_SESSION_SECRET'),
     venue: configured(`WILDONES_${prefix}_VENUE_NAME`, `WILDONES_${prefix}_VENUE_ADDRESS`),
-    wallet: configured('WILDONES_APPLE_PASS_TYPE_ID', 'WILDONES_APPLE_TEAM_ID') && configuredCertificate('WILDONES_APPLE_WWDR_CERT') && configuredCertificate('WILDONES_APPLE_PASS_CERT') && configuredCertificate('WILDONES_APPLE_PASS_KEY')
+    wallet: configured('WILDONES_APPLE_PASS_TYPE_ID', 'WILDONES_APPLE_TEAM_ID') && configuredCertificate('WILDONES_APPLE_WWDR_CERT') && configuredCertificate('WILDONES_APPLE_PASS_CERT') && configuredCertificate('WILDONES_APPLE_PASS_KEY'),
+    googleWallet: Boolean(googleWalletConfig(event.eventId))
   };
   const coreBlockers = [];
-  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
+  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
   const launchBlockers = [...coreBlockers];
   if (!pricing.valuesConfigured) launchBlockers.push('Final pricing values');
   else if (pricing.placeholderDetected) launchBlockers.push('Replace $1.00 commissioning prices');
   if (pricing.valuesConfigured && !pricing.placeholderDetected && !pricing.approved) launchBlockers.push('Final pricing approval');
   if (config.stripe && config.stripeMode !== 'live') launchBlockers.push('Stripe live mode');
-  if (!config.wallet) launchBlockers.push('Apple Wallet signing');
   for (const [id, label] of [
     ['invite-email-delivery', 'Invitation email delivery'],
     ['live-stripe-payment', 'Live Stripe payment test'],
-    ['wallet-install', 'Apple Wallet device install'],
+    ['passport-login', 'Passport email authentication'],
     ['gate-scan', 'Physical gate scan'],
     ['bartender-redemption', 'Bartender redemption'],
     ['refund', 'Refund verification']
@@ -220,22 +228,25 @@ function operationalStatus(ready, live, runbook) {
   const stripeDetail = !config.stripe ? 'Stripe configuration missing' : config.stripeMode === 'live' ? 'Live payments enabled' : `${String(config.stripeMode || 'configured').toUpperCase()} mode — rehearsal only`;
   const fallbackState = itemState(runbook, 'offline-fallback');
   const fallbackLight = light('fallback', 'Fallback drill', fallbackState === 'passed' ? 'green' : fallbackState === 'failed' ? 'red' : 'yellow', fallbackState === 'passed' ? 'Manual recovery path verified' : fallbackState === 'failed' ? 'Fallback drill failed' : 'Manual/offline recovery drill pending');
-  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState !== 'failed';
+  const legalSafetyItems=['waiver-legal-approval','insurance-confirmed','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore'];
+  const legalSafetyReady=legalSafetyItems.every(id=>itemState(runbook,id)==='passed')&&ready.archive?.healthy===true;
+  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady;
   const liveGo = ready.coreReady && config.stripeMode === 'live';
   const launchGo = ready.launchReady && runbook.ready;
   const rehearsalGo = runbook.ready;
-  const physical = ['wallet-install', 'gate-scan', 'bartender-redemption', 'refund', 'offline-fallback'];
+  const physical = ['gate-scan', 'bartender-redemption', 'refund', 'offline-fallback'];
   const physicalPending = physical.filter((id) => itemState(runbook, id) !== 'passed').length;
   return {
     decisions: {
       eventDay: { go: eventDayGo, label: eventDayGo ? 'GO' : 'NO-GO', summary: eventDayGo ? 'Critical event-day systems, payments and waiver gates are green.' : 'One or more event-day gates require action before doors open.' },
       live: { go: liveGo, label: liveGo ? 'GO' : 'NO-GO', summary: liveGo ? 'Core live operations are available.' : 'A critical live-operations dependency is not ready.' },
-      launch: { go: launchGo, label: launchGo ? 'GO' : 'NO-GO', summary: launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments, Wallet and all operational certifications are green.' },
+      launch: { go: launchGo, label: launchGo ? 'GO' : 'NO-GO', summary: launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green.' },
       rehearsal: { go: rehearsalGo, label: rehearsalGo ? 'GO' : 'NO-GO', summary: rehearsalGo ? 'All rehearsal checks are passed.' : `${runbook.failed} failed and ${runbook.pending} pending rehearsal checks remain.` }
     },
     indicators: {
       eventDay: [
         light('gate', 'Gate readiness', config.gate && config.ticketSigning ? 'green' : 'red', config.gate && config.ticketSigning ? 'Scanner credentials + ticket signatures ready' : 'Gate credentials or ticket signing missing'),
+        light('legal-safety','Legal and safety readiness',legalSafetyReady?'green':'red',legalSafetyReady?'All legal, insurance, safety and archive drills passed':'Legal, insurance, safety or archive verification is outstanding'),
         light('waivers', 'Unsigned waivers', unsigned === 0 ? 'green' : 'yellow', unsigned === 0 ? 'All active tickets cleared' : `${unsigned} active ticket${unsigned === 1 ? '' : 's'} still need signatures`),
         light('bar', 'Bartender console', config.bar ? 'green' : 'red', config.bar ? 'Bar credentials configured' : 'Bar credentials missing'),
         light('stripe', 'Stripe', stripeState, stripeDetail),
@@ -255,20 +266,23 @@ function operationalStatus(ready, live, runbook) {
         light('inventory', 'Admission inventory', ready.inventory.ready ? 'green' : 'red', ready.inventory.ready ? `${ready.inventory.remaining} available · ${ready.inventory.held} held · ${ready.inventory.issued} issued` : ready.inventory.error || (ready.inventory.reconciled ? 'Inventory not ready' : 'Ticket records and issued capacity do not match')),
         light('stripe', 'Stripe live mode', config.stripeMode === 'live' ? 'green' : 'red', stripeDetail),
         runbookLight(runbook, 'live-stripe-payment', 'Live payment test', { hard: true }),
-        light('wallet-config', 'Apple Wallet signing', config.wallet ? 'green' : 'red', config.wallet ? 'Pass signing credentials configured' : 'Pass Type ID / Team ID / signing certificates missing'),
-        runbookLight(runbook, 'wallet-install', 'Wallet on iPhone', { hard: true }),
+        light('wallet-config', 'Apple Wallet (optional)', config.wallet ? 'green' : 'yellow', config.wallet ? 'Pass signing credentials configured' : 'Not configured — browser QR remains available'),
+        light('google-wallet-config','Google Wallet (optional)',config.googleWallet?'green':'yellow',config.googleWallet?'Pass issuance configured':'Not configured — browser QR remains available'),
+        runbookLight(runbook, 'wallet-install', 'Apple Wallet device test'),
+        runbookLight(runbook, 'google-wallet-install', 'Google Wallet device test'),
         runbookLight(runbook, 'invite-email-delivery', 'Invite email delivery', { hard: true }),
         runbookLight(runbook, 'gate-scan', 'Physical gate scan', { hard: true }),
         runbookLight(runbook, 'bartender-redemption', 'Bartender redemption', { hard: true }),
         runbookLight(runbook, 'refund', 'Refund verification', { hard: true }),
         light('rehearsal', 'Complete rehearsal', runbook.ready ? 'green' : 'red', `${runbook.passed} passed · ${runbook.failed} failed · ${runbook.pending} pending`),
-        light('physical', 'Physical certification', physicalPending === 0 ? 'green' : 'red', physicalPending === 0 ? 'Wallet, gate, bartender, refund and fallback verified' : `${physicalPending} physical certification check${physicalPending === 1 ? '' : 's'} remain`)
+        light('physical', 'Physical certification', physicalPending === 0 ? 'green' : 'red', physicalPending === 0 ? 'Gate, bartender, refund and fallback verified' : `${physicalPending} physical certification check${physicalPending === 1 ? '' : 's'} remain`)
       ],
       rehearsal: [
         runbookLight(runbook, 'pricing-approved', 'Final pricing'),
         runbookLight(runbook, 'invite-email-delivery', 'Invite email delivery'),
         runbookLight(runbook, 'live-stripe-payment', 'Live Stripe payment'),
-        runbookLight(runbook, 'wallet-install', 'Apple Wallet'),
+        runbookLight(runbook, 'wallet-install', 'Apple Wallet (optional)'),
+        runbookLight(runbook, 'google-wallet-install', 'Google Wallet (optional)'),
         runbookLight(runbook, 'gate-scan', 'Gate scan'),
         runbookLight(runbook, 'bartender-redemption', 'Bartender redemption'),
         runbookLight(runbook, 'refund', 'Refund test'),
@@ -285,9 +299,25 @@ export default async (req) => {
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
   const event = getEvent(eventId);
   if (!event) return json({ error: 'Unknown event.' }, 400);
+  const publishedProduction=globalThis.Netlify?.context?.deploy?.context==='production'&&url.origin==='https://enterwildones.com';
+  if(req.method==='GET'&&url.searchParams.has('commissioningTicket')){
+    if(!publishedProduction||eventId!=='aureva-2026')return json({error:'Controlled order verification is restricted to published AUREVA production.'},403);
+    const ticketId=url.searchParams.get('commissioningTicket')||'';
+    if(!/^WLD-AUR-TKT-[A-F0-9]{16}$/i.test(ticketId))return json({error:'Enter a valid AUREVA ticket ID.'},400);
+    try{
+      const read=(name,id)=>blobStore(name).get(eventKey(eventId,id),{type:'json',consistency:'strong'});
+      const ticket=await read(STORES.tickets,ticketId);
+      if(!ticket||ticket.eventId!==eventId||ticket.ticketId!==ticketId||!ticket.applicationId||!ticket.invitationId||!ticket.userId)return json({error:'Controlled test ticket not found.'},404);
+      const [app,invitation]=await Promise.all([read(STORES.applications,ticket.applicationId),read(STORES.invitations,ticket.invitationId)]);
+      if(!app||app.eventId!==eventId||app.applicationId!==ticket.applicationId||app.userId!==ticket.userId||!invitation||invitation.eventId!==eventId||invitation.invitationId!==ticket.invitationId||invitation.userId!==ticket.userId||invitation.applicationId!==ticket.applicationId||!commissioningCheckoutAllowed(event,null,app.email))return json({error:'Ticket is not linked to a currently allowlisted commissioning identity.'},403);
+      const [payment,drink,late,ledger,waiver]=await Promise.all([
+        ticket.paymentId?read(STORES.payments,ticket.paymentId):null,read(STORES.entitlements,ticketId+'/drink_package'),read(STORES.entitlements,ticketId+'/late_stay'),getDrinkLedger(eventId,ticketId),waiverGate(ticket)
+      ]);
+      return json({evidence:commissioningOrderEvidence({ticket,payment,invitation,drink,late,ledger,waiver}),generatedAt:new Date().toISOString()});
+    }catch{return json({error:'Controlled order evidence could not be verified.'},503);}
+  }
   if (req.method === 'GET' && url.searchParams.get('audit') === '1') {
-    if (globalThis.Netlify?.context?.deploy?.context !== 'production' ||
-        url.hostname !== 'enterwildones.com') return json({
+    if (!publishedProduction) return json({
       error:'Historical ticket auditing is restricted to the published production site.'
     },403);
     // Admin-only complete read of event-scoped production Blobs. This endpoint is
@@ -306,6 +336,9 @@ export default async (req) => {
   if (req.method === 'GET') {
     const [live, runbook, inventory] = await Promise.all([snapshot(event), rehearsal(eventId), getAdmissionInventory(eventId)]);
     const ready = readiness(event, runbook, inventory, live);
+    ready.archive=await archiveHealth();
+    ready.commissioning=commissioningPlan(event,ready.pricing,ready.inventory,commissioningEmailCount(eventId));
+    if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
     return json({ event: toPublicEvent(event), events: listEvents({ includeHidden: true }).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
@@ -313,6 +346,13 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
+  if(body.action==='verify_archive'){
+    if(!publishedProduction||req.headers.get('origin')!==url.origin||body.confirmation!=='VERIFY STORAGE')return json({error:'Explicit same-origin production archive verification confirmation required.'},403);
+    try{await runArchiveDrill();const archive=await archiveHealth();if(!archive.healthy)throw new Error('Archive not healthy');
+      await writeAudit({eventId,action:'waiver.archive_drill',actor:'admin',targetType:'event',targetId:eventId,detail:{mode:archive.mode,ok:true},strict:true});
+      return json({ok:true,archive});
+    }catch{return json({error:'Archive verification failed; no rehearsal approval recorded.'},503);}
+  }
   const store = blobStore(REHEARSAL_STORE);
   const current = await store.get(eventId, { type: 'json' }).catch(() => null) || { eventId, items: {} };
   const now = new Date().toISOString();

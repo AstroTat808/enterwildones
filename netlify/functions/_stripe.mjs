@@ -4,6 +4,15 @@ import { env } from './_env.mjs';
 function safeEqual(a = '', b = '') { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); }
 export function stripeConfigured() { return Boolean(env('STRIPE_SECRET_KEY') && env('STRIPE_WEBHOOK_SECRET')); }
 
+// Recognize standard and restricted server-side Stripe keys. Prefix recognition
+// is not evidence of account activation or successful payment processing.
+export function stripeMode(key = env('STRIPE_SECRET_KEY')) {
+  const value = String(key || '');
+  if (/^(?:sk|rk)_live_.+$/.test(value)) return 'live';
+  if (/^(?:sk|rk)_test_.+$/.test(value)) return 'test';
+  return value ? 'configured' : 'missing';
+}
+
 // Stripe will reject an idempotency key reused with even one changed field.
 // Bind each new checkout attempt to the exact request payload (including the
 // signed return URL, price and expiration). Retrying an identical payload

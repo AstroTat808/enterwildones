@@ -10,6 +10,7 @@ import { verifyTurnstile } from './_turnstile.mjs';
 async function rate(req,email){const store=blobStore(STORES.rateLimits),key=`passport-login/${sha256(`${clientIp(req)}|${email}`)}`,now=Date.now(),old=await store.get(key,{type:'json'}).catch(()=>null),state=old&&Number(old.windowStart)>now-3600000?old:{windowStart:now,count:0};if(Number(state.count)>=5)return false;await store.setJSON(key,{windowStart:state.windowStart,count:Number(state.count)+1,updatedAt:now});return true;}
 async function send(email,token){
   const site=(env('WILDONES_SITE_URL')||'https://enterwildones.com').replace(/\/$/,'');
+  if(site!=='https://enterwildones.com')throw new Error('Passport production URL is not configured correctly.');
   const link=`${site}/passport/verify?token=${encodeURIComponent(token)}`;
   if(!env('RESEND_API_KEY')||!env('WILDONES_EMAIL_FROM'))throw new Error('Passport email is not configured.');
   const mail=renderPassportSignInEmail({

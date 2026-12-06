@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkoutIdempotencyKey, stripePost } from '../netlify/functions/_stripe.mjs';
+import { checkoutIdempotencyKey, stripePost, stripeMode } from '../netlify/functions/_stripe.mjs';
+
+// Synthetic prefixes only: no credentials or Stripe requests are required.
+for (const [value, expected] of [
+  ['rk_live_fixture', 'live'], ['sk_live_fixture', 'live'],
+  ['rk_test_fixture', 'test'], ['sk_test_fixture', 'test'],
+  ['pk_live_fixture', 'configured'], ['whsec_fixture', 'configured'],
+  ['rk_live_', 'configured'], ['sk_test_', 'configured'], ['', 'missing'], [null, 'missing']
+]) assert.equal(stripeMode(value), expected);
+const readinessSource = await readFile(new URL('../netlify/functions/admin-readiness.mjs', import.meta.url), 'utf8');
+assert.ok(readinessSource.includes("import { stripeMode } from './_stripe.mjs';"));
+assert.ok(readinessSource.includes('stripeMode: stripeMode()'));
 
 const scope = 'wildones-aureva-2026-example-invitation-1';
 const params = {
