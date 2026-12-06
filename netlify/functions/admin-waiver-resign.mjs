@@ -5,7 +5,7 @@ import { blobStore } from './_blob-store.mjs';
 import { listEvents,getEvent } from './_events.mjs';
 import { STORES,eventKey } from './_stores.mjs';
 import { waiverGate,disclosureInfo } from './_waiver-evidence.mjs';
-import { archiveHealth,wormRequired } from './_worm-archive.mjs';
+import { archiveHealth } from './_worm-archive.mjs';
 import { trackedEmail,maskEmail } from './_email-service.mjs';
 import { renderBrandedNoticeEmail } from './_mail-templates.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -18,7 +18,7 @@ const ticketPattern=/^WLD-[A-Z]{3}-TKT-[A-F0-9]{16}$/;
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow,noarchive','X-Content-Type-Options':'nosniff'};
 function page(title,body){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title><style>body{background:#100d08;color:#fffaf0;font:16px/1.6 system-ui;margin:0}main{max-width:960px;margin:auto;padding:24px}a{color:#e8c78b}article{padding:16px;border:1px solid #69563b;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}input,select,button{font:inherit;max-width:100%;padding:8px;box-sizing:border-box}label{display:block;margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><main><nav><a href="/admin/overview">Master Admin</a> · <a href="/admin/waivers">Waivers</a></nav><h1>'+esc(title)+'</h1>'+body+'</main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 function campaignVersion(eventId){const d=disclosureInfo(eventId);return d.participant.waiverTextHash+'-'+d.late_stay.waiverTextHash;}
-function enabled(eventId){return globalThis.Netlify?.context?.deploy?.context==='production'&&wormRequired()&&env('WILDONES_WAIVER_RESIGN_APPROVED_EVENT')===eventId&&env('WILDONES_WAIVER_RESIGN_APPROVED_VERSION')===campaignVersion(eventId);}
+function enabled(eventId){return globalThis.Netlify?.context?.deploy?.context==='production'&&env('WILDONES_WAIVER_RESIGN_APPROVED_EVENT')===eventId&&env('WILDONES_WAIVER_RESIGN_APPROVED_VERSION')===campaignVersion(eventId);}
 function render(event,app,ticket,state,site){
   const late=state.lateRequired&&!state.lateSigned;
   return renderBrandedNoticeEmail({

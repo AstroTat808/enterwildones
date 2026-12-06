@@ -34,7 +34,7 @@ const MANUAL_ITEMS = Object.freeze([
   ['site-safety-inspection','Site safety inspection','Complete and record parking, walking surfaces, lighting, electrical, fire, weather and emergency-access checks.'],
   ['safety-briefing','Risk disclosure and safety instructions','Document staff briefing, guest instructions, ability-to-participate measures and escalation procedures.'],
   ['late-stay-verify','Late-stay waiver and scan','Verify both waivers, active entitlement, photo ID and separate late-stay staff scan.'],
-  ['waiver-archive-restore','Independent retention and restore','Verify retention-locked archive and recovery of a synthetic signed agreement; record evidence, not personal data.'],
+  ['waiver-archive-restore','Evidence integrity and restore','Verify the configured archive mode and recovery of a synthetic signed agreement; local storage is not independent retention-locking. Record evidence, not personal data.'],
   ['offline-fallback', 'Event-day fallback', 'Verify manual token entry and the documented recovery path if camera/network access fails.']
 ]);
 
@@ -318,7 +318,7 @@ export default async (req) => {
     const [live, runbook, inventory] = await Promise.all([snapshot(event), rehearsal(eventId), getAdmissionInventory(eventId)]);
     const ready = readiness(event, runbook, inventory, live);
     ready.archive=await archiveHealth();
-    if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Independent archive recovery verification missing or stale'])];}
+    if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
     return json({ event: toPublicEvent(event), events: listEvents({ includeHidden: true }).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);

@@ -5,7 +5,7 @@ import { blobStore } from './_blob-store.mjs';
 import { listEvents,getEvent } from './_events.mjs';
 import { STORES,eventKey,sha256 } from './_stores.mjs';
 import { archiveDigest } from './_waiver-evidence.mjs';
-import { archiveLocked,lockedReceipt,restoreLocked,wormRequired } from './_worm-archive.mjs';
+import { archiveEvidence,verifyEvidence,restoreLocked,wormRequired,archiveMode } from './_worm-archive.mjs';
 import { writeAudit } from './_audit.mjs';
 import { json,readBody } from './_response.mjs';
 const INCIDENTS='wildones-legal-incidents';
@@ -27,7 +27,7 @@ async function storeReport(eventId,incidentId,key,fields){
   const saved=await store.get(key,{type:'json'});
   if(!saved||saved.eventId!==eventId||saved.incidentId!==incidentId||Object.keys(fields).some(k=>saved[k]!==fields[k]))throw new Error('Incident identity or duplicate submission conflict');
   // Local record remains recoverable if a remote write fails; never label it locked.
-  await archiveLocked(scope(eventId,incidentId),saved);
+  await archiveEvidence(scope(eventId,incidentId),saved);
   return saved;
 }
 async function recordsFor(eventId,incidentId){
@@ -43,7 +43,8 @@ async function incidentEvidence(eventId,incidentId,records){
   for(const record of records){
     const digest=archiveDigest(record);
     const copies=wormRequired()?await restoreLocked(scope(eventId,incidentId),digest):null;
-    incidents.push({digest,record,independentCopies:copies});
+    if(!await verifyEvidence(scope(eventId,incidentId),digest))throw new Error('Incident archive verification failed');
+    incidents.push({digest,record,archiveVerified:true,independentCopies:copies});
   }
   const waivers=[];
   const ticketId=records[0].ticketId;
@@ -54,7 +55,7 @@ async function incidentEvidence(eventId,incidentId,records){
       const digest=key.slice(prefix.length),record=await store.get(key,{type:'json'});
       if(!record||record.eventId!==eventId||record.ticketId!==ticketId||archiveDigest(record)!==digest)throw new Error('Related waiver integrity failed');
       const copies=wormRequired()?await restoreLocked('waivers/'+eventId+'/'+ticketId,digest):null;
-      waivers.push({digest,record,exactTextAvailable:typeof record.waiverText==='string'&&sha256(record.waiverText)===record.waiverTextHash,independentCopies:copies});
+      waivers.push({digest,record,archiveVerified:await verifyEvidence('waivers/'+eventId+'/'+ticketId,digest),exactTextAvailable:typeof record.waiverText==='string'&&sha256(record.waiverText)===record.waiverTextHash,independentCopies:copies});
     }
     const currentStore=blobStore(STORES.waivers);
     for(const suffix of ['', '/late_stay']){
@@ -69,7 +70,7 @@ async function incidentEvidence(eventId,incidentId,records){
     if(!r||r.eventId!==eventId)throw new Error('Audit history incomplete');
     if((r.targetType==='incident'&&r.targetId===incidentId)||(ticketId&&r.targetType==='ticket'&&r.targetId===ticketId&&/^(waiver\.|ticket\.checked_in)/.test(r.action)))audit.push(r);
   }
-  return {schema:'wildones-incident-evidence-v1',eventId,incidentId,exportedAt:new Date().toISOString(),incidents,waivers,audit,limitations:'Original JSON and record digests are the evidence. No claim is made that historical text was retained where it is absent. Audit entries are application records.'};
+  return {schema:'wildones-incident-evidence-v1',eventId,incidentId,exportedAt:new Date().toISOString(),archiveMode:archiveMode(),incidents,waivers,audit,limitations:'Original JSON and record digests are the evidence. No claim is made that historical text was retained where it is absent. Audit entries are application records. Local verified storage is not independent retention-locked storage.'};
 }
 export default async req=>{
   if(!isAdmin(req))return json({error:'Unauthorized.'},401);
@@ -87,7 +88,7 @@ export default async req=>{
       if(action==='retry_archive'){
         const records=await recordsFor(eventId,incidentId);
         if(!records.length)return json({error:'Incident not found.'},404);
-        for(const r of records)await archiveLocked(scope(eventId,incidentId),r);
+        for(const r of records)await archiveEvidence(scope(eventId,incidentId),r);
         await writeAudit({eventId,action:'incident.archive_retried',actor:'admin',targetType:'incident',targetId:incidentId,strict:true});
       }else if(action==='create'){
         let fields;
@@ -119,8 +120,8 @@ export default async req=>{
         return new Response(JSON.stringify({manifestSha256:digest,evidence},null,2),{headers:{...headers,'Content-Type':'application/json','Content-Disposition':'attachment; filename="incident-'+incidentId+'-evidence.json"'}});
       }
       await writeAudit({eventId,action:'incident.viewed',actor:'admin',targetType:'incident',targetId:incidentId,strict:true});
-      const states=await Promise.all(records.map(async r=>({r,locked:wormRequired()&&await lockedReceipt(scope(eventId,incidentId),archiveDigest(r))})));
-      return page('Incident '+incidentId,'<p>'+esc(event.name)+' · Confidential. Do not copy to public channels.</p>'+states.map(({r,locked})=>'<article class="card"><strong>'+esc(r.kind)+' · '+(locked?'Dual archive receipt recorded':'Independent archive not verified')+'</strong><p>Recorded UTC: '+esc(r.recordedAt)+'</p><pre>'+esc(JSON.stringify(r,null,2))+'</pre><p>SHA-256: '+esc(archiveDigest(r))+'</p></article>').join('')+'<p><a href="'+esc(urlFor(eventId,incidentId,'json'))+'">Export incident and linked waiver evidence (JSON)</a></p><form method="post"><input type="hidden" name="eventId" value="'+esc(eventId)+'"><input type="hidden" name="incidentId" value="'+incidentId+'"><input type="hidden" name="action" value="retry_archive"><button>Retry independent archive</button></form><form method="post" class="card"><h2>Append follow-up</h2><input type="hidden" name="eventId" value="'+esc(eventId)+'"><input type="hidden" name="incidentId" value="'+incidentId+'"><input type="hidden" name="entryId" value="'+randomUUID()+'"><input type="hidden" name="action" value="followup"><label>Reporter (self-reported name)<input name="reporter" maxlength="120" required></label><label>Additional facts or correction (original remains unchanged)<textarea name="note" maxlength="8000" required></textarea></label><button>Append and preserve</button></form>');
+      const states=await Promise.all(records.map(async r=>({r,verified:await verifyEvidence(scope(eventId,incidentId),archiveDigest(r))})));
+      return page('Incident '+incidentId,'<p>'+esc(event.name)+' · Confidential. Do not copy to public channels.</p>'+states.map(({r,verified})=>'<article class="card"><strong>'+esc(r.kind)+' · '+(verified?(wormRequired()?'Dual archive receipt recorded':'Local evidence copy verified; not independently immutable'):'Archive not verified')+'</strong><p>Recorded UTC: '+esc(r.recordedAt)+'</p><pre>'+esc(JSON.stringify(r,null,2))+'</pre><p>SHA-256: '+esc(archiveDigest(r))+'</p></article>').join('')+'<p><a href="'+esc(urlFor(eventId,incidentId,'json'))+'">Export incident and linked waiver evidence (JSON)</a></p><form method="post"><input type="hidden" name="eventId" value="'+esc(eventId)+'"><input type="hidden" name="incidentId" value="'+incidentId+'"><input type="hidden" name="action" value="retry_archive"><button>Retry evidence archive</button></form><form method="post" class="card"><h2>Append follow-up</h2><input type="hidden" name="eventId" value="'+esc(eventId)+'"><input type="hidden" name="incidentId" value="'+incidentId+'"><input type="hidden" name="entryId" value="'+randomUUID()+'"><input type="hidden" name="action" value="followup"><label>Reporter (self-reported name)<input name="reporter" maxlength="120" required></label><label>Additional facts or correction (original remains unchanged)<textarea name="note" maxlength="8000" required></textarea></label><button>Append and preserve</button></form>');
     }
     await writeAudit({eventId,action:'incident.register_accessed',actor:'admin',targetType:'event',targetId:eventId,strict:true});
     const store=blobStore(INCIDENTS),listed=await store.list({prefix:eventId+'/'});

@@ -1,5 +1,5 @@
 import { waiverPdfResponse } from './_waiver-pdf.mjs';
-import { wormRequired,restoreLocked } from './_worm-archive.mjs';
+import { wormRequired,restoreLocked,verifyEvidence,archiveMode } from './_worm-archive.mjs';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { listEvents,getEvent } from './_events.mjs';
@@ -43,10 +43,12 @@ export default async req=>{
       const record=await readArchive(eventId,ticketId,digest);
       if(!record)return json({error:'Evidence missing or archive digest mismatch.'},404);
       if(typeof record.waiverText==='string'&&!integrity(record))return json({error:'Waiver text hash mismatch.'},409);
-      const independentCopies=wormRequired()?await restoreLocked('waivers/'+eventId+'/'+ticketId,digest):null;
+      const scope='waivers/'+eventId+'/'+ticketId;
+      const archiveVerified=await verifyEvidence(scope,digest);
+      const independentCopies=wormRequired()?await restoreLocked(scope,digest):null;
       await writeAudit({eventId,action:'waiver.evidence_accessed',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{digest,format:['json','pdf'].includes(format)?format:'print'},strict:true});
       if(format==='pdf')return waiverPdfResponse(record,digest);
-      if(format==='json')return new Response(JSON.stringify({archiveDigest:digest,record,independentCopies},null,2),{headers:{...headers,'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="waiver-'+digest+'.json"'}});
+      if(format==='json')return new Response(JSON.stringify({archiveDigest:digest,record,archiveMode:archiveMode(),archiveVerified,independentCopies},null,2),{headers:{...headers,'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="waiver-'+digest+'.json"'}});
       const text=integrity(record)?record.waiverText:'Historical record: the exact accepted text was not retained. Do not represent this as a complete signed agreement.';
       return page('Signed waiver evidence · '+event.name,'<article><p class="notice">'+(integrity(record)?'Text and archive digest verified. Electronic signature evidence, not a certificate-based PDF signature.':'Historical metadata only; exact text unavailable.')+'</p><p><strong>Signer:</strong> '+esc(record.signerName)+'<br><strong>Signed UTC:</strong> '+esc(record.signedAt)+'<br><strong>Ticket:</strong> '+esc(ticketId)+'<br><strong>Version:</strong> '+esc(record.waiverVersion)+'<br><strong>Agreement type:</strong> '+esc(record.kind||'participant')+'</p><p><strong>Text SHA-256:</strong> <code>'+esc(record.waiverTextHash)+'</code><br><strong>Record SHA-256:</strong> <code>'+esc(digest)+'</code></p><hr>'+text.split('\n\n').map(x=>'<p>'+esc(x)+'</p>').join('')+'<p class="no-print">Use your browser Print / Save as PDF. <a href="'+esc(link(eventId,ticketId,digest,'json'))+'">Download original evidence JSON</a> · <a href="'+esc(link(eventId,ticketId,digest,'pdf'))+'">Download signed PDF</a></p></article>');
     }
@@ -58,7 +60,7 @@ export default async req=>{
       const state=ticket?await waiverGate(ticket):null;
       const current=state?[state.base,state.late].filter(Boolean):[];
       const legacy=current.filter(r=>!history.some(h=>h.digest===archiveDigest(r)));
-      return page('Waiver history · '+event.name,'<p>Ticket: <code>'+esc(ticketId)+'</code></p><p>Entry status: '+(state?.ready?'CURRENT AGREEMENTS RECORDED':'NOT READY / HISTORICAL')+'</p><p class="notice">Archive entries are conditionally create-only locally. Independent version-locked receipts require verification in the archive reconciliation view. Legacy unarchived signatures: '+legacy.length+'. <a href="/admin/waiver-archive?'+esc(new URLSearchParams({eventId,ticketId}))+'">Reconcile historical archives</a></p><div class="table"><table><thead><tr><th>Agreement</th><th>Signer</th><th>Signed UTC</th><th>Version</th><th>Integrity</th><th>Evidence</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(h.kind)+'</td><td>'+esc(h.name)+'</td><td>'+esc(h.signedAt)+'</td><td>'+esc(h.version)+'</td><td>'+(h.verified?'Verified':'Metadata only')+'</td><td><a href="'+esc(link(eventId,ticketId,h.digest))+'">Printable copy</a> · <a href="'+esc(link(eventId,ticketId,h.digest,'json'))+'">JSON</a> · <a href="'+esc(link(eventId,ticketId,h.digest,'pdf'))+'">PDF</a></td></tr>').join('')+'</tbody></table></div>');
+      return page('Waiver history · '+event.name,'<p>Ticket: <code>'+esc(ticketId)+'</code></p><p>Entry status: '+(state?.ready?'CURRENT AGREEMENTS RECORDED':'NOT READY / HISTORICAL')+'</p><p class="notice">Archive entries are conditionally create-only locally. Local evidence is hash-verified, not independently immutable. Independent version-locked receipts are available only in independent mode. Use archive reconciliation to verify or preserve historical records. Legacy unarchived signatures: '+legacy.length+'. <a href="/admin/waiver-archive?'+esc(new URLSearchParams({eventId,ticketId}))+'">Reconcile historical archives</a></p><div class="table"><table><thead><tr><th>Agreement</th><th>Signer</th><th>Signed UTC</th><th>Version</th><th>Integrity</th><th>Evidence</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(h.kind)+'</td><td>'+esc(h.name)+'</td><td>'+esc(h.signedAt)+'</td><td>'+esc(h.version)+'</td><td>'+(h.verified?'Verified':'Metadata only')+'</td><td><a href="'+esc(link(eventId,ticketId,h.digest))+'">Printable copy</a> · <a href="'+esc(link(eventId,ticketId,h.digest,'json'))+'">JSON</a> · <a href="'+esc(link(eventId,ticketId,h.digest,'pdf'))+'">PDF</a></td></tr>').join('')+'</tbody></table></div>');
     }
     await writeAudit({eventId,action:'waiver.dashboard_accessed',actor:'admin',targetType:'event',targetId:eventId,strict:true});
     const store=blobStore(STORES.tickets),{blobs}=await store.list({prefix:eventId+'/'});
