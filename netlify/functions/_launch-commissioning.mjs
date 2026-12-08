@@ -10,10 +10,12 @@ export function summarizeRehearsal(items){
     percent:required.length?Math.round(passed/required.length*100):0,ready:required.length>0&&failed===0&&pending===0};
 }
 export const AUREVA_COMMISSIONING_ORDER=Object.freeze({admissionCents:5500,drinkCents:7500,lateStayCents:2500,credits:6,totalCents:15500,departureTime:'10:00 AM'});
+// Accept the canonical configured tier label and its original short display alias.
+const firstLightName=value=>['first light','first light release'].includes(String(value||'').trim().toLowerCase());
 export function commissioningPlan(event,pricing,inventory,allowlistCount){
   const expected=AUREVA_COMMISSIONING_ORDER;
   const exact=event.eventId==='aureva-2026'&&pricing.ticketPriceCents===expected.admissionCents&&
-    String(pricing.ticketOffer?.name||'').trim().toLowerCase()==='first light'&&
+    firstLightName(pricing.ticketOffer?.name)&&
     pricing.drinkPackagePriceCents===expected.drinkCents&&pricing.lateStayPriceCents===expected.lateStayCents&&
     pricing.drinkPackageCredits===expected.credits&&pricing.lateStayDepartureTime===expected.departureTime;
   return {applicable:event.eventId==='aureva-2026',expected,exactPricing:exact,
@@ -32,7 +34,7 @@ export function commissioningOrderEvidence({ticket,payment,invitation,drink,late
   const d=selected.find(x=>x.addonType==='drink_package'),l=selected.find(x=>x.addonType==='late_stay');
   const exactOrder=linked&&Number(payment.admissionPriceCents)===e.admissionCents&&
     Number(payment.amountTotal)===e.totalCents&&String(payment.currency).toLowerCase()==='usd'&&
-    String(ticket.ticketTierName||'').trim().toLowerCase()==='first light'&&Number(ticket.ticketPriceCents)===e.admissionCents&&
+    firstLightName(ticket.ticketTierName)&&Number(ticket.ticketPriceCents)===e.admissionCents&&
     selected.length===2&&d?.priceCents===e.drinkCents&&d?.credits===e.credits&&
     l?.priceCents===e.lateStayCents&&l?.departureTime===e.departureTime;
   const paid=exactOrder&&payment.status==='paid'&&payment.paymentStatus==='paid'&&['paid','checked_in'].includes(ticket.status);

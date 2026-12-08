@@ -12,6 +12,8 @@ assert.equal(summarizeRehearsal([{id:'wallet-install',status:'passed'}]).ready,f
 const event={eventId:'aureva-2026',ticketSalesOpen:false};
 const pricing={ticketPriceCents:5500,ticketOffer:{name:'First Light'},drinkPackagePriceCents:7500,lateStayPriceCents:2500,drinkPackageCredits:6,lateStayDepartureTime:'10:00 AM'};
 assert.equal(commissioningPlan(event,pricing,{ready:true},1).checkoutReady,true);
+assert.equal(commissioningPlan(event,{...pricing,ticketOffer:{...pricing.ticketOffer,name:'FIRST LIGHT RELEASE'}},{ready:true},1).checkoutReady,true);
+assert.equal(commissioningPlan(event,{...pricing,ticketOffer:{...pricing.ticketOffer,name:'FULL RADIANCE RELEASE'}},{ready:true},1).checkoutReady,false);
 for(const plan of [commissioningPlan({...event,ticketSalesOpen:true},pricing,{ready:true},1),commissioningPlan(event,{...pricing,ticketPriceCents:7000},{ready:true},1),commissioningPlan(event,pricing,{ready:false},1),commissioningPlan(event,pricing,{ready:true},0)])assert.equal(plan.checkoutReady,false);
 const ticket={eventId:event.eventId,ticketId:'WLD-AUR-TKT-1234567890ABCDEF',userId:'qa-user',invitationId:'qa-invite',applicationId:'qa-app',paymentId:'cs_test_qa',ticketSource:'stripe',ticketTierName:'First Light',ticketPriceCents:5500,status:'checked_in',checkedInAt:'2027-01-23T19:00:00-10:00'};
 const identity={eventId:ticket.eventId,ticketId:ticket.ticketId,userId:ticket.userId};
@@ -25,6 +27,8 @@ const input={ticket,payment,invitation,drink,late,ledger,waiver};
 const result=commissioningOrderEvidence(input);
 assert.ok(result.exactOrder&&result.paidRecorded&&result.drinkActive&&result.lateActive&&result.admissionEligible&&result.checkedIn&&result.wristbandActivated);
 assert.equal(result.creditsRemaining,0);
+assert.equal(commissioningOrderEvidence({...input,ticket:{...ticket,ticketTierName:'FIRST LIGHT RELEASE'}}).exactOrder,true);
+assert.equal(commissioningOrderEvidence({...input,ticket:{...ticket,ticketTierName:'FULL RADIANCE RELEASE'}}).exactOrder,false);
 assert.equal(commissioningOrderEvidence({...input,payment:{...payment,amountTotal:17000}}).exactOrder,false);
 assert.equal(commissioningOrderEvidence({...input,waiver:{...waiver,ready:false,lateSigned:false}}).admissionEligible,false);
 assert.equal(commissioningOrderEvidence({...input,ticket:{...ticket,status:'refunded'}}).paidRecorded,false);
