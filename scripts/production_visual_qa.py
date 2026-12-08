@@ -946,7 +946,7 @@ def smoke_mode():
   except Exception:ok=False
   checks.append({"path":path,"status":s,"ok":ok})
   if not ok:fail.append(path+" event config failed")
- for path,expected in [("/api/admin/overview",{401,403}),("/api/admin/operations",{401,403}),("/api/ticket/addons?token=invalid",{400,401,403}),("/ticket?token=invalid",{400,401,403}),("/api/check-in",{401,403}),("/api/bar",{401,403})]:
+ for path,expected in [("/api/admin/overview",{401,403}),("/api/admin/operations",{401,403}),("/admin/passport-identity",{401,403}),("/api/ticket/addons?token=invalid",{400,401,403}),("/ticket?token=invalid",{400,401,403}),("/api/check-in",{401,403}),("/api/bar",{401,403})]:
   s,h,b=get(path);ok=s in expected;checks.append({"path":path,"status":s,"expected":sorted(expected),"ok":ok})
   if not ok:fail.append(path+" did not fail closed")
  for path,private in [("/",False),("/passport",True),("/admin",True),("/ticket-access",True),("/check-in",True)]:

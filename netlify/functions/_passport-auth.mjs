@@ -4,7 +4,7 @@ import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { PASSPORT_MAGIC_LINK_TTL_SECONDS } from './_passport-link-policy.mjs';
 import { parseCookies } from './_security.mjs';
-import { STORES,emailIndexKey,userKey } from './_stores.mjs';
+import { STORES,emailIndexKey,normalizedEmail,userKey } from './_stores.mjs';
 
 function databaseUrl(){const url=env('DATABASE_URL');if(!url)throw new Error('DATABASE_URL is not configured.');return url;}
 function getSql(){return neon(databaseUrl());}
@@ -16,7 +16,7 @@ function safeEqual(a='',b=''){const x=Buffer.from(String(a)),y=Buffer.from(Strin
 function sign(payload){return createHmac('sha256',secret()).update(payload).digest('base64url');}
 function encode(value){return Buffer.from(JSON.stringify(value)).toString('base64url');}
 function decode(value){return JSON.parse(Buffer.from(value,'base64url').toString('utf8'));}
-export async function findUserByEmail(email=''){const indexes=blobStore(STORES.userIndexes),ref=await indexes.get(emailIndexKey(email),{type:'json'}).catch(()=>null);if(!ref?.userId)return null;return blobStore(STORES.users).get(userKey(ref.userId),{type:'json'}).catch(()=>null);}
+export async function findUserByEmail(email=''){const e=normalizedEmail(email),indexes=blobStore(STORES.userIndexes),ref=await indexes.get(emailIndexKey(e),{type:'json',consistency:'strong'});if(!ref?.userId)return null;const user=await blobStore(STORES.users).get(userKey(ref.userId),{type:'json',consistency:'strong'});return user&&user.userId===ref.userId&&user.email===e?user:null;}
 export async function createMagicLink(user){if(!secret())throw new Error('Passport session secret is not configured.');const tokenId=randomBytes(24).toString('base64url'),expiresAt=new Date(Date.now()+PASSPORT_MAGIC_LINK_TTL_SECONDS*1000);const sql=getSql();await sql`INSERT INTO wildones_passport_magic_links(token_id,user_id,email,expires_at) VALUES(${tokenId},${user.userId},${user.email},${expiresAt.toISOString()})`;const payload=encode({v:1,typ:'wildones-passport-magic',tokenId,userId:user.userId,email:user.email,exp:Math.floor(expiresAt.getTime()/1000)});return `${payload}.${sign(payload)}`;}
 export async function consumeMagicLink(token=''){if(!secret()||!String(token).includes('.'))return null;const[p,s]=String(token).split('.',2);if(!safeEqual(s,sign(p)))return null;let data;try{data=decode(p);}catch{return null;}if(data.v!==1||data.typ!=='wildones-passport-magic'||Number(data.exp)<=Math.floor(Date.now()/1000))return null;const pool=new Pool({connectionString:databaseUrl(),connectionTimeoutMillis:10000});// Keep the connection inside this request for the interactive transaction.
 let client;try{client=await pool.connect();await client.query('BEGIN');const result=await client.query('SELECT token_id,user_id,email,expires_at,consumed_at FROM wildones_passport_magic_links WHERE token_id=$1 FOR UPDATE',[data.tokenId]);const row=result.rows[0];if(!row||row.consumed_at||new Date(row.expires_at).getTime()<=Date.now()||row.user_id!==data.userId||row.email!==data.email){await client.query('ROLLBACK');return null;}await client.query('UPDATE wildones_passport_magic_links SET consumed_at=NOW() WHERE token_id=$1',[data.tokenId]);await client.query('COMMIT');return data;}catch(error){await client?.query('ROLLBACK').catch(()=>{});throw error;}finally{client?.release();await pool.end();}}
