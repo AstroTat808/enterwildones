@@ -10,3 +10,5 @@ If a link from an external site initially returns an authentication screen despi
 4. Request a fresh sign-in link via /passport. Existing Turnstile, rate limiting, one-hour single-use tokens and normal guest inbox delivery remain mandatory. The admin recovery page cannot mint tokens, change emails, reactivate users, or issue tickets.
 
 The public request logs report coarse outcomes without email addresses, tokens or provider response bodies. The existing guest, application, invitations, admissions, payment and waiver records remain untouched. The tool does not alter sender configuration or Stripe credentials.
+
+Native browser forms under the protected no-referrer policy can send Origin: null. Recovery POSTs now require a valid signed browser session, a session-bound CSRF form value, and either the exact canonical origin or explicit same-origin Fetch Metadata for a missing/null Origin. Foreign and same-site-but-cross-origin requests are denied. The privacy policy and create-only recovery behavior remain unchanged. Bearer-only clients cannot operate this browser form.

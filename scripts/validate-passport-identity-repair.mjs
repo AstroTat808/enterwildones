@@ -27,9 +27,14 @@ tickets.set('unchanged-ticket',{userId:id,status:'paid'});payments.set('unchange
 const protectedSnapshot=()=>JSON.stringify([users,apps,tickets,payments].map(m=>[...m]));
 const original=protectedSnapshot();
 const base='https://enterwildones.com',path='/admin/passport-identity';
-const session=createAdminSession(),body={action:'repair',email,expectedUserId:id,confirmation:'REPAIR EMAIL INDEX'};
+const session=createAdminSession();
+const csrfPage=await handler(new Request('https://enterwildones.com/admin/passport-identity',{headers:{cookie:'wildones_admin='+encodeURIComponent(session)}}));
+assert.equal(csrfPage.status,200);
+const csrf=(await csrfPage.text()).match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
+assert.ok(csrf);
+const body={action:'repair',email,expectedUserId:id,confirmation:'REPAIR EMAIL INDEX'};
 const req=(data,options={})=>new Request((options.url||base)+path,{
-  method:data?'POST':'GET',headers:{...(options.anon?{}:{cookie:'wildones_admin='+encodeURIComponent(session)}),...(data?{'Content-Type':'application/json',origin:options.origin??base}:{}),...options.headers},...(data?{body:JSON.stringify(data)}:{})
+  method:data?'POST':'GET',headers:{...(options.anon?{}:{cookie:'wildones_admin='+encodeURIComponent(session)}),...(data?{'Content-Type':'application/json',origin:options.origin??base}:{}),...options.headers},...(data?{body:JSON.stringify({csrf,...data})}:{})
 });
 const externalArrival=await handler(req(null,{anon:true,headers:{'sec-fetch-site':'cross-site'}}));
 assert.equal(externalArrival.status,401);
@@ -44,6 +49,19 @@ assert.match(await sessionRetry.text(),/Inspect identity/);
 assert.equal((await handler(req(null,{anon:true,headers:{'sec-fetch-site':'same-origin'}}))).status,401);
 assert.equal((await handler(req(body,{anon:true}))).status,401);
 assert.equal((await handler(req(body,{origin:'https://foreign.example'}))).status,403);
+for(const site of ['cross-site','same-site','none','']){
+  assert.equal((await handler(req(body,{origin:'null',headers:site?{'sec-fetch-site':site}:{}}))).status,403);
+}
+assert.equal((await handler(req(body,{origin:'https://foreign.example',headers:{'sec-fetch-site':'same-origin'}}))).status,403);
+assert.equal((await handler(req({...body,csrf:'a'.repeat(64)},{origin:'null',headers:{'sec-fetch-site':'same-origin'}}))).status,403);
+assert.equal((await handler(req({...body,csrf:undefined}))).status,403);
+const otherSession=createAdminSession();
+assert.equal((await handler(req(body,{headers:{cookie:'wildones_admin='+encodeURIComponent(otherSession)}}))).status,403);
+const nativeForm=new Request(base+path,{method:'POST',headers:{cookie:'wildones_admin='+encodeURIComponent(session),origin:'null','sec-fetch-site':'same-origin','sec-fetch-mode':'navigate','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({action:'diagnose',email,csrf})});
+const nativeResult=await handler(nativeForm);
+assert.equal(nativeResult.status,200);
+assert.match(await nativeResult.text(),/missing_email_index/);
+assert.equal(indexes.has(emailIndexKey(email)),false);
 assert.equal((await handler(req(body,{url:'https://deploy-preview.example'}))).status,403);
 globalThis.Netlify.context.deploy.context='deploy-preview';
 assert.equal((await handler(req(body))).status,403);
