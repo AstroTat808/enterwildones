@@ -39,7 +39,14 @@ async function audit(action,d){
     detail:{emailHash:sha256(d.email),status:d.status,matchingApplications:d.matchingApplications,phoneIndex:d.phoneIndex},strict:true});
 }
 export default async function handler(req){
-  if(!isAdmin(req))return page('<p>Administrator authentication required. <a href="/admin">Sign in to Master Admin</a>, then return to this page.</p>',401);
+  if(!isAdmin(req)){
+    // A cross-site top-level navigation can omit a SameSite=Strict cookie even
+    // when the administrator already has a valid session. An ordinary link
+    // from this document creates a fresh same-site navigation. Recheck the
+    // existing session server-side; never disclose a diagnostic or bypass auth.
+    if(req.method==='GET')return page('<p>Administrator authentication required. If you already signed in, your browser may have withheld the secure session on arrival from an external website.</p><p><a href="/admin/passport-identity">Continue with existing administrator session</a></p><p>If the session is still unavailable, <a href="/admin">sign in to Master Admin</a>, then return in the same browser tab.</p>',401);
+    return page('<p>Administrator authentication required. <a href="/admin">Sign in to Master Admin</a>. No repair was performed.</p>',401);
+  }
   if(new URL(req.url).origin!==ORIGIN||globalThis.Netlify?.context?.deploy?.context!=='production')
     return page('<p>Identity recovery is restricted to published production.</p>',403);
   if(req.method==='GET')return page(form());

@@ -31,7 +31,17 @@ const session=createAdminSession(),body={action:'repair',email,expectedUserId:id
 const req=(data,options={})=>new Request((options.url||base)+path,{
   method:data?'POST':'GET',headers:{...(options.anon?{}:{cookie:'wildones_admin='+encodeURIComponent(session)}),...(data?{'Content-Type':'application/json',origin:options.origin??base}:{}),...options.headers},...(data?{body:JSON.stringify(data)}:{})
 });
-assert.equal((await handler(req(null,{anon:true}))).status,401);
+const externalArrival=await handler(req(null,{anon:true,headers:{'sec-fetch-site':'cross-site'}}));
+assert.equal(externalArrival.status,401);
+const externalHtml=await externalArrival.text();
+assert.match(externalHtml,/href="\/admin\/passport-identity">Continue with existing administrator session/);
+assert.ok(!externalHtml.includes('name="email"'));
+assert.ok(!externalHtml.includes('name="expectedUserId"'));
+assert.equal(externalArrival.headers.get('cache-control'),'no-store, private, max-age=0');
+const sessionRetry=await handler(req(null,{headers:{'sec-fetch-site':'same-origin'}}));
+assert.equal(sessionRetry.status,200);
+assert.match(await sessionRetry.text(),/Inspect identity/);
+assert.equal((await handler(req(null,{anon:true,headers:{'sec-fetch-site':'same-origin'}}))).status,401);
 assert.equal((await handler(req(body,{anon:true}))).status,401);
 assert.equal((await handler(req(body,{origin:'https://foreign.example'}))).status,403);
 assert.equal((await handler(req(body,{url:'https://deploy-preview.example'}))).status,403);
