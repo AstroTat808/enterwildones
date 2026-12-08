@@ -44,7 +44,9 @@ assert.equal(indexes.has(emailIndexKey(email)),false);
 const diagnostic=await handler(req({action:'diagnose',email}));assert.equal(diagnostic.status,200);
 const html=await diagnostic.text();assert.match(html,/missing_email_index/);assert.match(html,/Restore existing email index/);assert.ok(!html.includes(phone));assert.equal(indexes.has(emailIndexKey(email)),false);
 assert.equal(await findUserByEmail(email),null);
-failRead=true;assert.equal((await handler(req(body))).status,503);await assert.rejects(()=>findUserByEmail(email));failRead=false;
+failRead=true;assert.equal((await handler(req(body))).status,503);
+// The public lookup must reach the user store to exercise its read failure.
+indexes.set(emailIndexKey(email),{userId:id});await assert.rejects(()=>findUserByEmail(email));indexes.delete(emailIndexKey(email));failRead=false;
 failAudit=true;assert.equal((await handler(req(body))).status,503);assert.equal(indexes.has(emailIndexKey(email)),false);failAudit=false;
 indexes.set(phoneIndexKey(phone),{userId:'usr_'+'a'.repeat(32)});assert.equal((await handler(req(body))).status,409);indexes.set(phoneIndexKey(phone),{userId:id});
 apps.set(eventKey(eventId,appId),{...app,userId:'usr_'+'a'.repeat(32)});assert.equal((await handler(req(body))).status,409);apps.set(eventKey(eventId,appId),app);
