@@ -27,3 +27,22 @@ export function aurevaVipOffer(eventId, admissionPriceCents, catalog = null) {
 export function isAurevaVipBundle(eventId, items = []) {
   return eventId === 'aureva-2026' && Array.isArray(items) && ['drink_package', 'late_stay'].every(type => items.some(item => item?.addonType === type));
 }
+
+// Upgrade only buys missing entitlements, never a second admission or a
+// difference between the original and current admission release. Preserve
+// historical refunded/disputed/unknown records for administrator review.
+export function aurevaVipUpgrade(eventId, ticket, records, catalog = null, now = Date.now()) {
+  if (eventId !== 'aureva-2026' || ticket?.eventId !== eventId || !['paid','checked_in'].includes(ticket.status) || !Array.isArray(records)) return null;
+  const types = ['drink_package', 'late_stay'];
+  const relevant = records.filter(r => r && types.includes(r.addonType));
+  if (relevant.some(r => r.eventId !== eventId || r.ticketId !== ticket.ticketId || r.userId !== ticket.userId) || new Set(relevant.map(r=>r.addonType)).size !== relevant.length) return { state:'protected', priceCents:null, missing:[] };
+  const active = relevant.filter(r=>r.status==='active');
+  const missing = types.filter(type=>!active.some(r=>r.addonType===type));
+  if (!missing.length) return { state:'complete', priceCents:0, missing:[] };
+  if (relevant.some(r=>r.status!=='active')) return { state:'protected', priceCents:null, missing:[] };
+  if (now >= Date.parse(requireEvent(eventId).endsAt)) return { state:'unavailable', priceCents:null, missing:[] };
+  const items = catalog || addonCatalog(eventId);
+  const selected = missing.map(type=>items.find(item=>item.addonType===type));
+  if (selected.some(item=>!item?.enabled || !Number.isSafeInteger(item.priceCents) || item.priceCents<50)) return { state:'unavailable', priceCents:null, missing:[] };
+  return { state:'available', priceCents:selected.reduce((sum,item)=>sum+item.priceCents,0), missing:selected.map(publicAddon) };
+}

@@ -14,7 +14,7 @@ try {
   const { selectBundledAddons, addonSubtotal, bundleTypes, verifyBundleSnapshot } =
     await import('../netlify/functions/_bundled-addons.mjs');
   const event = 'aureva-2026';
-  const { aurevaVipOffer, isAurevaVipBundle } = await import('../netlify/functions/_addons.mjs');
+  const { aurevaVipOffer, isAurevaVipBundle, aurevaVipUpgrade } = await import('../netlify/functions/_addons.mjs');
   const none = selectBundledAddons(event, []);
   const drink = selectBundledAddons(event, ['drink_package']);
   const late = selectBundledAddons(event, ['late_stay']);
@@ -39,7 +39,23 @@ try {
   for (const [admission,total] of [[5500,15500],[6500,16500],[7500,17500],[7000,17000]]) {
     assert.equal(aurevaVipOffer(event, admission).priceCents,total);
   }
+  const ticket={eventId:event,ticketId:'admission-1',userId:'guest-1',status:'paid',ticketPriceCents:5500};
+  const now=Date.parse('2027-01-12T00:00:00-10:00');
+  const ent=type=>({eventId:event,ticketId:ticket.ticketId,userId:ticket.userId,addonType:type,status:'active'});
+  const quote=(records,t=ticket,at=now)=>aurevaVipUpgrade(event,t,records,null,at);
+  assert.equal(quote([]).priceCents,10000);
+  assert.equal(quote([ent('drink_package')]).priceCents,2500);
+  assert.equal(quote([ent('late_stay')]).priceCents,7500);
+  assert.equal(quote([ent('drink_package'),ent('late_stay')]).state,'complete');
+  assert.equal(quote([ent('drink_package'),ent('late_stay')]).priceCents,0);
+  assert.equal(quote([],{...ticket,ticketPriceCents:7500}).priceCents,10000);
+  assert.equal(quote([],{...ticket,status:'refunded'}),null);
+  assert.equal(quote([{...ent('drink_package'),status:'refunded'}]).state,'protected');
+  assert.equal(quote([{...ent('late_stay'),status:'disputed'}]).state,'protected');
+  assert.equal(quote([{...ent('late_stay'),userId:'wrong'}]).state,'protected');
+  assert.equal(quote([],ticket,Date.parse('2027-01-24T03:00:00-10:00')).state,'unavailable');
   process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '';
+  assert.equal(quote([]).state,'unavailable');
   assert.equal(aurevaVipOffer(event,5500),null);
   process.env[prefix + 'DRINK_PACKAGE_PRICE_CENTS'] = '5500';
   process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '2000';
@@ -119,6 +135,11 @@ try {
   assert.ok(webhook.includes('finalizePaidSession(obj'), 'Signed webhook must retain admission finalization.');
   assert.ok(bundle.includes('ensureDrinkLedger('), 'Bundled drink credits require the transactional ledger.');
   assert.ok(bundle.includes('old.paymentId === paymentId'), 'Repeat notifications must never issue duplicate entitlements.');
+  const [vipApi, vipUi, vipPassport, vipTicket, vipStyle]=await Promise.all(['netlify/functions/ticket-addons.mjs','site/assets/js/ticket-addons.js','site/assets/js/passport.js','netlify/functions/ticket-view.mjs','site/assets/css/transactional-premium.css'].map(file));
+  assert.ok(vipApi.includes('aurevaVipUpgrade(') && vipApi.includes('Add-on records could not be verified safely'));
+  assert.ok(vipUi.includes('renderVipUpgrade(d)') && vipUi.includes('buy(next.addonType,button') && vipUi.includes('Two secure add-on payments'));
+  assert.ok(vipPassport.includes('data-pass-type=') && vipPassport.includes('Upgrade to VIP') && vipTicket.includes('active&&isAurevaVipBundle'));
+  assert.ok(vipStyle.includes('data-pass-type="vip"'));
   console.log('Combined AUREVA admission, optional add-ons, 1-payment pricing, fulfillment and refund guards validated.');
 } finally {
   for (const [key, value] of previous) {

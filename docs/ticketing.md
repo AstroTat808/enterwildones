@@ -92,3 +92,7 @@ The release checklist now includes explicit legal approval, insurance, physical 
 ## Independent legal archive and evidence exports
 
 See `docs/legal-evidence-operations.md` for deployment prerequisites, legal holds, restore verification, existing-record reconciliation, PDF limitations, incident reporting and the re-sign campaign. Production acceptance now requires independently verified dual-account WORM receipts. No secrets or retention defaults are committed. Never deploy until the retention and privacy policy is approved and both accounts have passed a real restore drill.
+
+### AUREVA VIP upgrades
+
+New VIP purchases combine one admission with both configured add-ons in one itemized Stripe checkout. Existing active ticket holders pay only for missing entitlements; their original admission price and ticket ID remain unchanged. A guest missing both benefits uses two separately confirmed, existing add-on checkouts (drink package, then late stay); each successful payment is reconciled before quoting the remaining amount. A guest missing one benefit uses one checkout. Refunded/disputed/ambiguous entitlement records require review and cannot be repurchased automatically. VIP visuals are computed from an active admission plus both active entitlements, not a browser flag or historical pass label. A refund removes VIP presentation when either entitlement ceases to be active. The separate late-stay acknowledgement and signing requirements remain in effect.
