@@ -54,4 +54,6 @@ for (const [route, html] of pages) {
 }
 assert.match(pages.get('/admin/passport-identity'), /Inspect identity/);
 assert.match(pages.get('/admin/waiver-archive'), /<input name="ticketId" required/);
+assert.match(pages.get('/admin/community-history'), /History data unavailable/);
+assert.doesNotMatch(pages.get('/admin/community-history'), /Active Passport identities: 0/);
 console.log(`PASS: ${pages.size} admin pages each expose all ${expected.size} destinations.`);

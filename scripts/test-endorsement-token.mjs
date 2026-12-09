@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {endorsementToken,readEndorsementToken} from '../netlify/functions/_endorsement-token.mjs';
+test('signature binds the one-time grant',()=>{const id='12345678-1234-1234-1234-123456789abc',key='x'.repeat(32),token=endorsementToken(id,key);assert.equal(readEndorsementToken(token,key),id);assert.equal(readEndorsementToken(token,'y'.repeat(32)),null);assert.equal(readEndorsementToken(token.replace('12345678','22345678'),key),null);assert.equal(readEndorsementToken(token+'.extra',key),null);});

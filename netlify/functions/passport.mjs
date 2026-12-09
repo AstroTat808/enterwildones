@@ -1,17 +1,21 @@
+import { rewardState,claimedEndorsement } from './_cycle-rewards.mjs';
+import { aurevaVipUpgrade } from './_addons.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { listEvents,toPublicEvent } from './_events.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
-import { clearPassportCookie,readPassportSession } from './_passport-auth.mjs';
+import { clearPassportCookie,readVerifiedPassportSession } from './_passport-auth.mjs';
 import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
+import { communityEnabled,legacyFor } from './_community.mjs';
+import { membership,validAttendance } from './_community-policy.mjs';
 
 async function userRecords(storeName,eventId,userId){const store=blobStore(storeName),listed=await store.list({prefix:`${eventId}/`}),out=[];for(const {key} of listed.blobs||[]){const value=await store.get(key,{type:'json'}).catch(()=>null);if(value?.eventId===eventId&&value?.userId===userId)out.push(value);}return out;}
 export default async(req)=>{
-  const session=readPassportSession(req);
   if(req.method==='DELETE')return json({ok:true},200,{'Set-Cookie':clearPassportCookie()});
+  const session=await readVerifiedPassportSession(req);
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   if(!session)return json({authenticated:false},401);
   const user=await blobStore(STORES.users).get(session.userId,{type:'json'}).catch(()=>null);
@@ -36,17 +40,23 @@ export default async(req)=>{
       invitation:invitation?{invitationId:invitation.invitationId,status:invitation.status,redeemedAt:invitation.redeemedAt||null,maxTickets:invitation.maxTickets||1}:null,
       purchaseAvailable,
       commissioningAccess:Boolean(purchaseAvailable&&!event.ticketSalesOpen),
-      ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
+      ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,passType:ticket.passType||null,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
+      vipUpgrade:aurevaVipUpgrade(event.eventId,ticket,entitlements.filter(x=>x.ticketId===ticket?.ticketId)),
       entitlements:entitlements.filter(x=>x.ticketId===ticket?.ticketId).map(x=>({addonType:x.addonType,status:x.status,purchasedAt:x.purchasedAt,creditsPurchased:x.creditsPurchased??null,creditsRedeemed:x.creditsRedeemed??null,creditsRemaining:x.creditsRemaining??null,departureTime:x.departureTime??null})),
       waiverSigned:Boolean(waiverState?.ready),
       participantWaiverSigned:Boolean(waiverState?.baseSigned),
       lateWaiverRequired:Boolean(waiverState?.lateRequired),
       lateWaiverSigned:Boolean(waiverState?.lateSigned),
       googleWalletAvailable:Boolean(googleWalletConfig(event.eventId)),
-      checkedIn:Boolean(checkins.length)
+      checkedIn:Boolean(checkins.length),
+      verifiedAttendance:tickets.some(t=>validAttendance(event,t,checkins,user.userId))
     });
   }
-  const completed=realms.filter(r=>r.checkedIn).length;
-  return json({authenticated:true,user:{userId:user.userId,email:user.email,fullName:user.fullName,preferredName:user.preferredName},cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:completed===realms.length},realms});
+  const enabled=communityEnabled();
+  const member=enabled?membership(realms,await legacyFor(user.userId)):null;
+  if(member){for(const realm of realms){realm.cycleCompleted=member.realms.includes(realm.event.realm);realm.grandfathered=realm.event.realm==='night'&&member.grandfatheredNight&&!realm.verifiedAttendance;const endorsed=member.trusted?false:Boolean(await claimedEndorsement(user,realm.event));realm.memberAccess=(member.trusted||endorsed)&&!realm.ticket&&!realm.invitation&&realm.event.ticketSalesOpen&&Date.now()<Date.parse(realm.event.startsAt);if(realm.memberAccess)realm.purchaseAvailable=true;}}
+  if(member)member.rewards=await rewardState(user,member);
+  const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
+  return json({authenticated:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};

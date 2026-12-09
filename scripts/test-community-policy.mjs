@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FIRST_CYCLE,LEGACY_EVENT,legacyVerified,membership,validAttendance } from '../netlify/functions/_community-policy.mjs';
+const legacy={sourceEvent:LEGACY_EVENT,attendance:'verified',ticketId:'NOC-1',checkedInAt:'2026-09-07T02:00:00Z'};
+const event=realm=>({event:{realm,cycleId:FIRST_CYCLE},verifiedAttendance:true});
+test('legacy founding and first cycle credit without 2027 check-in',()=>{const m=membership([event('light')],legacy);assert.equal(m.founding,true);assert.equal(m.completed,2);assert.equal(m.grandfatheredNight,true);assert.equal(m.complete,false);});
+test('first three realms plus founding night unlock Ambassador',()=>{const m=membership(['light','balance','fire'].map(event),legacy);assert.equal(m.tier,'Ambassador');assert.equal(m.complete,true);});
+test('repeat and three realms without legacy cannot earn Ambassador',()=>{assert.equal(membership(['light','balance','fire','light'].map(event),null).complete,false);});
+test('founding credit does not carry into later cycles',()=>{const m=membership([{event:{realm:'light',cycleId:'later'},verifiedAttendance:true}],legacy);assert.equal(m.completed,1);assert.equal(m.founding,true);assert.equal(m.trusted,true);});
+test('no-show or revoked evidence not valid',()=>{assert.equal(legacyVerified({...legacy,attendance:'not_verified'}),false);assert.equal(legacyVerified({...legacy,revokedAt:'2026-12-09'}),false);});
+test('real active checked-in ticket and matching scan required',()=>{const e={eventId:'a',startsAt:'2027-01-24T05:00:00Z',endsAt:'2027-01-24T13:00:00Z'},t={ticketId:'t',userId:'u',eventId:'a',status:'checked_in',paymentId:'cs_live_x',checkedInAt:'2027-01-24T06:00:00Z'},c=[{ticketId:'t',userId:'u',eventId:'a',checkedInAt:t.checkedInAt}];assert.equal(validAttendance(e,t,c,'u'),true);assert.equal(validAttendance(e,{...t,paymentId:'cs_test_x'},c,'u'),false);assert.equal(validAttendance(e,t,[],'u'),false);assert.equal(validAttendance(e,{...t,status:'refunded'},c,'u'),false);});
