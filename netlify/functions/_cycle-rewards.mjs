@@ -94,3 +94,31 @@ export async function issueEndorsement({user,member,email,event,expiresAt}){
     await c.query("UPDATE wildones_cycle_rewards SET state='reserved',reservation_id=$3,event_id=$4 WHERE user_id=$1 AND cycle_id=$2 AND reward_type='guest_endorsement'",[user.userId,member.cycleId,id,event.eventId]);await audit(c,{...row,reservation_id:id,event_id:event.eventId},'endorsement_issued');return inserted;
   });
 }
+
+export async function getEndorsement(id){
+  const url=env('DATABASE_URL');if(!url)throw Error('Reward database unavailable.');
+  const pool=new Pool({connectionString:url,connectionTimeoutMillis:10000});
+  try{return (await pool.query('SELECT * FROM wildones_guest_endorsements WHERE endorsement_id=$1',[id])).rows[0]||null;}finally{await pool.end();}
+}
+export async function claimEndorsement(id,sponsorId,claimIdentity){
+  return tx(sponsorId,async c=>{
+    const row=(await c.query('SELECT * FROM wildones_guest_endorsements WHERE endorsement_id=$1 AND sponsor_id=$2 FOR UPDATE',[id,sponsorId])).rows[0];
+    if(!row||row.state!=='issued'||Date.parse(row.expires_at)<=Date.now())throw Error('Endorsement is unavailable.');
+    const reward=(await c.query("SELECT * FROM wildones_cycle_rewards WHERE user_id=$1 AND cycle_id=$2 AND reward_type='guest_endorsement' AND reservation_id=$3 FOR UPDATE",[row.sponsor_id,row.cycle_id,id])).rows[0];
+    if(!reward||reward.state!=='reserved')throw Error('Endorsement is unavailable.');
+    const user=await claimIdentity(row);
+    if(!user||user.status!=='active'||user.email!==row.guest_email||user.userId===sponsorId)throw Error('Identity could not be verified.');
+    await c.query("UPDATE wildones_guest_endorsements SET state='claimed',guest_user_id=$2 WHERE endorsement_id=$1",[id,user.userId]);
+    await c.query("UPDATE wildones_cycle_rewards SET state='redeemed',redeemed_at=now() WHERE reservation_id=$1",[id]);
+    await audit(c,reward,'endorsement_claimed');return user;
+  });
+}
+export async function claimedEndorsement(user,event){
+  if(!rewardsEnabled()||!user||user.status!=='active')return null;
+  const url=env('DATABASE_URL');if(!url)throw Error('Reward database unavailable.');
+  const pool=new Pool({connectionString:url,connectionTimeoutMillis:10000});
+  try{
+    const row=(await pool.query("SELECT e.* FROM wildones_guest_endorsements e JOIN wildones_cycle_rewards r ON r.reservation_id=e.endorsement_id AND r.state='redeemed' AND r.reward_type='guest_endorsement' WHERE e.event_id=$1 AND e.guest_user_id=$2 AND e.guest_email=$3 AND e.state='claimed'",[event.eventId,user.userId,user.email])).rows[0];
+    return row||null;
+  }finally{await pool.end();}
+}

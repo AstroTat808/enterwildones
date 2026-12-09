@@ -1,3 +1,4 @@
+import { claimedEndorsement } from './_cycle-rewards.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { listEvents } from './_events.mjs';
@@ -44,10 +45,10 @@ export async function inspectIdentity(row){
   if(other||(!user&&(e||p))||(user&&(user.email!==email||normalizedPhone(user.phone)!==phone||user.userId!==userId||user.status!=='active')))return {error:'identity_conflict'};
   return {email,phone,userId,user};
 }
-export async function importIdentity(row){
+export async function importIdentity(row,{source='nocturne-2026',endorsementId=null}={}){
   const i=await inspectIdentity(row);if(i.error)throw Error(i.error);
   const now=new Date().toISOString(),users=blobStore(STORES.users),indexes=blobStore(STORES.userIndexes);
-  const user=await createOnly(users,i.userId,{userId:i.userId,email:i.email,phone:i.phone,fullName:String(row.fullName).trim().slice(0,120),preferredName:String(row.preferredName||'').trim().slice(0,120),status:'active',createdAt:now,updatedAt:now,source:'nocturne-2026'});
+  const user=await createOnly(users,i.userId,{userId:i.userId,email:i.email,phone:i.phone,fullName:String(row.fullName).trim().slice(0,120),preferredName:String(row.preferredName||'').trim().slice(0,120),status:'active',createdAt:now,updatedAt:now,source,...(endorsementId?{endorsementId}:{})});
   if(user.userId!==i.userId||user.email!==i.email||normalizedPhone(user.phone)!==i.phone||user.status!=='active')throw Error('identity_conflict');
   for(const key of [emailIndexKey(i.email),phoneIndexKey(i.phone)]){
     const index=await createOnly(indexes,key,{userId:i.userId,createdAt:now});
@@ -57,7 +58,11 @@ export async function importIdentity(row){
   return user;
 }
 export async function ensureCommunityInvitation(event,user){
-  if(!event.ticketSalesOpen||Date.now()>=Date.parse(event.startsAt)||!(await currentMembership(user)).trusted)return null;
+  if(!event.ticketSalesOpen||Date.now()>=Date.parse(event.startsAt))return null;
+  const trusted=(await currentMembership(user)).trusted;
+  const endorsement=trusted?null:await claimedEndorsement(user,event);
+  if(!trusted&&!endorsement)return null;
+  const accessSource=trusted?'verified_community':'ambassador_endorsement';
   const applications=blobStore(STORES.applications),indexes=blobStore(STORES.applicationIndexes),invitations=blobStore(STORES.invitations);
   const email=normalizedEmail(user.email),phone=normalizedPhone(user.phone);
   const identity=await inspectIdentity(user);
@@ -70,16 +75,21 @@ export async function ensureCommunityInvitation(event,user){
   const existing=await applications.get(appKey,{type:'json'});
   if(existing&&(existing.userId!==user.userId||existing.email!==email||['declined','rejected','revoked','suspended','blocked'].includes(existing.status)||['declined','rejected','revoked','suspended','blocked'].includes(existing.decision)))return null;
   const now=new Date().toISOString();
-  const app=await createOnly(applications,appKey,{applicationId,eventId:event.eventId,userId:user.userId,email,phone,fullName:user.fullName,preferredName:user.preferredName,status:'approved',decision:'approved',decidedAt:now,decidedBy:'verified_community',createdAt:now,updatedAt:now,accessSource:'verified_community'});
+  const app=await createOnly(applications,appKey,{applicationId,eventId:event.eventId,userId:user.userId,email,phone,fullName:user.fullName,preferredName:user.preferredName,status:'approved',decision:'approved',decidedAt:now,decidedBy:accessSource,createdAt:now,updatedAt:now,accessSource,...(endorsement?{endorsementId:endorsement.endorsement_id}:{})});
   if(app.userId!==user.userId||app.email!==email||['declined','rejected','revoked','suspended','blocked'].includes(app.status)||['declined','rejected','revoked','suspended','blocked'].includes(app.decision))return null;
   for(const key of [ek,pk]){const index=await createOnly(indexes,key,{applicationId,eventId:event.eventId});if(index.applicationId!==applicationId)return null;}
   const invitationId='community_'+sha256(event.eventId+'|'+user.userId).slice(0,32);
-  const invitation=await createOnly(invitations,eventKey(event.eventId,invitationId),{invitationId,eventId:event.eventId,applicationId,userId:user.userId,email,label:'Verified Wild Ones member',createdAt:now,expiresAt:event.startsAt,maxTickets:1,status:'redeemed',redeemedAt:now,revokedAt:null,purchaseCount:0,accessSource:'verified_community'});
+  const invitation=await createOnly(invitations,eventKey(event.eventId,invitationId),{invitationId,eventId:event.eventId,applicationId,userId:user.userId,email,label:'Verified Wild Ones member',createdAt:now,expiresAt:event.startsAt,maxTickets:1,status:'redeemed',redeemedAt:now,revokedAt:null,purchaseCount:0,accessSource,...(endorsement?{endorsementId:endorsement.endorsement_id}:{})});
   if(invitation.userId!==user.userId||invitation.applicationId!==applicationId||invitation.email!==email||invitation.revokedAt||invitation.status!=='redeemed')return null;
   await writeAudit({eventId:event.eventId,action:'community.access',actor:'passport',targetType:'invitation',targetId:invitationId});
   return invitation;
 }
 export async function communityInvitationAllowed(invitation,user){
+  if(invitation?.accessSource==='ambassador_endorsement'){
+    const event=listEvents({includeHidden:true}).find(e=>e.eventId===invitation.eventId);
+    if(!event||!user||user.status!=='active'||user.userId!==invitation.userId||normalizedEmail(user.email)!==invitation.email||invitation.revokedAt||Date.now()>=Date.parse(invitation.expiresAt))return false;
+    const endorsement=await claimedEndorsement(user,event);return endorsement?.endorsement_id===invitation.endorsementId;
+  }
   if(invitation?.accessSource!=='verified_community')return true;
   return Boolean(user?.status==='active'&&user.userId===invitation.userId&&normalizedEmail(user.email)===invitation.email&&!invitation.revokedAt&&Date.now()<Date.parse(invitation.expiresAt)&&(await currentMembership(user)).trusted);
 }

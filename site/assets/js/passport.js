@@ -332,6 +332,13 @@
     activeUserId=userId;
     records=d.realms;member=d.membership||null;
     q('#passwordEnroll').hidden=d.passwordEnrollmentAvailable!==true;
+    const endorsementForm=q('#endorsementForm'),endorsementEvent=q('#endorsementEvent');
+    const openEvents=d.realms.filter(r=>r.event.ticketSalesOpen&&Date.parse(r.event.startsAt)>Date.now());
+    const canEndorse=Boolean(member?.complete&&member.rewards?.endorsements?.some(r=>r.state==='available'||r.state==='reserved')&&openEvents.length);
+    endorsementForm.hidden=!canEndorse;
+    const selectedEndorsement=endorsementEvent.value;
+    endorsementEvent.replaceChildren(...openEvents.map(r=>{const option=document.createElement('option');option.value=r.event.eventId;option.textContent=r.event.name;return option;}));
+    if(openEvents.some(r=>r.event.eventId===selectedEndorsement))endorsementEvent.value=selectedEndorsement;
     const membershipCard=q('#membershipCredential');
     if(membershipCard){membershipCard.hidden=!member;membershipCard.dataset.tier=member?.tier||'';q('#membershipTier').textContent=member?.tier||'';q('#foundingCredential').hidden=!member?.founding;q('#membershipDetail').textContent=member?.complete?('Master Cycle completed · '+(member.rewards?.credits?.some(x=>x.state==='available')?'$20 admission credit available':'$20 reward '+(member.rewards?.credits?.[0]?.state||'pending'))+' · endorsement '+(member.rewards?.endorsements?.[0]?.state||'pending')):member?.grandfatheredNight?'Founding NOCTURNE 2026 attendance counts toward your first Master Cycle.':member?.trusted?'Verified member · direct purchase access when sales open.':'Attend your first event to unlock member access.';}
     renderedSnapshot=snapshot;
@@ -352,6 +359,7 @@
 
   function clearAccount(){
     try{localStorage.removeItem('wildones-wallet-offline-v1');}catch{}
+    q('#endorsementForm').hidden=true;q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;
     q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
     member=null;if(q('#membershipCredential'))q('#membershipCredential').hidden=true;
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
@@ -426,6 +434,11 @@
     if(a.value!==b.value){msg.textContent='Passwords do not match.';return;}button.disabled=true;
     try{const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'enroll',password:a.value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Password could not be saved.');msg.textContent='Password saved. You can now sign in without an email link.';button.textContent='Password saved';}
     catch(err){msg.textContent=err.message;button.disabled=false;}finally{a.value='';b.value='';}
+  });
+  q('#endorsementForm').addEventListener('submit',async e=>{
+    e.preventDefault();const b=e.currentTarget.querySelector('button'),msg=q('#endorsementStatus');b.disabled=true;
+    try{const r=await fetch('/api/passport/endorsement',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:q('#endorsementEvent').value,email:q('#endorsementEmail').value.trim(),permission:q('#endorsementPermission').checked})}),d=await r.json();if(!r.ok)throw Error(d.error||'Endorsement unavailable.');msg.textContent=d.message;if(d.deliveryAccepted){q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;}await load();}
+    catch(err){msg.textContent=err.message;}finally{b.disabled=false;}
   });
   q('#logout').addEventListener('click',async e=>{
     e.currentTarget.disabled=true;

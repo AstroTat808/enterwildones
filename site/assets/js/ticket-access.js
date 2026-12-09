@@ -168,7 +168,7 @@ buy.addEventListener('click', async () => {
     const response = await fetch('/api/ticket/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event, addons: [...chosen], waiverDisclosure:{participant:{...disclosure.participant,acknowledged:participantAck.checked},late_stay:{...disclosure.late_stay,acknowledged:lateAck.checked}} })
+      body: JSON.stringify({ event, expectedAdmissionPriceCents:offerPrice, addons: [...chosen], waiverDisclosure:{participant:{...disclosure.participant,acknowledged:participantAck.checked},late_stay:{...disclosure.late_stay,acknowledged:lateAck.checked}} })
     });
     const result = await response.json().catch(() => ({ error: 'Checkout could not be prepared.' }));
     if (response.ok && result.checkoutUrl) {
