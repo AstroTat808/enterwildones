@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>Four Realms · Accounting Ledger</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css"><link rel="stylesheet" href="/assets/css/admin-readiness.css"><link rel="stylesheet" href="/assets/css/admin-navigation.css"><link rel="stylesheet" href="/assets/css/admin-financials.css"><link rel="stylesheet" href="/assets/css/admin-accounting.css"><script src="/assets/js/branding.js" defer></script></head><body data-realm="cycle" class="admin-cinematic"><a class="skip-link" href="#main">Skip to content</a><header class="topbar"><a class="brand" href="/" aria-label="Enter Wild Ones home"><span class="brand-label">ENTER WILD ONES<span>ACCOUNTING</span></span></a><!-- admin-navigation -->
+<nav class="desktop-nav" aria-label="Admin shortcuts">
+<a href="/admin/overview">Dashboard</a>
+<a href="/admin/operations">Operations</a>
+<a href="/admin/passport-identity">Identity Repair</a>
+</nav>
+<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
+<nav aria-label="Master admin pages">
+<div><strong>Guest management</strong>
+<a href="/admin/overview">Master Dashboard</a><a href="/admin/accounting" aria-current="page">Accounting Ledger &amp; Actual Expenses</a>
+<a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/operations">Guest Operations</a>
+<a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/email">Email Health</a>
+<a href="/admin/packages">Package Reporting</a>
+<a href="/admin/financials">Four Realms Financials</a>
+<a href="/admin/accounting">Accounting Ledger</a>
+<a href="/admin/wallet">Wallet Activity</a>
+</div>
+<div><strong>Event operations</strong>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/event-day">Event Day Readiness</a>
+<a href="/admin/live">Live Festival Dashboard</a>
+<a href="/admin/aureva-insights">AUREVA Sales &amp; VIP Roster</a>
+</div>
+<div><strong>Waivers &amp; incidents</strong>
+<a href="/admin/waivers">Waiver Center</a>
+<a href="/admin/waiver-archive">Waiver Archive</a>
+<a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
+<a href="/admin/incidents">Incident Register</a>
+</div>
+<div><strong>Staff &amp; site</strong>
+<a href="/check-in">Gate Check-In</a>
+<a href="/bar">Bartender Console</a>
+<a href="/">Public Site</a>
+</div>
+</nav></details>
+<!-- /admin-navigation --></header>
+<main id="main" class="admin-shell finance-shell"><section class="admin-hero"><p class="eyebrow">2027 CYCLE · ACCOUNTS PAYABLE</p><h1>Accounting Ledger.</h1><p class="lede">Permanent vendor bills, expenses, supporting receipts and payment history. Records payments already made; never sends money.</p><nav class="admin-links" aria-label="Accounting shortcuts"><a href="/admin/financials">Four Realms Financials</a><a href="/admin/overview">Master Dashboard</a></nav></section>
+<p id="ledger-status" role="status" aria-live="polite">Loading authenticated accounting records…</p><button id="ledger-refresh" type="button" class="button ghost">Refresh ledger</button>
+<div id="ledger-data" hidden><section class="finance-panel"><h2>Cycle accounts payable</h2><p class="muted">Non-voided bills are incurred expenses. Payments reduce outstanding balances, not expenses. Shared bills appear once. This is an expense and AP subledger, not a bank feed or general ledger.</p><div id="ledger-summary" class="finance-metrics"></div><div id="ledger-scopes" class="finance-comparison"></div></section>
+<section class="finance-panel"><h2>Record vendor invoice or expense</h2><p class="muted">Use a receipt number or your own unique reference when no invoice number exists. For an already paid expense, record the bill and then its payment. Correct errors by reversing payments and voiding/replacing bills.</p><form id="bill-form" autocomplete="off"><div class="finance-input-grid"><label>Realm / allocation<select name="scope" required></select></label><label>Vendor<input name="vendor" required maxlength="160"></label><label>Invoice / receipt reference<input name="invoiceRef" required maxlength="100"></label><label>Expense category<select name="category" required></select></label><label>Bill date<input name="billDate" type="date" required></label><label>Due date (optional)<input name="dueDate" type="date"></label><label>Amount (USD)<input name="amount" type="number" min=".01" max="1000000" step=".01" required></label><label>Description<input name="description" maxlength="1000" required></label></div><button class="button" type="submit">Record bill</button></form><p id="bill-status" role="status"></p></section>
+<section class="finance-panel"><h2>Search bills &amp; payment status</h2><form id="filter-form"><div class="finance-input-grid"><label>Realm<select name="scope"></select></label><label>Status<select name="status"><option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="partial">Partially paid</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="void">Voided</option></select></label><label>Search vendor, invoice or description<input name="search" maxlength="100" type="search"></label></div><button class="button ghost" type="submit">Search</button></form><div id="ledger-bills"></div><div class="finance-actions"><button id="ledger-prev" type="button" class="button ghost">Previous</button><span id="ledger-page"></span><button id="ledger-next" type="button" class="button ghost">Next</button></div></section><section class="finance-panel" id="ledger-detail" hidden aria-labelledby="detail-title"><h2 id="detail-title">Bill detail</h2><div id="detail-content"></div><p id="detail-status" role="status" aria-live="polite"></p></section></div></main><script type="module" src="/assets/js/admin-accounting.js"></script></body></html>
