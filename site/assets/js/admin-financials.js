@@ -72,3 +72,5 @@ setInterval(()=>{if(!document.hidden&&q('finance-auto').checked)refresh();},6000
 setInterval(()=>{if(!expired&&loadedAt!==null&&performance.now()-loadedAt>150000)hideData('Receipt snapshot stale. Refresh before using the comparison.');},1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(loadedAt!==null&&performance.now()-loadedAt>150000)hideData('Receipt snapshot stale.');if(q('finance-auto').checked)refresh();}});
 refresh();
+
+q('clear-shared-costs').addEventListener('click',()=>q('shared-form').reset());
