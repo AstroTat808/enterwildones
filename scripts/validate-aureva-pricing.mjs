@@ -81,6 +81,7 @@ try {
    'ENDS JAN 9 · 11:59 PM HST','BEGINS JAN 10 · 12:00 AM HST']){
     assert.ok(markup.includes(item), 'AUREVA release card missing '+item);
   }
+  assert.equal([...markup.matchAll(/data-release-phase="3"/g)].length,1,'Exactly one final-release card is required');
   assert.ok(!markup.includes('ENDS OCT 15'), 'Old price cutoff must not remain');
   const client=await readFile(new URL('../site/assets/js/event.js',import.meta.url),'utf8');
   assert.ok(client.includes('phase1?.priceCents===5500')&&client.includes('phase2?.priceCents===6500')&&client.includes('phase3?.priceCents===7500'),
