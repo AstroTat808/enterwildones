@@ -39,3 +39,8 @@ for(const invariant of ["!publishedProduction","commissioningCheckoutAllowed(eve
 assert.ok(!src.includes("launchBlockers.push('Apple Wallet signing')"));
 assert.ok(!src.includes("['wallet-install', 'Apple Wallet device install']"));
 console.log('Production commissioning policy: optional Wallets, exact $155 plan, allowlist, verified evidence, no payment or sales mutation.');
+
+const client=await readFile(new URL('../site/assets/js/admin-command.js',import.meta.url),'utf8');
+for(const match of src.matchAll(/\['([a-z-]+)',\s*'[^']+',\s*'[^']+'\]/g)){const id=match[1];if(src.slice(0,src.indexOf('async function records')).includes(match[0]))assert.ok(client.includes("'"+id+"':["), 'Missing remediation: '+id);}
+for(const invariant of ["function makeDiagnostic","function diagnosticPanel","document.createElement('details')","query:{audit:'1'}","verifyCommissioningArchive","No result is marked passed automatically.","latestData=data","await load();setStatus('Rehearsal item saved"])assert.ok(client.includes(invariant),invariant);
+console.log('Readiness diagnostics: manual item coverage, protected actions and refreshed certification state.');
