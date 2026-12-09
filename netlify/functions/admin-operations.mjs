@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
-import { setBundledAddonStatus } from './_bundled-addons.mjs';
+import { setBundledAddonStatus,isVipUpgradePayment } from './_bundled-addons.mjs';
 import { refundBundledAddon, withRefundPaymentLock } from './_bundle-refunds.mjs';
 import { trackedEmail } from './_email-service.mjs';
 import { renderInvitationEmail, renderBrandedNoticeEmail } from './_mail-templates.mjs';
@@ -240,7 +240,7 @@ export default async (req) => {
     // A bundled item shares the admission's single payment intent; blindly
     // refunding it here would refund the ticket and all other add-ons as well.
     // Partial refunds need item-specific reconciliation and consumption review.
-    if (ent.purchaseSource === 'admission_bundle') {
+    if (ent.purchaseSource === 'admission_bundle' || ent.purchaseSource === 'vip_upgrade' || isVipUpgradePayment(payment)) {
       try {
         const ticket = await loadTicket(eventId, ticketId);
         if (!ticket) return json({ error:'Ticket not found.' },404);

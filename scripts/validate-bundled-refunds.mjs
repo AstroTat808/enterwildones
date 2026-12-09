@@ -32,6 +32,12 @@ fail({ent:{...args.ent,priceCents:5500}},'REFUND_PRICE_MISMATCH');
 fail({ent:{...args.ent,paymentId:'cs_wrong'}},'ADDON_NOT_ACTIVE');
 fail({addonType:'late_stay',ent:entitlement('late_stay'),now:Date.parse('2027-01-23T19:05:00-10:00')},'LATE_STAY_EVENT_STARTED');
 
+const upgradeTicket={...ticket,userId:'qa',paymentId:'cs_test_admission'};
+const upgradePayment={...payment,purchaseType:'addon',addonType:'vip_upgrade',ticketId,userId:'qa',admissionPaymentId:upgradeTicket.paymentId,admissionPriceCents:0,amountTotal:10000};
+const upgradeEnt={...args.ent,userId:'qa',purchaseSource:'vip_upgrade'};
+assert.equal(bundledRefundEligibility({...args,ticket:upgradeTicket,payment:upgradePayment,ent:upgradeEnt}).amount,7500);
+assert.equal(bundledRefundEligibility({...args,ticket:upgradeTicket,payment:upgradePayment,addonType:'late_stay',ent:{...entitlement('late_stay'),userId:'qa',purchaseSource:'vip_upgrade'}}).amount,2500);
+assert.throws(()=>bundledRefundEligibility({...args,ticket:upgradeTicket,payment:{...upgradePayment,admissionPaymentId:'wrong'},ent:upgradeEnt}),/confirmed bundled payment/);
 const expected={eventId,ticketId,paymentId,addonType:'drink_package',amount:7500};
 const refund={id:'re_test_123',status:'succeeded',amount:7500,
   metadata:{admin_action:'bundle_addon_partial_refund',event_id:eventId,ticket_id:ticketId,payment_id:paymentId,addon_type:'drink_package'}};

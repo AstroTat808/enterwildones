@@ -6,7 +6,7 @@ import { stripeGet, stripePost } from './_stripe.mjs';
 import { getDrinkLedger } from './_drink-ledger.mjs';
 import { getEvent } from './_events.mjs';
 import { writeAudit } from './_audit.mjs';
-import { verifyBundleSnapshot } from './_bundled-addons.mjs';
+import { verifyBundleSnapshot,verifyUpgradeSnapshot,isVipUpgradePayment } from './_bundled-addons.mjs';
 
 function fail(code, message) {
   const error = new Error(message); error.code = code; error.status = 409; throw error;
@@ -36,20 +36,24 @@ export async function withRefundPaymentLock(eventId, paymentId, operation) {
   }
 }
 
+function bundlePaymentMatchesTicket(payment,ticket){
+  return isVipUpgradePayment(payment)?payment.eventId===ticket.eventId&&payment.ticketId===ticket.ticketId&&payment.userId===ticket.userId&&payment.admissionPaymentId===(ticket.paymentId||null):payment?.purchaseType==='admission'&&ticket.paymentId===payment.paymentId;
+}
+
 export function bundledRefundEligibility({ ticket, payment, ent, addonType, drinkLedger, now = Date.now() }) {
   if (!ticket || !['paid', 'checked_in'].includes(ticket.status))
     fail('TICKET_INACTIVE', 'An active admission is required for an add-on refund.');
   if (ticket.checkedInAt || ticket.status === 'checked_in')
     fail('REFUND_NEEDS_REVIEW', 'An already checked-in ticket requires manual review.');
-  if (!ent || ent.addonType !== addonType || ent.status !== 'active' || ent.purchaseSource !== 'admission_bundle' ||
-      ent.ticketId !== ticket.ticketId || ent.eventId !== ticket.eventId || ent.paymentId !== ticket.paymentId)
+  if (!ent || ent.addonType !== addonType || ent.status !== 'active' || ent.purchaseSource !== (isVipUpgradePayment(payment)?'vip_upgrade':'admission_bundle') ||
+      ent.ticketId !== ticket.ticketId || ent.eventId !== ticket.eventId || ent.paymentId !== (isVipUpgradePayment(payment)?payment.paymentId:ticket.paymentId))
     fail('ADDON_NOT_ACTIVE', 'The bundled add-on is not eligible for refund.');
-  if (!payment || payment.purchaseType !== 'admission' || payment.status !== 'paid' ||
-      payment.paymentId !== ticket.paymentId || !payment.stripePaymentIntentId ||
+  if (!payment || !bundlePaymentMatchesTicket(payment,ticket) || payment.status !== 'paid' ||
+      (isVipUpgradePayment(payment)&&ent.userId!==ticket.userId) || !payment.stripePaymentIntentId ||
       !String(payment.stripePaymentIntentId).startsWith('pi_'))
     fail('REFUND_PAYMENT_INACTIVE', 'An active, confirmed bundled payment is required.');
   const selected = payment.selectedAddons || [];
-  try { verifyBundleSnapshot(selected, Number(payment.admissionPriceCents), Number(payment.amountTotal)); }
+  try { if(isVipUpgradePayment(payment))verifyUpgradeSnapshot(selected,Number(payment.amountTotal));else verifyBundleSnapshot(selected, Number(payment.admissionPriceCents), Number(payment.amountTotal)); }
   catch { fail('REFUND_PRICE_MISMATCH', 'Original bundled item prices do not reconcile.'); }
   const item = selected.find(x => x.addonType === addonType);
   if (!item || Number(ent.priceCents) !== Number(item.priceCents))
@@ -100,12 +104,11 @@ async function annotateRefund({ eventId, ticketId, paymentId, addonType, refund 
   if (!payment) fail('REFUND_PAYMENT_MISSING', 'The refund payment record was not found.');
   const history = Array.isArray(payment.partialRefunds) ? payment.partialRefunds : [];
   const previous = history.find(x => x.refundId === refund.id);
-  if (previous?.status === 'succeeded' && refund.status === 'succeeded') return payment;
+  // Even a repeated succeeded webhook must repair an interrupted entitlement write.
   const settledStatus = previous?.status === 'succeeded' ? 'succeeded' : refund.status;
   const entry = { refundId: refund.id, addonType, amount: Number(refund.amount), status: settledStatus, updatedAt: new Date().toISOString() };
   const updated = { ...payment, partialRefund: true, partialRefunds: [...history.filter(x => x.refundId !== refund.id), entry],
     updatedAt: new Date().toISOString() };
-  await store.setJSON(key, updated);
   const entStore = blobStore(STORES.entitlements), entKey = eventKey(eventId, ticketId + '/' + addonType);
   const ent = await entStore.get(entKey, { type: 'json' });
   if (ent?.paymentId === paymentId && !['refunded', 'disputed'].includes(ent.status)) {
@@ -113,6 +116,7 @@ async function annotateRefund({ eventId, ticketId, paymentId, addonType, refund 
       ...(settledStatus === 'succeeded' ? { refundedAt: new Date().toISOString() } : {}),
       refundId: refund.id, updatedAt: new Date().toISOString() });
   }
+  await store.setJSON(key, updated);
   await writeAudit({ eventId, action: 'addon.bundle_partial_refund_' + refund.status, actor: 'stripe',
     targetType: 'ticket', targetId: ticketId, detail: { addonType, paymentId, refundId: refund.id, amountCents: Number(refund.amount) } });
   return updated;
@@ -169,8 +173,9 @@ export async function reconcileBundledRefund(refund) {
   return withRefundPaymentLock(eventId,paymentId,async () => {
     const payment = await blobStore(STORES.payments).get(eventKey(eventId,paymentId), { type:'json' });
     const ticket = await blobStore(STORES.tickets).get(eventKey(eventId,ticketId), { type:'json' });
-    if (!payment || !ticket || ticket.paymentId !== paymentId ||
+    if (!payment || !ticket || !bundlePaymentMatchesTicket(payment,ticket) || payment.paymentId!==paymentId ||
         payment.stripePaymentIntentId !== refund.payment_intent) fail('REFUND_PAYMENT_MISMATCH', 'Refund identity does not match a ticket payment.');
+    if(isVipUpgradePayment(payment))verifyUpgradeSnapshot(payment.selectedAddons,payment.amountTotal);
     const item = (payment.selectedAddons || []).find(x => x.addonType === addonType);
     if (!item) fail('REFUND_ADDON_MISSING','Refund add-on not found on original order.');
     const expected = { eventId,ticketId,paymentId,addonType,amount:item.priceCents };
