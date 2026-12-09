@@ -432,6 +432,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare deterministic admin navigation exactly as the production build
+        run: node scripts/prepare-admin-navigation.mjs
       - name: Wait for production to match the pushed static payload
         env:
           PRODUCTION_BASE_URL: https://enterwildones.com
