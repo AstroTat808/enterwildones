@@ -35,10 +35,27 @@
     }
     metric(grid,'Drink package',p.drinkPackagePriceCents?money(p.drinkPackagePriceCents):'MISSING',p.drinkPackageCredits?`${p.drinkPackageCredits} prepaid drink credits`:'Credit quantity missing',p.drinkPackagePriceCents&&p.drinkPackagePriceCents!==100&&p.drinkPackageCredits?'ready':'blocked');
     metric(grid,'Late stay',p.lateStayPriceCents?money(p.lateStayPriceCents):'MISSING',p.lateStayDepartureTime?`Per person · depart by ${p.lateStayDepartureTime}`:'Departure time missing',p.lateStayPriceCents&&p.lateStayPriceCents!==100&&p.lateStayDepartureTime?'ready':'blocked');
+    renderVipPricing(data,hst);
     const inv=data.inventory||{};
     metric(grid,'Ticket capacity',Number.isInteger(inv.capacity)?String(inv.capacity):'NOT APPROVED',inv.ready?'Database inventory reconciled':inv.error||'Configured capacity, database migration and ticket reconciliation required',inv.ready?'ready':'blocked');
     metric(grid,'Available seats',Number.isInteger(inv.remaining)?String(inv.remaining):'UNKNOWN',`${inv.held||0} held · ${inv.issued||0} issued · ${inv.expectedIssued||0} active/retained tickets`,inv.ready?'ready':'blocked');
-    metric(grid,'Owner approval',p.approved?'APPROVED':'PENDING',p.approved?'Final commercial values approved':'Confirm all ticket phases and add-ons before approval',p.ready?'ready':'blocked');
+    metric(grid,'Owner approval',p.approved?'APPROVED':'PENDING',p.approved?'Final commercial values approved':(data.event?.eventId==='aureva-2026'?'Confirm all GA and VIP release prices and add-ons before approval':'Confirm all ticket phases and add-ons before approval'),p.ready?'ready':'blocked');
+  }
+  function renderVipPricing(data,hst){
+    const section=document.querySelector('#vipPricingSection'),grid=document.querySelector('#vipPricingGrid'),note=document.querySelector('#vipPricingNote');
+    if(!section||!grid||!note)return;
+    const vip=data.pricing?.vip;
+    section.hidden=data.event?.eventId!=='aureva-2026';
+    grid.replaceChildren();note.textContent='';
+    if(section.hidden)return;
+    const valid=Boolean(vip?.configured&&vip.current&&Number.isSafeInteger(vip.current.priceCents)&&Array.isArray(vip.phases)&&vip.phases.length===3&&vip.phases.every(p=>Number.isSafeInteger(p.priceCents)));
+    if(!valid){metric(grid,'VIP pass','UNAVAILABLE',vip?.reason||'VIP configuration has not been verified. Refresh or review the pricing configuration.','blocked');note.textContent='VIP pricing must be verified before final commercial approval.';return;}
+    for(const phase of vip.phases){
+      const current=phase.phase===vip.current.phase;
+      metric(grid,'VIP · '+(phase.releaseName||phase.name||'Release '+phase.phase),money(phase.priceCents),(current?'CURRENT VIP PRICE · ':'')+money(phase.admissionPriceCents)+' GA + '+money(data.pricing.drinkPackagePriceCents)+' drinks + '+money(data.pricing.lateStayPriceCents)+' late stay'+(phase.endsAt?' · Ends '+hst(phase.endsAt):' · Final release'),'ready');
+      const card=grid.lastElementChild;card.classList.add('vip-commercial-card');if(current)card.dataset.current='true';
+    }
+    note.textContent=vip.current.drinkCredits+' prepaid drink credits · Late checkout until '+vip.current.departureTime+' HST · Included in the same admission capacity. Existing GA ticket upgrades are separate from new VIP admission sales.';
   }
   function renderVerdict(data,labelReady='EVENT DAY READY'){const v=document.querySelector('#commandVerdict');if(!v)return;const live=data.live?.counts||{};let ready=Boolean(data.coreReady);let detail=data.coreBlockers?.length?`Blockers: ${data.coreBlockers.join(' · ')}`:'Core event-day configuration is ready.';if(page==='event-day'&&Number(live.unsignedWaivers||0)>0){ready=false;detail=`${live.unsignedWaivers} active ticket${live.unsignedWaivers===1?'':'s'} still need waiver signatures.`;}v.dataset.state=ready?'ready':'blocked';const strong=v.querySelector('strong'),span=v.querySelector('span');if(strong)strong.textContent=ready?labelReady:'ACTION REQUIRED';if(span)span.textContent=detail;}
   function renderLaunchVerdict(data){const v=document.querySelector('#commandVerdict');if(!v)return;const ready=Boolean(data.decisions?.launch?.go);const blockers=data.launchBlockers||[];v.dataset.state=ready?'ready':'blocked';const strong=v.querySelector('strong'),span=v.querySelector('span');if(strong)strong.textContent=ready?'LAUNCH READY':'SALES LOCKED';if(span)span.textContent=ready?'Every hard launch gate is green.':`Launch blockers: ${blockers.join(' · ')||'Unknown launch gate'}`;}
