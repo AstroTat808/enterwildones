@@ -58,7 +58,7 @@ function countdownText(ms) {
 function renderCountdown(offer) {
   if (countdownTimer) clearInterval(countdownTimer);
   countdownTimer = null;
-  if (!offer?.endsAt || offer.phase !== 1) {
+  if (!offer?.endsAt) {
     countdown.hidden = true;
     return;
   }
@@ -66,7 +66,7 @@ function renderCountdown(offer) {
   countdown.hidden = false;
   const tick = () => {
     const left = target - Date.now();
-    countdown.textContent = `FIRST LIGHT FADES IN ${countdownText(left)}`;
+    countdown.textContent = `${offer.phase===1?'FIRST LIGHT':'FULL RADIANCE'} FADES IN ${countdownText(left)}`;
     if (left <= 0) {
       clearInterval(countdownTimer);
       countdownTimer = null;

@@ -17,8 +17,10 @@ function instant(value){const raw=String(value||'').trim();if(!raw)return null;c
 // safety check; actual Checkout pricing still comes from protected Netlify vars.
 const AUREVA_ADMISSION = Object.freeze({
   firstLightCents: 5500,
-  fullRadianceCents: 7000,
-  firstLightEnd: '2027-01-10T10:00:00.000Z'
+  fullRadianceCents: 6500,
+  zenithCents: 7500,
+  firstLightEnd: '2027-01-10T10:00:00.000Z',
+  fullRadianceEnd: '2027-01-17T10:00:00.000Z'
 });
 export function ticketPriceEnv(eventId){return `${eventPrefix(eventId)}_TICKET_PRICE_CENTS`;}
 export const ticketPriceEnvName=ticketPriceEnv;
@@ -35,7 +37,8 @@ export function ticketPricingSchedule(eventId){
     phase1.name==='FIRST LIGHT RELEASE'&&phase1.priceCents===AUREVA_ADMISSION.firstLightCents&&
     phase1.endsAt===AUREVA_ADMISSION.firstLightEnd&&
     phase2.name==='FULL RADIANCE'&&phase2.priceCents===AUREVA_ADMISSION.fullRadianceCents&&
-    !wantsPhase3
+    phase2.endsAt===AUREVA_ADMISSION.fullRadianceEnd&&
+    phase3.name==='ZENITH'&&phase3.priceCents===AUREVA_ADMISSION.zenithCents
   );
   const complete=Boolean(tiered&&approvedAureva&&(!wantsPhase3||(phase2.endsAt&&phase3.name&&phase3.priceCents)));
   return {tiered,complete,approvedAureva,fallbackPriceCents,phases:[phase1,phase2,phase3],wantsPhase3};
@@ -44,7 +47,7 @@ export function ticketPricingSchedule(eventId){
 export function currentTicketOffer(eventId,at=Date.now()){
   const schedule=ticketPricingSchedule(eventId),now=at instanceof Date?at.getTime():Number(at);
   // Do not allow legacy AUREVA $35/$55 values, the old Oct deadline,
-  // incomplete tiers, fallback general admission, or unapproved ZENITH.
+  // incomplete tiers, fallback general admission, or stale final-release terms.
   if(eventId==='aureva-2026'&&!schedule.complete)return null;
   if(schedule.tiered){
     const [p1,p2,p3]=schedule.phases,firstEnd=Date.parse(p1.endsAt),secondEnd=p2.endsAt?Date.parse(p2.endsAt):null;

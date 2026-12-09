@@ -379,3 +379,5 @@
     padding-right:18px;
   }
 }
+
+[data-vip-card][hidden]{display:none!important}
