@@ -168,8 +168,16 @@ jobs:
           persist-credentials: false
       - name: Compose eight individually reviewed VIP cases only
         run: python scripts/seed_vip_visual_baseline.py --previous .visual-baselines-integrated --reference .visual-vip-reference --corrected-reference .visual-vip-corrected-reference --target .visual-baselines-vip
+      - name: Checkout immutable reviewed readiness reference
+        uses: actions/checkout@v4
+        with:
+          ref: 686b56235d48306bb0be73bfa62ba65732d3b2ea
+          path: .visual-readiness-reference
+          persist-credentials: false
+      - name: Compose four individually reviewed readiness cases only
+        run: python scripts/seed_readiness_visual_baseline.py --previous .visual-baselines-vip --reference .visual-readiness-reference --target .visual-baselines-readiness
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-vip
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-readiness
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
