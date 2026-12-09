@@ -1,3 +1,4 @@
+import { rewardState } from './_cycle-rewards.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -52,6 +53,7 @@ export default async(req)=>{
   const enabled=communityEnabled();
   const member=enabled?membership(realms,await legacyFor(user.userId)):null;
   if(member){for(const realm of realms){realm.cycleCompleted=member.realms.includes(realm.event.realm);realm.grandfathered=realm.event.realm==='night'&&member.grandfatheredNight&&!realm.verifiedAttendance;realm.memberAccess=member.trusted&&!realm.ticket&&!realm.invitation&&realm.event.ticketSalesOpen&&Date.now()<Date.parse(realm.event.startsAt);if(realm.memberAccess)realm.purchaseAvailable=true;}}
+  if(member)member.rewards=await rewardState(user,member);
   const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
   return json({authenticated:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };

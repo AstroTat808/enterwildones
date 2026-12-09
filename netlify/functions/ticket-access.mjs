@@ -1,3 +1,5 @@
+import { rewardsEnabled,quoteCredit,discountedAdmission } from './_cycle-rewards.mjs';
+import { readVerifiedPassportSession } from './_passport-auth.mjs';
 import { disclosureInfo } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { addonCatalog, publicAddon } from './_addons.mjs';
@@ -23,12 +25,15 @@ export default async(req)=>{
   const trustedEmail=user?.status==='active'?user.email:null;
   const existing=await existingTicketForInvitation(event.eventId,invitation.invitationId),offer=currentTicketOffer(event.eventId);
   const purchaseAvailable=checkoutAllowed(event,invitation,trustedEmail);
+  let credit=0;const passport=rewardsEnabled()?await readVerifiedPassportSession(req):null;
+  if(passport?.userId===user?.userId&&passport?.email===user?.email&&offer?.priceCents)credit=await quoteCredit(user,offer.priceCents,invitation);
   return json({
     event:toPublicEvent(event),
     eligible:purchaseAvailable&&invitation.status==='redeemed'&&Number(invitation.maxTickets||1)===1&&!existing,
     purchaseAvailable,
     commissioningAccess:purchaseAvailable&&!event.ticketSalesOpen,
-    priceCents:offer?.priceCents||null,
+    priceCents:offer?.priceCents?discountedAdmission(offer.priceCents,credit):null,
+    admissionGrossCents:offer?.priceCents||null,rewardCreditCents:credit,
     currency:'usd',
     waiverDisclosure:disclosureInfo(event.eventId),
     addons:addonCatalog(event.eventId).filter(item=>item.enabled).map(publicAddon),

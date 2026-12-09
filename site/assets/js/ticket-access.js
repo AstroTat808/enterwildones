@@ -133,7 +133,7 @@ async function load() {
       renderCountdown(null);
     }
     offerPrice = Number.isInteger(info.priceCents) ? info.priceCents : null;
-    price.textContent = offerPrice === null ? 'PRICE PENDING' : money(offerPrice);
+    price.textContent = offerPrice === null ? 'PRICE PENDING' : money(offerPrice)+(info.rewardCreditCents===2000?' · $20 Master Cycle credit applied':'');
     buy.hidden = true;
     picker.hidden = true;disclosurePanel.hidden=true;
     if (!response.ok || !info.eligible) {

@@ -333,7 +333,7 @@
     records=d.realms;member=d.membership||null;
     q('#passwordEnroll').hidden=d.passwordEnrollmentAvailable!==true;
     const membershipCard=q('#membershipCredential');
-    if(membershipCard){membershipCard.hidden=!member;membershipCard.dataset.tier=member?.tier||'';q('#membershipTier').textContent=member?.tier||'';q('#foundingCredential').hidden=!member?.founding;q('#membershipDetail').textContent=member?.complete?'Master Cycle completed · endorsement and $20 reward eligibility (redemption not yet enabled)':member?.grandfatheredNight?'Founding NOCTURNE 2026 attendance counts toward your first Master Cycle.':member?.trusted?'Verified member · direct purchase access when sales open.':'Attend your first event to unlock member access.';}
+    if(membershipCard){membershipCard.hidden=!member;membershipCard.dataset.tier=member?.tier||'';q('#membershipTier').textContent=member?.tier||'';q('#foundingCredential').hidden=!member?.founding;q('#membershipDetail').textContent=member?.complete?('Master Cycle completed · '+(member.rewards?.credits?.some(x=>x.state==='available')?'$20 admission credit available':'$20 reward '+(member.rewards?.credits?.[0]?.state||'pending'))+' · endorsement '+(member.rewards?.endorsements?.[0]?.state||'pending')):member?.grandfatheredNight?'Founding NOCTURNE 2026 attendance counts toward your first Master Cycle.':member?.trusted?'Verified member · direct purchase access when sales open.':'Attend your first event to unlock member access.';}
     renderedSnapshot=snapshot;
     detectCompletionTransitions(activeUserId);
     login.hidden=true;account.hidden=false;
