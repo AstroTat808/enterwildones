@@ -77,6 +77,9 @@ jobs:
           node scripts/validate-ticketing.mjs
           node scripts/validate-addons-public.mjs
           node scripts/validate-admission-inventory.mjs
+          node scripts/validate-bundled-refunds.mjs
+          node scripts/rehearse-vip-upgrades.mjs
+          node scripts/validate-vip-reporting.mjs
 
   launch-readiness:
     name: Release · Launch Readiness

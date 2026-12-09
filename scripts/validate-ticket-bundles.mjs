@@ -118,7 +118,7 @@ try {
     'The ticket receipt must not precede bundled entitlement issuance.');
   for (const term of ['addonCatalog(', 'publicAddon', 'addons:']) assert.ok(access.includes(term));
   for (const term of [
-    'admissionPriceCents ?? x.amountTotal', 'addonSubtotalCents || 0',
+    'paymentRevenueSummary(payments)',
     'setBundledAddonStatus(', 'BUNDLE_REFUND_REVIEW'
   ]) assert.ok(admin.includes(term), 'Admin reporting/refund invariant missing: ' + term);
   for (const term of ['Selected add-ons:', 'Admission subtotal:', 'Add-on subtotal:', 'Total paid:'])
@@ -137,7 +137,7 @@ try {
   assert.ok(bundle.includes('old.paymentId === paymentId'), 'Repeat notifications must never issue duplicate entitlements.');
   const [vipApi, vipUi, vipPassport, vipTicket, vipStyle]=await Promise.all(['netlify/functions/ticket-addons.mjs','site/assets/js/ticket-addons.js','site/assets/js/passport.js','netlify/functions/ticket-view.mjs','site/assets/css/transactional-premium.css'].map(file));
   assert.ok(vipApi.includes('aurevaVipUpgrade(') && vipApi.includes('Add-on records could not be verified safely'));
-  assert.ok(vipUi.includes('renderVipUpgrade(d)') && vipUi.includes('buy(next.addonType,button') && vipUi.includes('Two secure add-on payments'));
+  assert.ok(vipUi.includes('renderVipUpgrade(d)') && vipUi.includes("buy('vip_upgrade',button") && vipUi.includes('One secure payment'));
   assert.ok(vipPassport.includes('data-pass-type=') && vipPassport.includes('Upgrade to VIP') && vipTicket.includes('active&&isAurevaVipBundle'));
   assert.ok(vipStyle.includes('data-pass-type="vip"'));
   console.log('Combined AUREVA admission, optional add-ons, 1-payment pricing, fulfillment and refund guards validated.');

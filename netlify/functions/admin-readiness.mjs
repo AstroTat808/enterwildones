@@ -2,6 +2,7 @@ import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
 import { optionalRehearsal, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
@@ -50,7 +51,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const record = await store.get(key, { type: 'json' }).catch(() => null);
-    if (record?.eventId === eventId) out.push(record);
+    if (record?.eventId === eventId && (storeName!==STORES.payments || (record.paymentId && key===eventKey(eventId,record.paymentId)))) out.push(record);
   }
   return out;
 }
@@ -151,8 +152,7 @@ async function snapshot(event) {
   const activeTickets = tickets.filter((ticket) => ACTIVE.has(ticket.status));
   const signed = (await Promise.all(activeTickets.map(ticket=>waiverGate(ticket)))).filter(state=>state.ready).length;
   const checked = activeTickets.filter((ticket) => ticket.status === 'checked_in' || ticket.checkedInAt).length;
-  const admissionRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType !== 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
-  const addonRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType === 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
+  const {admissionRevenueCents:admissionRevenue,addonRevenueCents:addonRevenue}=paymentRevenueSummary(payments);
   const activeDrink = entitlements.filter((entitlement) => entitlement.addonType === 'drink_package' && entitlement.status === 'active');
   const recentCheckins = activeTickets.filter((ticket) => ticket.checkedInAt).sort((a, b) => String(b.checkedInAt).localeCompare(String(a.checkedInAt))).slice(0, 12).map((ticket) => ({ ticketId: ticket.ticketId, guestName: appById.get(ticket.applicationId)?.fullName || 'Guest', checkedInAt: ticket.checkedInAt }));
   const recentWristbands = ledgers.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 12);
