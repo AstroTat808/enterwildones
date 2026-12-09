@@ -4,7 +4,9 @@ import { historicalBlobKeys } from './_historical-ticket-audit.mjs';
 import { STORES,eventKey } from './_stores.mjs';
 import { listDrinkLedgers } from './_drink-ledger.mjs';
 import { getAdmissionInventory,admissionCapacity } from './_admission-inventory.mjs';
-import { currentTicketOffer } from './_payments.mjs';
+import { currentTicketOffer,ticketPricingSchedule } from './_payments.mjs';
+import { addonCatalog } from './_addons.mjs';
+import { commandView,forecastView,financeRows,rosterCsv,financeCsv,csvResponse } from './_aureva-command.mjs';
 import { getEvent } from './_events.mjs';
 import { json } from './_response.mjs';
 import { AUREVA,buildAurevaInsights } from './_aureva-insights.mjs';
@@ -26,6 +28,8 @@ async function readRecords(storeName){
 export default async(req)=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   if(!isAdmin(req))return json({error:'Unauthorized.'},401);
+  const kind=new URL(req.url).searchParams.get('export');
+  if(kind!==null&&!['vip-roster','financial-reconciliation'].includes(kind))return json({error:'Unknown export.'},400);
   try{
     const [tickets,payments,entitlements,applications,inventory,ledger]=await Promise.all([
       readRecords(STORES.tickets),readRecords(STORES.payments),readRecords(STORES.entitlements),readRecords(STORES.applications),
@@ -33,7 +37,11 @@ export default async(req)=>{
       listDrinkLedgers(AUREVA).then(ledgers=>({ledgers,ledgerAvailable:true})).catch(()=>({ledgers:[],ledgerAvailable:false}))
     ]);
     const event=getEvent(AUREVA);
-    return json(buildAurevaInsights({tickets,payments,entitlements,applications,...ledger,inventory:{...inventory,configuredCapacity:admissionCapacity(AUREVA)},offer:currentTicketOffer(AUREVA),salesOpen:event.ticketSalesOpen}));
+    const now=Date.now(),offer=currentTicketOffer(AUREVA,now);
+    const snapshot=buildAurevaInsights({tickets,payments,entitlements,applications,...ledger,inventory:{...inventory,configuredCapacity:admissionCapacity(AUREVA)},offer,salesOpen:event.ticketSalesOpen,now});
+    if(kind==='vip-roster')return csvResponse(rosterCsv(snapshot),kind,snapshot.generatedAt);
+    if(kind==='financial-reconciliation')return csvResponse(financeCsv(snapshot,financeRows(payments,tickets)),kind,snapshot.generatedAt);
+    return json({...snapshot,command:commandView({tickets,payments,entitlements,applications,...ledger,roster:snapshot.roster}),forecast:forecastView({capacity:snapshot.capacity,offer,schedule:ticketPricingSchedule(AUREVA),catalog:addonCatalog(AUREVA),revenue:snapshot.revenue,endsAt:event.endsAt,now})});
   }catch{
     // Never leak guest identities or provider errors in logs or responses.
     console.error('AUREVA insights snapshot incomplete.');
