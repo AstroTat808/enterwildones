@@ -12,6 +12,6 @@ CREATE TABLE IF NOT EXISTS wildones_guest_endorsements (
  endorsement_id text PRIMARY KEY,
  sponsor_id text NOT NULL, cycle_id text NOT NULL, guest_email text NOT NULL,
  event_id text NOT NULL, state text NOT NULL CHECK(state IN ('issued','claimed','revoked')),
- expires_at timestamptz NOT NULL, guest_user_id text, created_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz NOT NULL, guest_user_id text, claimed_at timestamptz, consent_version text, created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(sponsor_id,cycle_id), UNIQUE(event_id,guest_email)
 );

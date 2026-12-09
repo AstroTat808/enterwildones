@@ -321,7 +321,7 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,cycle:d.cycle,realms:d.realms,membership:d.membership});
+    const snapshot=JSON.stringify({user:d.user,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;

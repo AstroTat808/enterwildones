@@ -13,8 +13,8 @@ import { membership,validAttendance } from './_community-policy.mjs';
 
 async function userRecords(storeName,eventId,userId){const store=blobStore(storeName),listed=await store.list({prefix:`${eventId}/`}),out=[];for(const {key} of listed.blobs||[]){const value=await store.get(key,{type:'json'}).catch(()=>null);if(value?.eventId===eventId&&value?.userId===userId)out.push(value);}return out;}
 export default async(req)=>{
-  const session=await readVerifiedPassportSession(req);
   if(req.method==='DELETE')return json({ok:true},200,{'Set-Cookie':clearPassportCookie()});
+  const session=await readVerifiedPassportSession(req);
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   if(!session)return json({authenticated:false},401);
   const user=await blobStore(STORES.users).get(session.userId,{type:'json'}).catch(()=>null);

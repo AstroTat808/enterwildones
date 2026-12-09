@@ -13,8 +13,8 @@
     q('#rewardCounts').textContent=d.rewards?JSON.stringify(d.rewards,null,2):'Reward ledger not commissioned.';
     q('#campaignStatus').textContent=(d.counts?.campaignEligible||0)+' verified opt-in founding recipients · AUREVA sales '+(d.salesOpen?'open':'closed')+' · campaign send disabled.';
   }
-  async function runBatch(action,offset,reviewToken,digest){
-    const body={action,export:envelope,offset,limit:25,...(action==='apply'?{confirm:digest,reviewToken}:{})};
+  async function runBatch(action,offset,reviewToken,digest,approvedIds){
+    const body={action,export:envelope,offset,limit:25,...(action==='apply'?{confirm:digest,reviewToken,approvedIds}:{})};
     const r=await fetch('/api/admin/legacy-migration',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)}),d=await r.json();
     if(!r.ok||!d.ok)throw Error(d.error||'Migration batch failed.');
     return d;
@@ -31,7 +31,7 @@
         status.textContent='Reviewing record '+(offset+1)+'…';
         const d=await runBatch('dry-run',offset);
         if(digest&&digest!==d.digest)throw Error('Export changed during review.');
-        digest=d.digest;batches.push({offset,token:d.reviewToken});rows.push(...d.results);
+        digest=d.digest;batches.push({offset,token:d.reviewToken,approvedIds:d.approvedIds});rows.push(...d.results);
         for(const [k,v] of Object.entries(d.counts||{}))counts[k]=(counts[k]||0)+v;
         offset=d.nextOffset;
       }while(offset!==null);
@@ -45,7 +45,7 @@
     try{
       for(const batch of review.batches){
         status.textContent='Importing reviewed batch starting at '+(batch.offset+1)+'…';
-        const d=await runBatch('apply',batch.offset,batch.token,review.digest);
+        const d=await runBatch('apply',batch.offset,batch.token,review.digest,batch.approvedIds);
         rows.push(...d.results);for(const [k,v] of Object.entries(d.counts||{}))counts[k]=(counts[k]||0)+v;
         result.textContent=JSON.stringify({counts,records:rows},null,2);
       }

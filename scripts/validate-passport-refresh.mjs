@@ -83,7 +83,7 @@ function harness(initial=invited){
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
     querySelector:selector=>nodes.get(selector)||null,createElement:tag=>new Element(tag),

@@ -36,7 +36,7 @@ export default async req=>{
       const u=await importIdentity({email:row.guest_email,phone,fullName,preferredName},{source:'endorsement',endorsementId:id});
       if(u.source!=='endorsement'||u.endorsementId!==id)throw Error('Existing identity requires review.');
       return u;
-    });
+    },'endorsement-v1');
     const session=createPassportSession(user,{amr:'endorsement',credentialVersion:0});
     return new Response(null,{status:303,headers:{Location:'/passport','Set-Cookie':passportCookie(session),'Cache-Control':'no-store'}});
   }catch{return unavailable();}

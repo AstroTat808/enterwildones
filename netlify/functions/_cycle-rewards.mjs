@@ -2,6 +2,8 @@ import { Pool } from '@neondatabase/serverless';
 import { createHash,randomUUID } from 'node:crypto';
 import { env } from './_env.mjs';
 import { communityEnabled,currentMembership } from './_community.mjs';
+import { blobStore } from './_blob-store.mjs';
+import { STORES } from './_stores.mjs';
 import { CREDIT_CENTS } from './_community-policy.mjs';
 export const rewardsEnabled=()=>communityEnabled()&&env('WILDONES_CYCLE_REWARDS_ENABLED')==='true';
 export function discountedAdmission(gross,credit=0){
@@ -100,7 +102,8 @@ export async function getEndorsement(id){
   const pool=new Pool({connectionString:url,connectionTimeoutMillis:10000});
   try{return (await pool.query('SELECT * FROM wildones_guest_endorsements WHERE endorsement_id=$1',[id])).rows[0]||null;}finally{await pool.end();}
 }
-export async function claimEndorsement(id,sponsorId,claimIdentity){
+export async function claimEndorsement(id,sponsorId,claimIdentity,consentVersion){
+  if(consentVersion!=='endorsement-v1')throw Error('Consent required.');
   return tx(sponsorId,async c=>{
     const row=(await c.query('SELECT * FROM wildones_guest_endorsements WHERE endorsement_id=$1 AND sponsor_id=$2 FOR UPDATE',[id,sponsorId])).rows[0];
     if(!row||row.state!=='issued'||Date.parse(row.expires_at)<=Date.now())throw Error('Endorsement is unavailable.');
@@ -108,7 +111,7 @@ export async function claimEndorsement(id,sponsorId,claimIdentity){
     if(!reward||reward.state!=='reserved')throw Error('Endorsement is unavailable.');
     const user=await claimIdentity(row);
     if(!user||user.status!=='active'||user.email!==row.guest_email||user.userId===sponsorId)throw Error('Identity could not be verified.');
-    await c.query("UPDATE wildones_guest_endorsements SET state='claimed',guest_user_id=$2 WHERE endorsement_id=$1",[id,user.userId]);
+    await c.query("UPDATE wildones_guest_endorsements SET state='claimed',guest_user_id=$2,claimed_at=now(),consent_version=$3 WHERE endorsement_id=$1",[id,user.userId,consentVersion]);
     await c.query("UPDATE wildones_cycle_rewards SET state='redeemed',redeemed_at=now() WHERE reservation_id=$1",[id]);
     await audit(c,reward,'endorsement_claimed');return user;
   });
@@ -119,6 +122,10 @@ export async function claimedEndorsement(user,event){
   const pool=new Pool({connectionString:url,connectionTimeoutMillis:10000});
   try{
     const row=(await pool.query("SELECT e.* FROM wildones_guest_endorsements e JOIN wildones_cycle_rewards r ON r.reservation_id=e.endorsement_id AND r.state='redeemed' AND r.reward_type='guest_endorsement' WHERE e.event_id=$1 AND e.guest_user_id=$2 AND e.guest_email=$3 AND e.state='claimed'",[event.eventId,user.userId,user.email])).rows[0];
-    return row||null;
+    if(!row)return null;
+    const sponsor=await blobStore(STORES.users).get(row.sponsor_id,{type:'json'});
+    if(!sponsor||sponsor.status!=='active')return null;
+    const member=await currentMembership(sponsor);
+    return member.complete&&member.cycleId===row.cycle_id?row:null;
   }finally{await pool.end();}
 }
