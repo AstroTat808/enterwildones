@@ -9,7 +9,7 @@ import { sha256,normalizedEmail,normalizedPhone } from './_stores.mjs';
 import { LEGACY_EVENT,legacyVerified } from './_community-policy.mjs';
 import { LEGACY_STORE,inspectIdentity,importIdentity,importEnabled } from './_community.mjs';
 import { writeAudit } from './_audit.mjs';
-function parseEnvelope(envelope){
+export function parseEnvelope(envelope){
   const secret=env('WILDONES_LEGACY_MIGRATION_SECRET'),payload=envelope?.payload,sig=envelope?.signature;
   if(secret.length<32||typeof payload!=='string'||payload.length>2000000||! /^[a-f0-9]{64}$/.test(String(sig)))throw Error('invalid_export');
   if(!timingSafeEqual(Buffer.from(sig,'hex'),createHmac('sha256',secret).update(payload).digest()))throw Error('invalid_signature');
