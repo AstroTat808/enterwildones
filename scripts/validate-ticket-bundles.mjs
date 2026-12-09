@@ -14,6 +14,7 @@ try {
   const { selectBundledAddons, addonSubtotal, bundleTypes, verifyBundleSnapshot } =
     await import('../netlify/functions/_bundled-addons.mjs');
   const event = 'aureva-2026';
+  const { aurevaVipOffer, isAurevaVipBundle } = await import('../netlify/functions/_addons.mjs');
   const none = selectBundledAddons(event, []);
   const drink = selectBundledAddons(event, ['drink_package']);
   const late = selectBundledAddons(event, ['late_stay']);
@@ -29,6 +30,19 @@ try {
   assert.deepEqual(both.map(x => x.addonType), ['drink_package', 'late_stay']);
   assert.equal(bundleTypes(both), 'drink_package,late_stay');
   assert.equal(addonSubtotal(both), 7500);
+  assert.equal(isAurevaVipBundle(event, both), true);
+  assert.equal(isAurevaVipBundle(event, drink), false);
+  assert.equal(isAurevaVipBundle('nocturne-2026', both), false);
+  assert.equal(aurevaVipOffer(event, null), null);
+  process.env[prefix + 'DRINK_PACKAGE_PRICE_CENTS'] = '7500';
+  process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '2500';
+  for (const [admission,total] of [[5500,15500],[6500,16500],[7500,17500],[7000,17000]]) {
+    assert.equal(aurevaVipOffer(event, admission).priceCents,total);
+  }
+  process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '';
+  assert.equal(aurevaVipOffer(event,5500),null);
+  process.env[prefix + 'DRINK_PACKAGE_PRICE_CENTS'] = '5500';
+  process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '2000';
   assert.ok(verifyBundleSnapshot(none, 5500, 5500));
   assert.ok(verifyBundleSnapshot(drink, 5500, 11000));
   assert.ok(verifyBundleSnapshot(late, 5500, 7500));
@@ -95,6 +109,10 @@ try {
     assert.ok(receipt.includes(term), 'Receipt line missing: ' + term);
   assert.ok(addonCheckout.includes("purchaseType:'addon'"), 'Later standalone add-on Checkout must remain available.');
   assert.ok(guest.includes('addons: [...chosen]'));
+  assert.ok(guest.includes('selectPass(true)') && guest.includes('vipTypes.forEach') && guest.includes('updateDisclosure()'));
+  assert.ok(checkout.includes('isAurevaVipBundle(event.eventId, selectedAddons)') && checkout.includes("'metadata[pass_type]': passType"));
+  assert.ok(payments.includes('session.metadata?.pass_type!==passType'));
+  assert.ok(markup.includes('id="vip-select"') && markup.includes('id="standard-select"'));
   for (const term of ['bundle-picker', 'addon-options', 'bundle-total-price']) assert.ok(markup.includes(term));
   assert.ok(css.includes('@media(max-width:480px)'));
   assert.ok(inventory.includes('FOR UPDATE'), 'Relational admission locks must remain enabled.');

@@ -127,9 +127,10 @@ export async function sendTicketReceipt(eventId, ticketId) {
   return trackedEmail({
     eventId, kind: 'ticket_receipt', sourceId: ticket.ticketId,
     key: 'wildones-ticket-' + (ticket.paymentId || ticket.ticketId),
-    to: application.email, subject: 'Your ' + event.name + ' Ticket Is Confirmed',
+    to: application.email, subject: 'Your ' + event.name + (ticket.passType === 'vip' ? ' VIP Pass Is Confirmed' : ' Ticket Is Confirmed'),
     retryable: true, html,
     text: [name + ',', '', 'Your ' + event.name + ' ticket is confirmed.',
+      ...(ticket.passType === 'vip' ? ['Pass: AUREVA VIP Pass'] : []),
       'Admission: ' + (ticket.ticketTierName || 'General Admission'),
       'Ticket ID: ' + ticket.ticketId,
       ...itemized,

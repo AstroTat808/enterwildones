@@ -1,6 +1,6 @@
 import { disclosureInfo } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
-import { addonCatalog, publicAddon } from './_addons.mjs';
+import { addonCatalog, publicAddon, aurevaVipOffer } from './_addons.mjs';
 import { resolveEvent,toPublicEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
@@ -29,6 +29,7 @@ export default async(req)=>{
     priceCents:offer?.priceCents||null,
     currency:'usd',
     waiverDisclosure:disclosureInfo(event.eventId),
+    vip:aurevaVipOffer(event.eventId,offer?.priceCents),
     addons:addonCatalog(event.eventId).filter(item=>item.enabled).map(publicAddon),
     offer:offer?{phase:offer.phase,name:offer.name,priceCents:offer.priceCents,startsAt:offer.startsAt,endsAt:offer.endsAt,next:offer.next||null}:null,
     invitation:{invitationId:invitation.invitationId,status:invitation.status,maxTickets:invitation.maxTickets},

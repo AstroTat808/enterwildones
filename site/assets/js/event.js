@@ -30,6 +30,8 @@ function markRelease(phase,current,next){
 async function loadAurevaPricing(){
   const section=document.querySelector('[data-aureva-pricing]');
   if(!section)return;
+  const vipCard=document.querySelector('[data-vip-card]');
+  if(vipCard)vipCard.hidden=true;
   let response,data;
   try{
     response=await fetch(`/api/public/pricing?event=${encodeURIComponent(slug||'')}`,{cache:'no-store'});
@@ -58,6 +60,11 @@ async function loadAurevaPricing(){
     if(pricingRefreshTimer)clearTimeout(pricingRefreshTimer);
     pricingRefreshTimer=setTimeout(loadAurevaPricing,60000);
     return;
+  }
+  if(vipCard&&Number.isSafeInteger(data.vip?.priceCents)&&data.vip.priceCents>current?.priceCents){
+    text('[data-vip-public-price]',money(data.vip.priceCents));
+    text('[data-vip-public-copy]',`Includes the current release admission, ${data.vip.drinkCredits} drink credits and late checkout / car camping until ${data.vip.departureTime} HST. One payment. ${data.salesOpen?'Available to eligible guests.':'Planned price; sales are not yet open.'}`);
+    vipCard.hidden=false;
   }
   if(p1)p1.textContent=money(phase1.priceCents);
   if(p2)p2.textContent=money(phase2.priceCents);

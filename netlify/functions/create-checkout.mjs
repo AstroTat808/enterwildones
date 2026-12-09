@@ -1,6 +1,7 @@
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { isAurevaVipBundle } from './_addons.mjs';
 import { selectBundledAddons, addonSubtotal, bundleTypes } from './_bundled-addons.mjs';
 import { resolveEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
@@ -96,6 +97,7 @@ export default async (req) => {
   const waiverDisclosure={participant:{waiverVersion:body.waiverDisclosure.participant.waiverVersion,waiverTextHash:body.waiverDisclosure.participant.waiverTextHash,acknowledged:true},...(needsLateDisclosure?{late_stay:{waiverVersion:body.waiverDisclosure.late_stay.waiverVersion,waiverTextHash:body.waiverDisclosure.late_stay.waiverTextHash,acknowledged:true}}:{}),acknowledgedAt:new Date().toISOString()};
   const addonTotal = addonSubtotal(selectedAddons);
   const orderTotal = price + addonTotal;
+  const passType = isAurevaVipBundle(event.eventId, selectedAddons) ? 'vip' : 'standard';
 
   const latestKey = eventKey(event.eventId, `checkout-latest/${invitation.invitationId}`);
   const payments = blobStore(STORES.payments);
@@ -137,7 +139,9 @@ export default async (req) => {
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': CURRENCY,
     'line_items[0][price_data][unit_amount]': String(price),
-    'line_items[0][price_data][product_data][name]': ticketProductName(event, offer),
+    'line_items[0][price_data][product_data][name]': passType === 'vip' ? `${event.name} VIP Pass - ${tierName} admission` : ticketProductName(event, offer),
+    'metadata[pass_type]': passType,
+    'payment_intent_data[metadata][pass_type]': passType,
     'metadata[event_id]': event.eventId,
     'metadata[invitation_id]': invitation.invitationId,
     'metadata[application_id]': invitation.applicationId,
@@ -193,6 +197,7 @@ export default async (req) => {
       admissionPriceCents: price,
       addonSubtotalCents: addonTotal,
       selectedAddons,
+      passType,
       waiverDisclosure,
       purchaseType: 'admission',
       currency: CURRENCY,
@@ -204,7 +209,7 @@ export default async (req) => {
       updatedAt: now
     };
     await Promise.all([payments.setJSON(eventKey(event.eventId, session.id), record), payments.setJSON(latestKey, record)]);
-    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: price, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), commissioning: !event.ticketSalesOpen } });
+    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: price, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), passType, commissioning: !event.ticketSalesOpen } });
     return json({ ok: true, checkoutUrl: session.url, reused: false });
   } catch (error) {
     // Never expose Stripe's internal messages, API URLs or idempotency keys to guests.
