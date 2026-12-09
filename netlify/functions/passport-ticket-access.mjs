@@ -2,7 +2,7 @@ import { blobStore } from './_blob-store.mjs';
 import { resolveEvent } from './_events.mjs';
 import { createInvitationAccess, inviteAccessCookie } from './_invitations.mjs';
 import { checkoutAllowed, findRedeemedInvitationForUser } from './_checkout-access.mjs';
-import { readPassportSession } from './_passport-auth.mjs';
+import { readVerifiedPassportSession } from './_passport-auth.mjs';
 import { json, readBody } from './_response.mjs';
 import { sameOrigin } from './_security.mjs';
 import { STORES } from './_stores.mjs';
@@ -11,7 +11,7 @@ import { communityEnabled,ensureCommunityInvitation,communityInvitationAllowed }
 export default async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
-  const session=readPassportSession(req);
+  const session=await readVerifiedPassportSession(req);
   if(!session)return json({error:'Passport sign-in is required.'},401);
   const user=await blobStore(STORES.users).get(session.userId,{type:'json'}).catch(()=>null);
   if(!user||user.status!=='active'||user.email!==session.email)return json({error:'Passport session is no longer valid.'},401);

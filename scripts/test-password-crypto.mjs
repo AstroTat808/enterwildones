@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {hashPassword,verifyPassword,validPassword} from '../netlify/functions/_password-crypto.mjs';
+test('password hashes are salted and verify',async()=>{const p='a long unique passphrase';const a=await hashPassword(p),b=await hashPassword(p);assert.notEqual(a,b);assert.equal(await verifyPassword(p,a),true);assert.equal(await verifyPassword('another long passphrase',a),false);assert.equal(await verifyPassword(p,null),false);});
+test('length and malformed hashes fail',async()=>{assert.equal(validPassword('short'),false);assert.equal(validPassword('x'.repeat(129)),false);assert.equal(await verifyPassword('a long unique passphrase','invalid'),false);});

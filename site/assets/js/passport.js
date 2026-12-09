@@ -15,6 +15,7 @@
     if(securityPromise)return securityPromise;
     securityPromise=(async()=>{
       const r=await fetch('/api/passport/config'),d=await r.json();
+      q('#passwordLoginControls').hidden=d.passwordEnabled!==true;
       if(!r.ok||!d.turnstileSiteKey)throw new Error('Passport sign-in is not configured yet.');
       if(!api())await new Promise((resolve,reject)=>{
         const s=document.createElement('script');
@@ -330,6 +331,7 @@
     if(activeUserId&&userId!==activeUserId)selectedRealm='cycle';
     activeUserId=userId;
     records=d.realms;member=d.membership||null;
+    q('#passwordEnroll').hidden=d.passwordEnrollmentAvailable!==true;
     const membershipCard=q('#membershipCredential');
     if(membershipCard){membershipCard.hidden=!member;membershipCard.dataset.tier=member?.tier||'';q('#membershipTier').textContent=member?.tier||'';q('#foundingCredential').hidden=!member?.founding;q('#membershipDetail').textContent=member?.complete?'Master Cycle completed · endorsement and $20 reward eligibility (redemption not yet enabled)':member?.grandfatheredNight?'Founding NOCTURNE 2026 attendance counts toward your first Master Cycle.':member?.trusted?'Verified member · direct purchase access when sales open.':'Attend your first event to unlock member access.';}
     renderedSnapshot=snapshot;
@@ -350,6 +352,7 @@
 
   function clearAccount(){
     try{localStorage.removeItem('wildones-wallet-offline-v1');}catch{}
+    q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
     member=null;if(q('#membershipCredential'))q('#membershipCredential').hidden=true;
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
     pendingUnlockRealms=[];pendingMasterUnlock=false;refreshDeadline=0;
@@ -413,6 +416,17 @@
     finally{b.disabled=false;if(api()&&widget!==null)api().reset(widget);}
   });
 
+  q('#passwordSignIn').addEventListener('click',async e=>{
+    const button=e.currentTarget,email=q('#email'),password=q('#passportPassword');if(!email.reportValidity()||!password.value)return;button.disabled=true;q('#send').disabled=true;
+    try{await security();const token=widget!==null&&api()?api().getResponse(widget):'';if(!token)throw Error('Complete the security verification.');const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',email:email.value,password:password.value,turnstileToken:token})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed.');location.reload();}
+    catch(err){status.textContent=err.message||'Sign-in failed.';}finally{password.value='';button.disabled=false;q('#send').disabled=false;if(api()&&widget!==null)api().reset(widget);}
+  });
+  q('#passwordEnroll').addEventListener('submit',async e=>{
+    e.preventDefault();const form=e.currentTarget,button=form.querySelector('button'),a=q('#newPassportPassword'),b=q('#confirmPassportPassword'),msg=q('#passwordEnrollStatus');
+    if(a.value!==b.value){msg.textContent='Passwords do not match.';return;}button.disabled=true;
+    try{const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'enroll',password:a.value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Password could not be saved.');msg.textContent='Password saved. You can now sign in without an email link.';button.textContent='Password saved';}
+    catch(err){msg.textContent=err.message;button.disabled=false;}finally{a.value='';b.value='';}
+  });
   q('#logout').addEventListener('click',async e=>{
     e.currentTarget.disabled=true;
     signingOut=true;stopRefresh(true);
