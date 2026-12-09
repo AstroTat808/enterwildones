@@ -78,13 +78,13 @@ assert.ok(launchGateReasons({...launchInput,ready:{...launchInput.ready,archive:
 assert.ok(launchGateReasons({...launchInput,release:{ready:false}}).length);
 assert.ok(launchGateReasons({...launchInput,event:{...launchInput.event,ticketSalesOpen:true}}).length);
 const sid='cs_test_fixture',tid='WLD-AUR-TKT-1234567890ABCDEF',uid='usr_fixture',iid='inv_fixture',aid='app_fixture';
-const identity={eventId:AUREVA,userId:uid,applicationId:aid};
+const sandboxIdentity={eventId:AUREVA,userId:uid,applicationId:aid};
 const sandboxFixture={
-  ticket:{...identity,ticketId:tid,invitationId:iid,paymentId:sid,ticketSource:'stripe',status:'paid'},
-  payment:{...identity,ticketId:tid,invitationId:iid,paymentId:sid,status:'paid',purchaseType:'admission'},
-  invite:{...identity,invitationId:iid,status:'fulfilled',purchaseCount:1},app:{...identity},
+  ticket:{...sandboxIdentity,ticketId:tid,invitationId:iid,paymentId:sid,ticketSource:'stripe',status:'paid'},
+  payment:{...sandboxIdentity,ticketId:tid,invitationId:iid,paymentId:sid,status:'paid',purchaseType:'admission'},
+  invite:{...sandboxIdentity,invitationId:iid,status:'fulfilled',purchaseCount:1},app:{...sandboxIdentity},
   user:{userId:uid,status:'active'},reservation:{invitation_id:iid,user_id:uid,session_id:sid,status:'issued'},
-  entitlements:[{...identity,ticketId:tid,paymentId:sid,addonType:'drink_package',status:'active'}]
+  entitlements:[{...sandboxIdentity,ticketId:tid,paymentId:sid,addonType:'drink_package',status:'active'}]
 };
 assert.equal(sandboxEligibility(sandboxFixture).eligible,true);
 for(const bad of [
