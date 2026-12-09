@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -17,7 +18,8 @@ export default async(req)=>{
   const user=await blobStore(STORES.users).get(session.userId,{type:'json'}).catch(()=>null);
   if(!user||user.status!=='active'||user.email!==session.email)return json({authenticated:false},401);
   const realms=[];
-  for(const event of listEvents({includeHidden:true})){
+  for(const originalEvent of listEvents({includeHidden:true})){
+    const event=await runtimeEvent(originalEvent);
     const [applications,invitations,tickets,entitlements,checkins]=await Promise.all([
       userRecords(STORES.applications,event.eventId,user.userId),
       userRecords(STORES.invitations,event.eventId,user.userId),
@@ -25,7 +27,8 @@ export default async(req)=>{
       userRecords(STORES.entitlements,event.eventId,user.userId),
       userRecords(STORES.checkins,event.eventId,user.userId)
     ]);
-    const ticket=tickets.sort((a,b)=>String(b.issuedAt||'').localeCompare(String(a.issuedAt||'')))[0]||null;
+    const historicalSandboxTickets=tickets.filter(t=>t.status==='void'&&t.sandboxReconciliationId).map(t=>({ticketId:t.ticketId,status:t.status,issuedAt:t.issuedAt,reconciledAt:t.sandboxReconciledAt}));
+    const ticket=tickets.filter(t=>!(t.status==='void'&&t.sandboxReconciliationId)).sort((a,b)=>String(b.issuedAt||'').localeCompare(String(a.issuedAt||'')))[0]||null;
     const invitation=invitations.sort((a,b)=>String(b.redeemedAt||b.createdAt||'').localeCompare(String(a.redeemedAt||a.createdAt||'')))[0]||null;
     const application=applications[0]||null;
     const purchaseAvailable=Boolean(!ticket&&invitation&&invitation.status==='redeemed'&&Number(invitation.maxTickets||1)===1&&checkoutAllowed(event,invitation,user.email,application?.email));
@@ -37,6 +40,7 @@ export default async(req)=>{
       purchaseAvailable,
       commissioningAccess:Boolean(purchaseAvailable&&!event.ticketSalesOpen),
       ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
+      historicalSandboxTickets,
       entitlements:entitlements.filter(x=>x.ticketId===ticket?.ticketId).map(x=>({addonType:x.addonType,status:x.status,purchasedAt:x.purchasedAt,creditsPurchased:x.creditsPurchased??null,creditsRedeemed:x.creditsRedeemed??null,creditsRemaining:x.creditsRemaining??null,departureTime:x.departureTime??null})),
       waiverSigned:Boolean(waiverState?.ready),
       participantWaiverSigned:Boolean(waiverState?.baseSigned),

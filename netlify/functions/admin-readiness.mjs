@@ -1,15 +1,18 @@
+import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization } from './_sales-control.mjs';
+import { commissioningReport, sandboxPlan, reconcileSandbox } from './_commissioning-control.mjs';
+import { AUREVA, launchGateReasons, TICKET_ID } from './_commissioning-policy.mjs';
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
 import { optionalRehearsal, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
-import { isAdmin } from './_admin-auth.mjs';
+import { isAdmin, verifyAdminSession } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { stripeMode } from './_stripe.mjs';
 import { getEvent, listEvents, toPublicEvent } from './_events.mjs';
 import { json, readBody } from './_response.mjs';
-import { sameOrigin } from './_security.mjs';
+import { sameOrigin, parseCookies } from './_security.mjs';
 import { STORES, eventKey } from './_stores.mjs';
 import { listDrinkLedgers, getDrinkLedger } from './_drink-ledger.mjs';
 import { writeAudit } from './_audit.mjs';
@@ -293,13 +296,32 @@ function operationalStatus(ready, live, runbook) {
   };
 }
 
+async function protectedLaunchState(event){
+  const report=await commissioningReport(event);
+  const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
+  const ready=readiness(event,runbook,report.inventory,live);
+  ready.archive=archive;
+  ready.rehearsalReady=runbook.ready===true;
+  if(!archive.healthy)ready.launchReady=false;
+  const reasons=launchGateReasons({event,ready,report,release});
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt};
+}
+
 export default async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
-  const event = getEvent(eventId);
+  const event = await runtimeEvent(getEvent(eventId));
   if (!event) return json({ error: 'Unknown event.' }, 400);
   const publishedProduction=globalThis.Netlify?.context?.deploy?.context==='production'&&url.origin==='https://enterwildones.com';
+  const browserAdmin=verifyAdminSession(parseCookies(req).wildones_admin||'');
+  if(req.method==='GET'&&(url.searchParams.has('commissioningReport')||url.searchParams.has('sandboxPlan'))){
+    if(!publishedProduction||!browserAdmin||eventId!==AUREVA)return json({error:'Authenticated published AUREVA production admin required.'},403);
+    try{
+      if(url.searchParams.has('sandboxPlan'))return json({plan:await sandboxPlan(event,url.searchParams.get('sandboxPlan'))});
+      return json(await protectedLaunchState(event));
+    }catch{return json({error:'Commissioning evidence could not be verified. No sales authorization has been granted.'},503);}
+  }
   if(req.method==='GET'&&url.searchParams.has('commissioningTicket')){
     if(!publishedProduction||eventId!=='aureva-2026')return json({error:'Controlled order verification is restricted to published AUREVA production.'},403);
     const ticketId=url.searchParams.get('commissioningTicket')||'';
@@ -339,13 +361,35 @@ export default async (req) => {
     ready.archive=await archiveHealth();
     ready.commissioning=commissioningPlan(event,ready.pricing,ready.inventory,commissioningEmailCount(eventId));
     if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
-    return json({ event: toPublicEvent(event), events: listEvents({ includeHidden: true }).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
+    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
+  if(['reconcile_sandbox','open_first_light','close_first_light'].includes(body.action)){
+    if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
+      return json({error:'Explicit same-origin authenticated production admin required.'},403);
+    if(body.action==='reconcile_sandbox'){
+      const ticketId=String(body.ticketId||'');
+      if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='VOID SANDBOX ADMISSION '+ticketId)
+        return json({error:'Closed sales, exact reviewed ticket and explicit confirmation are required.'},403);
+      try{return json(await reconcileSandbox(event,ticketId,body.fingerprint));}
+      catch{return json({error:'Sandbox reconciliation blocked or incomplete. Reinspect the same ticket before resuming; never delete the historical records.'},409);}
+    }
+    if(body.action==='open_first_light'){
+      if(body.confirmation!=='OPEN AUREVA FIRST LIGHT')return json({error:'Exact launch confirmation required.'},403);
+      try{
+        const state=await protectedLaunchState(event);
+        if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
+        return json({ok:true,authorization:await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt})});
+      }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}
+    }
+    if(body.confirmation!=='CLOSE AUREVA SALES')return json({error:'Exact close confirmation required.'},403);
+    try{return json({ok:true,authorization:await persistSalesAuthorization({open:false})});}
+    catch{return json({error:'Close authorization could not be verified. Recheck current sales state.'},503);}
+  }
   if(body.action==='verify_archive'){
     if(!publishedProduction||req.headers.get('origin')!==url.origin||body.confirmation!=='VERIFY STORAGE')return json({error:'Explicit same-origin production archive verification confirmation required.'},403);
     try{await runArchiveDrill();const archive=await archiveHealth();if(!archive.healthy)throw new Error('Archive not healthy');

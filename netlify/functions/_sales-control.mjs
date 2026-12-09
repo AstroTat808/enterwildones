@@ -4,7 +4,9 @@ import { writeAudit } from './_audit.mjs';
 import { AUREVA, releaseResult, REQUIRED_WORKFLOWS } from './_commissioning-policy.mjs';
 import { PUBLISHED_BUILD_SHA } from './_published-build.mjs';
 import { stripeMode } from './_stripe.mjs';
-import { currentTicketOffer } from './_payments.mjs';
+import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
+import { archiveHealth } from './_worm-archive.mjs';
+import { env } from './_env.mjs';
 const STORE='wildones-sales-authorization';
 export const publishedProduction=()=>globalThis.Netlify?.context?.deploy?.context==='production';
 export const validBuild=()=>/^[a-f0-9]{40}$/.test(PUBLISHED_BUILD_SHA);
@@ -21,9 +23,12 @@ export async function runtimeEvent(event){
   let open=false;
   try{
     const state=await salesAuthorization();
-    const offer=currentTicketOffer(AUREVA);
+    if(state?.open!==true)return {...event,ticketSalesOpen:false};
+    const [rehearsal,archive]=await Promise.all([blobStore('wildones-rehearsal').get(AUREVA,{type:'json',consistency:'strong'}),archiveHealth()]);
+    const offer=currentTicketOffer(AUREVA),schedule=ticketPricingSchedule(AUREVA);
+    const configured=['DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','WILDONES_ADMIN_KEY','WILDONES_ADMIN_SESSION_SECRET','WILDONES_PASSPORT_SESSION_SECRET','WILDONES_TICKET_QR_SECRET','WILDONES_TICKET_ACCESS_SECRET','WILDONES_CHECKIN_KEY','WILDONES_CHECKIN_SESSION_SECRET','WILDONES_BAR_KEY','WILDONES_BAR_SESSION_SECRET','WILDONES_TURNSTILE_SITE_KEY','WILDONES_TURNSTILE_SECRET_KEY','RESEND_API_KEY','WILDONES_EMAIL_FROM','WILDONES_AUREVA_2026_VENUE_NAME','WILDONES_AUREVA_2026_VENUE_ADDRESS','WILDONES_INVITE_ACCESS_SECRET'].every(k=>Boolean(env(k)));
     open=state?.open===true&&state.eventId===AUREVA&&state.buildSha===PUBLISHED_BUILD_SHA&&
-      state.releaseVerified===true&&stripeMode()==='live'&&Boolean(offer?.priceCents)&&Date.now()<Date.parse(event.startsAt);
+      state.releaseVerified===true&&configured&&archive.healthy===true&&Boolean(rehearsal?.updatedAt)&&rehearsal.updatedAt===state.rehearsalUpdatedAt&&stripeMode()==='live'&&schedule.complete&&schedule.phases.map(p=>p.priceCents).join(',')==='5500,6500,7500'&&Boolean(offer?.priceCents)&&Number(env('WILDONES_AUREVA_2026_TICKET_CAPACITY'))===200&&Number(env('WILDONES_AUREVA_2026_DRINK_PACKAGE_PRICE_CENTS'))===7500&&Number(env('WILDONES_AUREVA_2026_DRINK_PACKAGE_CREDITS'))===6&&Number(env('WILDONES_AUREVA_2026_LATE_STAY_PRICE_CENTS'))===2500&&env('WILDONES_AUREVA_2026_LATE_STAY_DEPARTURE_TIME')==='10:00 AM'&&Date.now()<Date.parse(event.startsAt);
   }catch{}
   return {...event,ticketSalesOpen:open};
 }
@@ -47,14 +52,14 @@ export async function deployedReleaseCertification(){
     return releaseResult({sha,runs:r.workflow_runs,jobs:j.jobs,checks:c.check_runs});
   }catch{return {sha,ready:false,reason:'GitHub release evidence could not be verified.'};}
 }
-export async function persistSalesAuthorization({open,report,release}){
+export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt}){
   if(!publishedProduction()||!validBuild())throw Error('Published production build required.');
-  if(open&&(report?.ready!==true||report?.orderVerified!==true||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
+  if(open&&(!rehearsalUpdatedAt||report?.ready!==true||report?.orderVerified!==true||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
   const store=db(),before=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
   if(before&&(!before.etag||before.data?.eventId!==AUREVA))throw Error('Sales authorization record is invalid.');
   const now=new Date().toISOString();
   const next={eventId:AUREVA,open,buildSha:PUBLISHED_BUILD_SHA,releaseVerified:open===true,updatedAt:now,
-    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId,reportGeneratedAt:report.generatedAt}:{closedAt:now})};
+    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId,reportGeneratedAt:report.generatedAt,rehearsalUpdatedAt}:{closedAt:now})};
   // The audit is durable before a state change; no silent overwrites.
   await writeAudit({eventId:AUREVA,action:open?'sales.first_light_open_requested':'sales.first_light_close_requested',actor:'admin',targetType:'event',targetId:AUREVA,detail:{buildSha:PUBLISHED_BUILD_SHA,reportGeneratedAt:next.reportGeneratedAt||null},strict:true});
   const result=await store.setJSON(key,next,before?{onlyIfMatch:before.etag}:{onlyIfNew:true});

@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -33,7 +34,7 @@ function isValidInvite(invite, now) {
   );
 }
 async function processReminders() {
-  const event = getEvent(EVENT_ID);
+  const event = await runtimeEvent(getEvent(EVENT_ID));
   const now = Date.now();
   const start = Date.parse(event?.startsAt || '');
   if (!event || !validTime(start, now)) return { skipped: 'outside_event_window' };

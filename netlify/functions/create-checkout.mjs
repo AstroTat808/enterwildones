@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -55,7 +56,7 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid checkout request.' }, 400); }
 
-  const event = resolveEvent({ eventId: body.eventId, slug: body.event });
+  const event = await runtimeEvent(resolveEvent({ eventId: body.eventId, slug: body.event }));
   if (!event || event.visibility !== 'public') return json({ error: 'Event not found.' }, 404);
   if (Date.now() >= new Date(event.endsAt).getTime()) return json({ error: `Ticket sales for ${event.name} have ended.`, code: 'sales_ended' }, 403);
 
