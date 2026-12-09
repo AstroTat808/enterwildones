@@ -14,6 +14,7 @@ const groups = [
     ['/admin/rehearsal', 'Rehearsal Checklist'],
     ['/admin/event-day', 'Event Day Readiness'],
     ['/admin/live', 'Live Festival Dashboard'],
+    ['/admin/aureva-insights', 'AUREVA Sales &amp; VIP Roster'],
   ]],
   ['Waivers &amp; incidents', [
     ['/admin/waivers', 'Waiver Center'],
