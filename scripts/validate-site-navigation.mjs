@@ -52,7 +52,7 @@ const home=await readFile(path.join(SITE,'index.html'),'utf8');
 const homeIds=new Set(matches(home,/\bid=["']([^"']+)["']/g).map(m=>m[1]));
 const allowedClickPlaceholders=new Map([
  ['admin.html',new Set(['logoutLink'])],
- ['admin-operations.html',new Set(['logoutLink','mobileLogout'])]
+ ['admin-operations.html',new Set(['logoutLink'])]
 ]);
 function error(page,message){errors.push(path.relative(SITE,page)+': '+message);}
 async function checkDestination(page,href,ownIds){
