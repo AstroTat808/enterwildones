@@ -19,10 +19,11 @@ function supports(p,ent){
 export function commandView({tickets=[],payments=[],entitlements=[],applications=[],ledgers=[],ledgerAvailable=false,roster=[]}){
   const live=canonicalPayments(payments),byPayment=new Map(live.map(p=>[p.paymentId,p])),appMap=new Map(applications.map(a=>[a.applicationId,a])),byTicket=group(entitlements,'ticketId'),byLedger=group(ledgers,'ticketId');
   const active=tickets.filter(t=>t.eventId===AUREVA&&ACTIVE.has(t.status)&&!test(t)),byUser=group(active,'userId'),reviews=new Set(),guests=[],drinks=[],late=[],vipIds=new Set(roster.filter(r=>r.vipStatus==='active').map(r=>r.ticketId));
+  const ledgerIssues=new Set();
   let ledgerReview=0;
   for(const t of active){
     const admission=byPayment.get(t.paymentId);
-    if(!t.userId||byUser.get(t.userId)?.length!==1||(!(t.ticketSource==='comp'&&!t.paymentId)&&!(same(admission,t)&&paid(admission)&&admission.purchaseType==='admission'))){reviews.add(t.ticketId);continue;}
+    if(!t.userId||byUser.get(t.userId)?.length!==1||(!(t.ticketSource==='comp'&&!t.paymentId)&&!(same(admission,t)&&paid(admission)&&admission.purchaseType==='admission'))){reviews.add(t.ticketId);if((byTicket.get(t.ticketId)||[]).some(x=>x.addonType==='drink_package'&&x.status==='active'))ledgerIssues.add(t.ticketId);continue;}
     const stamp=date(t.checkedInAt),checked=t.status==='checked_in'&&Boolean(stamp);
     if((t.status==='checked_in')!==Boolean(stamp)||Boolean(t.checkedInAt)&&!stamp)reviews.add(t.ticketId);
     const app=appMap.get(t.applicationId),guestName=app?.userId===t.userId?String(app.preferredName||app.fullName||'Guest').slice(0,120):'Identity unavailable';
@@ -48,8 +49,10 @@ export function commandView({tickets=[],payments=[],entitlements=[],applications
   }
   const ids=new Set(tickets.map(t=>t.ticketId));
   const orphanBenefits=entitlements.filter(x=>x.eventId===AUREVA&&x.status==='active'&&!test(x)&&!ids.has(x.ticketId)).length;
+  ledgerReview+=ledgerIssues.size+entitlements.filter(x=>x.eventId===AUREVA&&x.addonType==='drink_package'&&x.status==='active'&&!test(x)&&!ids.has(x.ticketId)).length;
   const totalsReady=ledgerAvailable&&ledgerReview===0;
   const checked=guests.filter(x=>x.checkedIn),vipGuests=guests.filter(x=>x.vip);
+  // A missing ledger blocks a drink total, not a paid VIP credential count.
   const recent=(rows,key)=>rows.filter(x=>x[key]).sort((a,b)=>Date.parse(b[key])-Date.parse(a[key])).slice(0,12);
   return {eligibleAdmissions:guests.length,checkedIn:checked.length,notCheckedIn:guests.length-checked.length,checkinRate:guests.length?Math.round(100*checked.length/guests.length):null,
     activeVip:vipGuests.length,vipCheckedIn:vipGuests.filter(x=>x.checkedIn).length,
@@ -83,9 +86,9 @@ export function financeRows(payments,tickets){
     out.push({paymentId:liveSession?p.paymentId:null,providerIntent:/^pi_[A-Za-z0-9_]+$/.test(String(p.stripePaymentIntentId||''))?p.stripePaymentIntentId:null,ticketId:p.ticketId||null,
       category,tier:p.ticketTierName||null,status:p.status||null,currency:p.currency||null,matched,
       disposition:!liveSession?'unrecognized_session_review':confirmed?(reviewRequired(p)?'payment_review':recognized?'included':'settled_inactive'):(p.status==='duplicate_refunded'?'duplicate_refunded_excluded':'unconfirmed_review'),
-      originalCents:safeInt(p.amountTotal)?p.amountTotal:null,settledRefundCents:hist?.settledRefundCents??null,refundUncertain:hist?.refundAmountUncertain??true,
+      originalMinorUnits:safeInt(p.amountTotal)?p.amountTotal:null,originalCents:p.currency==='usd'&&safeInt(p.amountTotal)?p.amountTotal:null,settledRefundCents:hist?.settledRefundCents??null,refundUncertain:hist?.refundAmountUncertain??true,
       itemRefundCents:sums.refundedBundleAddonsCents,admissionNetCents:sums.admissionRevenueCents,addonNetCents:sums.addonRevenueCents,
-      netCents:sums.admissionRevenueCents+sums.addonRevenueCents,refundItems:hist?.refundItems||[],refundId:hist?.refundId||null,paidAt:date(p.paidAt),updatedAt:date(p.updatedAt)});
+      netCents:sums.admissionRevenueCents+sums.addonRevenueCents,refundItems:hist?.refundItems||[],refundId:hist?.refundId||(/^re_[A-Za-z0-9_]+$/.test(String(p.refundId||''))?p.refundId:null),paidAt:date(p.paidAt),updatedAt:date(p.updatedAt)});
   }
   return out;
 }
@@ -94,7 +97,7 @@ export function financeRows(payments,tickets){
 export function csvCell(value){
   let s=value===null||value===undefined?'':String(value);
   s=s.replace(/\u0000/g,'');
-  if(/^[\s\p{Cf}]*[=+\-@]/u.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
+  if(/^[\s\p{Cf}\p{Cc}]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
   return '"'+s.replaceAll('"','""')+'"';
 }
 export function encodeCsv(headers,rows){return '\uFEFF'+[headers,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';}
@@ -104,8 +107,8 @@ export function rosterCsv(snapshot){
   return encodeCsv(header,snapshot.roster.map(r=>[snapshot.generatedAt,r.ticketId,r.guestName,r.email,r.vipStatus,r.source,r.release,r.ticketStatus,r.checkedIn,r.drink?.status,r.drink?.ledgerVerified,r.drink?.creditsPurchased,r.drink?.creditsRedeemed,r.drink?.creditsRemaining,r.drink?.wristbandActivated,r.lateStay?.status,r.lateStay?.departureTime,r.ledgerNeedsReview,JSON.stringify(r.payments)]));
 }
 export function financeCsv(snapshot,rows){
-  const headers=['snapshot_utc','payment_id','payment_intent_id','ticket_id','order_type','original_release','payment_status','currency','ticket_identity_matched','reporting_disposition','original_order_usd','recorded_settled_refunds_usd','refund_amount_uncertain','settled_item_refunds_usd','admission_net_usd','addon_net_usd','reported_net_usd','refund_id','item_refunds_json','paid_utc','updated_utc'];
-  return encodeCsv(headers,rows.map(r=>[snapshot.generatedAt,r.paymentId,r.providerIntent,r.ticketId,r.category,r.tier,r.status,r.currency,r.matched,r.disposition,dollars(r.originalCents),dollars(r.settledRefundCents),r.refundUncertain,dollars(r.itemRefundCents),dollars(r.admissionNetCents),dollars(r.addonNetCents),dollars(r.netCents),r.refundId,JSON.stringify(r.refundItems),r.paidAt,r.updatedAt]));
+  const headers=['snapshot_utc','payment_id','payment_intent_id','ticket_id','order_type','original_release','payment_status','currency','ticket_identity_matched','reporting_disposition','original_order_minor_units','original_order_usd','recorded_settled_refunds_usd','refund_amount_uncertain','settled_item_refunds_usd','admission_net_usd','addon_net_usd','reported_net_usd','refund_id','item_refunds_json','paid_utc','updated_utc'];
+  return encodeCsv(headers,rows.map(r=>[snapshot.generatedAt,r.paymentId,r.providerIntent,r.ticketId,r.category,r.tier,r.status,r.currency,r.matched,r.disposition,r.originalMinorUnits,dollars(r.originalCents),dollars(r.settledRefundCents),r.refundUncertain,dollars(r.itemRefundCents),dollars(r.admissionNetCents),dollars(r.addonNetCents),dollars(r.netCents),r.refundId,JSON.stringify(r.refundItems),r.paidAt,r.updatedAt]));
 }
 export function csvResponse(csv,kind,generatedAt){
   const day=new Date(generatedAt).toISOString().slice(0,10);
