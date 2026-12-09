@@ -8,7 +8,7 @@ import { archiveEvidence } from './_worm-archive.mjs';
 import { AUREVA } from './_commissioning-policy.mjs';
 import { PUBLISHED_BUILD_SHA } from './_published-build.mjs';
 export const HISTORY_STORE='wildones-launch-history';
-export const HISTORY_TYPES=Object.freeze(['commissioning_certificate','sales_open_requested','sales_open_verified','sales_close_requested','sales_close_verified','sandbox_prepared','sandbox_verified']);
+export const HISTORY_TYPES=Object.freeze(['commissioning_certificate','sales_open_requested','sales_open_verified','sales_close_requested','sales_close_verified','sandbox_prepared','sandbox_verified','used_rehearsal_classified']);
 const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x);
 const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
 export const historyDigest=value=>createHash('sha256').update(JSON.stringify(stable(value))).digest('hex');

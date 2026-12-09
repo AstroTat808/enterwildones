@@ -75,3 +75,21 @@ export function operationFirstLightGates({event,ready,runbook,report,release,arc
   add('window','AUREVA launch window',event?.eventId===AUREVA&&Date.parse(event.startsAt)>Date.now(),'AUREVA event must be in the future.');
   return rows;
 }
+
+/** Separate archive-only review for a used, allowlisted sandbox rehearsal. */
+export function usedRehearsalEligibility({ticket,payment,invite,app,user,reservation,entitlements=[],ledger,checkins=[],otherTickets=[],otherPayments=[],liveSessions=[],journal,completion,identityVerified,allowlisted,inventory}){
+  const reasons=[];
+  const tid=ticket?.ticketId,uid=ticket?.userId,pid=ticket?.paymentId;
+  const same=x=>x?.eventId===AUREVA&&x?.ticketId===tid&&x?.userId===uid;
+  if(ticket?.eventId!==AUREVA||!TICKET_ID.test(tid||'')||ticket?.ticketSource!=='stripe'||!TEST_SESSION.test(pid||'')||!['paid','checked_in'].includes(ticket?.status))reasons.push('Exact active AUREVA sandbox admission required.');
+  if(!identityVerified||!allowlisted||user?.status!=='active'||user?.userId!==uid||!uid||!ticket?.applicationId||!ticket?.invitationId)reasons.push('Verified allowlisted rehearsal identity required.');
+  if(!same(payment)||payment?.paymentId!==pid||payment?.status!=='paid'||payment?.purchaseType==='addon'||payment?.livemode===true||payment?.stripeLivemode===true||payment?.refundId||payment?.refundedAt||payment?.partialRefunds?.length)reasons.push('Consistent sandbox payment evidence required.');
+  if([payment,invite,app].some(x=>x?.eventId!==AUREVA||x?.userId!==uid||x?.applicationId!==ticket?.applicationId)||invite?.invitationId!==ticket?.invitationId||payment?.invitationId!==ticket?.invitationId||invite?.status!=='fulfilled'||Number(invite?.purchaseCount)!==1)reasons.push('Application, invitation and payment identities must agree.');
+  if(reservation?.event_id!==AUREVA||reservation?.invitation_id!==ticket?.invitationId||reservation?.user_id!==uid||reservation?.session_id!==pid||reservation?.status!=='issued'||inventory?.commissioned!==true||inventory?.capacity!==APPROVED_CAPACITY||inventory?.held!==0)reasons.push('Exact commissioned and retained Neon reservation required; no holds.');
+  if(!same(ledger)||!Number.isSafeInteger(ledger?.creditsPurchased)||ledger.creditsPurchased<1||!Number.isSafeInteger(ledger?.creditsRedeemed)||ledger.creditsRedeemed<1||ledger.creditsRedeemed>ledger.creditsPurchased||ledger.creditsRemaining!==ledger.creditsPurchased-ledger.creditsRedeemed||!ledger.wristbandCode||!Number.isFinite(Date.parse(ledger.wristbandActivatedAt)))reasons.push('Verified used drink ledger and activated wristband required.');
+  const drink=entitlements.find(e=>e.addonType==='drink_package');
+  if(!drink||drink.creditsPurchased!==ledger?.creditsPurchased||new Set(entitlements.map(e=>e.addonType)).size!==entitlements.length||entitlements.some(e=>!same(e)||e.paymentId!==pid||e.status!=='active'||!['drink_package','late_stay'].includes(e.addonType)))reasons.push('Consistent bundled entitlements required.');
+  if(checkins.some(c=>c.eventId!==AUREVA||c.ticketId!==tid||c.userId!==uid))reasons.push('Check-in evidence identity mismatch.');
+  if(otherTickets.length||otherPayments.length||liveSessions.length||journal||completion)reasons.push('Conflicting admission, payment, live session or prior void journal requires separate review.');
+  return {eligible:reasons.length===0,reasons};
+}

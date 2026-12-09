@@ -1,4 +1,5 @@
 import { appendLaunchHistory } from './_launch-history.mjs';
+import { archiveEvidence, verifyEvidence } from './_worm-archive.mjs';
 // Production-only read-only evidence collection and guarded sandbox void workflow.
 import { Pool } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
@@ -13,8 +14,9 @@ import { waiverGate } from './_waiver-evidence.mjs';
 import { commissioningCheckoutAllowed } from './_checkout-access.mjs';
 import { commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { writeAudit } from './_audit.mjs';
-import { AUREVA,TEST_SESSION,LIVE_SESSION,TICKET_ID,sandboxEligibility } from './_commissioning-policy.mjs';
+import { AUREVA,TEST_SESSION,LIVE_SESSION,TICKET_ID,sandboxEligibility,usedRehearsalEligibility } from './_commissioning-policy.mjs';
 const JOURNAL='wildones-sandbox-reconciliation';
+const USED_REHEARSAL='wildones-used-rehearsal-evidence';
 const ACTIVE=new Set(['paid','checked_in','disputed','refund_pending']);
 const read=(store,key)=>blobStore(store).get(key,{type:'json',consistency:'strong'});
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -197,6 +199,8 @@ async function inspect(event,ticketId){
   const checkins=d.checkins.filter(c=>c.ticketId===ticketId);
   const alias=d.aliases.find(x=>x.key===eventKey(AUREVA,'checkout-latest/'+ticket.invitationId));
   const policy=sandboxEligibility({ticket,payment,invite,app,user:identity.user,reservation,entitlements,ledger,checkins,otherTickets,otherPayments,liveSessions,journal});
+  const used=usedRehearsalEligibility({ticket,payment,invite,app,user:identity.user,reservation,entitlements,ledger,checkins,otherTickets,otherPayments,liveSessions,journal,completion,identityVerified:identity.verified,allowlisted:commissioningCheckoutAllowed(event,null,app?.email),inventory:d.inventory});
+  if(alias&&alias.record.paymentId!==ticket.paymentId){used.reasons.push('Latest checkout points to a different payment.');used.eligible=false;}
   if(entitlements.some(e=>!['drink_package','late_stay'].includes(e.addonType)))policy.reasons.push('Unknown associated add-on type.');
   if(!identity.verified)policy.reasons.push('Passport email index must be healthy.');
   if(alias&&alias.record.paymentId!==ticket.paymentId)policy.reasons.push('Latest checkout points to a different payment.');
@@ -204,12 +208,14 @@ async function inspect(event,ticketId){
   if(!d.inventory.commissioned||d.inventory.capacity!==200||d.inventory.held!==0)policy.reasons.push('Commissioned 200-seat inventory with no outstanding holds is required.');
   policy.eligible=policy.reasons.length===0;
   const fingerprint=hash({ticket,payment,invite,app,entitlements,ledger,reservation,alias:alias?.record||null,journal,completion});
-  return {ticket,payment,invite,entitlements,alias,reservation,journal,completion,fingerprint,...policy};
+  return {ticket,payment,invite,entitlements,alias,reservation,journal,completion,fingerprint,used,ledger,checkins,...policy};
 }
 export async function sandboxPlan(event,ticketId){
   const p=await inspect(event,ticketId);
+  const historical=await read(USED_REHEARSAL,journalKey('classified',ticketId));
+  const archived=Boolean(historical?.eventId===AUREVA&&historical?.ticketId===ticketId&&historical?.fingerprint===p.fingerprint&&historical?.archiveDigest&&await verifyEvidence('used-rehearsal/'+AUREVA+'/'+ticketId,historical.archiveDigest));
   return {ticketId,eligible:p.eligible,alreadyCompleted:Boolean(p.completion),reasons:p.reasons,fingerprint:p.fingerprint,
-    paymentMode:TEST_SESSION.test(p.ticket.paymentId||'')?'sandbox':'unverified',ticketStatus:p.ticket.status,reservationStatus:p.reservation?.status||'missing',entitlementCount:p.entitlements.length,requiresResume:Boolean(p.journal&&!p.completion)};
+    paymentMode:TEST_SESSION.test(p.ticket.paymentId||'')?'sandbox':'unverified',ticketStatus:p.ticket.status,reservationStatus:p.reservation?.status||'missing',entitlementCount:p.entitlements.length,requiresResume:Boolean(p.journal&&!p.completion),usedRehearsal:{eligible:p.used.eligible,reasons:p.used.reasons,archived,creditsRedeemed:p.ledger?.creditsRedeemed??null,seatRetained:p.reservation?.status==='issued'}};
 }
 async function transition(name,key,record,next,marker){
   const store=blobStore(name),s=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
@@ -256,4 +262,28 @@ export async function reconcileSandbox(event,ticketId,fingerprint){
   const result=await journalStore.setJSON(journalKey('completed',ticketId),completion,{onlyIfNew:true});
   if(result?.modified!==true)throw Error('Reconciliation completion changed; recheck.');
   return {ok:true,ticketId,reconciliationId:marker,seatReleased:true};
+}
+
+/** Archive a classification receipt only. Never release a used seat or clear launch blockers. */
+export async function classifyUsedRehearsal(event,ticketId,fingerprint){
+  const p=await inspect(event,ticketId);
+  if(!p.used.eligible||p.fingerprint!==fingerprint)throw Error('Historical rehearsal preconditions changed.');
+  const scope='used-rehearsal/'+AUREVA+'/'+ticketId,key=journalKey('classified',ticketId),store=blobStore(USED_REHEARSAL);
+  const evidence={schema:1,eventId:AUREVA,ticketId,kind:'used_sandbox_rehearsal',fingerprint,
+    ticketStatus:p.ticket.status,paymentMode:'sandbox',paymentStatus:p.payment.status,reservationStatus:p.reservation.status,
+    entitlementCount:p.entitlements.length,creditsPurchased:p.ledger.creditsPurchased,creditsRedeemed:p.ledger.creditsRedeemed,creditsRemaining:p.ledger.creditsRemaining,
+    checkinCount:p.checkins.length,checkinEvidenceHash:hash(p.checkins),seatRetained:true,releaseAuthorized:false};
+  const prior=await read(USED_REHEARSAL,key);
+  if(prior&&(prior.fingerprint!==fingerprint||prior.eventId!==AUREVA||prior.ticketId!==ticketId))throw Error('Classification conflict.');
+  const receipt=await archiveEvidence(scope,evidence);
+  if(!receipt?.digest||!await verifyEvidence(scope,receipt.digest))throw Error('Historical evidence archive verification failed.');
+  if(prior&&prior.archiveDigest!==receipt.digest)throw Error('Classification archive mismatch.');
+  const current=await inspect(event,ticketId);
+  if(!current.used.eligible||current.fingerprint!==fingerprint)throw Error('Historical evidence changed during archive.');
+  const record={...evidence,archiveDigest:receipt.digest,classifiedAt:new Date().toISOString()};
+  if(!prior)await store.setJSON(key,record,{onlyIfNew:true});
+  const saved=await read(USED_REHEARSAL,key);
+  if(!saved||saved.fingerprint!==fingerprint||saved.archiveDigest!==receipt.digest||saved.seatRetained!==true||saved.releaseAuthorized!==false)throw Error('Classification read-back failed.');
+  await appendLaunchHistory('used_rehearsal_classified',{ticketId,fingerprint,archiveDigest:receipt.digest,seatRetained:true,creditsRedeemed:evidence.creditsRedeemed,releaseAuthorized:false},{id:hash({ticketId,fingerprint}),archive:true});
+  return {ok:true,classified:true,seatRetained:true,releaseAuthorized:false,archiveDigest:receipt.digest};
 }

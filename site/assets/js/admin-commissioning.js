@@ -5,7 +5,7 @@
   const q=id=>document.getElementById(id);
   const select=q('eventSelect'),run=q('runProtectedReport'),download=q('downloadProtectedReport'),inspect=q('inspectSandboxTicket'),reconcile=q('reconcileSandboxTicket'),open=q('openFirstLight'),close=q('closeFirstLight'),input=q('sandboxTicketId');
   const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult'),gatesOutput=q('operationFirstLightGates'),refreshGates=q('refreshLaunchGates');
-  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com';
+  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com',classify=q('classifyUsedRehearsal');
   let busy=false,plan=null,report=null,reportTimer=null,planTimer=null;
   const eligible=()=>location.origin===PRODUCTION&&select?.value===AUREVA;
   function row(target,label,state,detail){
@@ -14,11 +14,12 @@
     p.append(b,document.createTextNode(String(detail??'')));target.append(p);
   }
   function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;gatesOutput.replaceChildren();row(gatesOutput,'Gate evidence','skipped','Refresh to verify current production status.');}
-  function resetPlan(){plan=null;clearTimeout(planTimer);reconcile.disabled=true;}
+  function resetPlan(){plan=null;clearTimeout(planTimer);reconcile.disabled=true;classify.disabled=true;}
   function controls(){
     const allowed=eligible()&&!busy;
     run.disabled=!allowed;refreshGates.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
     reconcile.disabled=!(allowed&&plan?.eligible===true&&plan.ticketId===input.value.trim());
+    classify.disabled=!(allowed&&plan?.usedRehearsal?.eligible===true&&!plan.usedRehearsal.archived&&plan.ticketId===input.value.trim());
     open.disabled=!(allowed&&report?.canOpen===true);
     close.disabled=!allowed; // Emergency close does not depend on external report availability.
     download.disabled=!(allowed&&report);
@@ -94,6 +95,8 @@
       row(planOutput,'Sandbox reconciliation',plan.eligible?'passed':'blocked',plan.alreadyCompleted?'Already completed.':plan.requiresResume?'An existing journal will be resumed.':plan.eligible?'Eligible after explicit confirmation.':'Manual review required.');
       row(planOutput,'Evidence','checked',plan.paymentMode+' · ticket '+plan.ticketStatus+' · Neon '+plan.reservationStatus+' · '+plan.entitlementCount+' associated add-ons.');
       for(const reason of plan.reasons||[])row(planOutput,'Precondition','blocked',reason);
+      const used=plan.usedRehearsal;
+      if(used){row(planOutput,'Used rehearsal evidence',used.archived?'checked':used.eligible?'checked':'blocked',used.archived?'Classification archived; seat retained.':used.eligible?'Eligible for archive-only classification; '+String(used.creditsRedeemed)+' redeemed credits.':'Separate review required.');for(const reason of used.reasons||[])row(planOutput,'Used rehearsal precondition','blocked',reason);}
       clearTimeout(planTimer);planTimer=setTimeout(()=>{resetPlan();controls();row(planOutput,'Inspection expired','skipped','Inspect the ticket again.');},300000);
     });
   });
@@ -106,6 +109,18 @@
       const d=await request({},{action:'reconcile_sandbox',ticketId:current.ticketId,fingerprint:current.fingerprint,confirmation});
       if(d.ok!==true||d.seatReleased!==true)throw Error('Seat release not verified.');
       planOutput.replaceChildren();row(planOutput,'Sandbox admission','passed','Reconciled; exact seat released. Historical records retained. Run a fresh commissioning report.');
+    });
+    q('commandRefresh')?.click();
+  });
+  classify.addEventListener('click',async()=>{
+    if(!eligible()||!plan?.usedRehearsal?.eligible||plan.usedRehearsal.archived||plan.ticketId!==input.value.trim())return;
+    const current=plan,confirmation='CLASSIFY USED REHEARSAL '+current.ticketId;
+    if(prompt('Archive used sandbox evidence only. No seat release, payment change or launch approval. Type exactly: '+confirmation)!==confirmation)return;
+    resetPlan();resetReport();
+    await operation(planOutput,async()=>{
+      const d=await request({},{action:'classify_used_rehearsal',ticketId:current.ticketId,fingerprint:current.fingerprint,confirmation});
+      if(d.ok!==true||d.classified!==true||d.seatRetained!==true||d.releaseAuthorized!==false)throw Error('Historical classification not verified.');
+      planOutput.replaceChildren();row(planOutput,'Historical rehearsal','checked','Evidence archived; seat retained. Separate clearance required.');
     });
     q('commandRefresh')?.click();
   });

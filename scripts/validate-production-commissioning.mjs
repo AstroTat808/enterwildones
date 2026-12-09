@@ -121,3 +121,14 @@ assert.equal(gateRows.find(g=>g.id==='historical').status,'blocked');
 assert.equal(gateRows.find(g=>g.id==='order').status,'blocked');
 assert.ok(protectedClient.includes("commissioningReport:'1'"));
 console.log('Server-derived Operation First Light gate observations and optional Wallet coverage passed.');
+
+import {usedRehearsalEligibility} from '../netlify/functions/_commissioning-policy.mjs';
+const usedFixture={...sandboxFixture,identityVerified:true,allowlisted:true,inventory:{commissioned:true,capacity:200,held:0},reservation:{...sandboxFixture.reservation,event_id:AUREVA},ticket:{...sandboxFixture.ticket,status:'checked_in'},entitlements:[{...sandboxFixture.entitlements[0],creditsPurchased:6}],ledger:{eventId:AUREVA,ticketId:tid,userId:uid,creditsPurchased:6,creditsRedeemed:6,creditsRemaining:0,wristbandCode:'fixture',wristbandActivatedAt:'2026-12-08T00:00:00Z'},checkins:[{eventId:AUREVA,ticketId:tid,userId:uid}]};
+assert.equal(usedRehearsalEligibility(usedFixture).eligible,true);
+assert.equal(sandboxEligibility(usedFixture).eligible,false);
+for(const bad of [{...usedFixture,allowlisted:false},{...usedFixture,identityVerified:false},{...usedFixture,liveSessions:[{id:'cs_live_fixture'}]},{...usedFixture,ledger:{...usedFixture.ledger,creditsRemaining:1}},{...usedFixture,reservation:{...usedFixture.reservation,status:'released'}},{...usedFixture,payment:{...usedFixture.payment,livemode:true}},{...usedFixture,inventory:{...usedFixture.inventory,held:1}}])assert.equal(usedRehearsalEligibility(bad).eligible,false);
+const usedSource=protectedRecon.slice(protectedRecon.indexOf('export async function classifyUsedRehearsal('));
+for(const required of ['archiveEvidence(scope,evidence)','verifyEvidence(scope,receipt.digest)','onlyIfNew:true','seatRetained:true','releaseAuthorized:false'])assert.ok(usedSource.includes(required),required);
+for(const prohibited of ['releaseAdmission(', 'transition(', 'stripePost(','.delete('])assert.ok(!usedSource.includes(prohibited),prohibited);
+assert.ok(protectedServer.includes("CLASSIFY USED REHEARSAL "));
+console.log('Used rehearsal classification: archive-only, exact identity, preserve used seat, fail closed.');

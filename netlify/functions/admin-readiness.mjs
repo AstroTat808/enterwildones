@@ -1,6 +1,6 @@
 import { saveCommissioningCertificate } from './_launch-history.mjs';
 import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization } from './_sales-control.mjs';
-import { commissioningReport, sandboxPlan, reconcileSandbox } from './_commissioning-control.mjs';
+import { commissioningReport, sandboxPlan, reconcileSandbox, classifyUsedRehearsal } from './_commissioning-control.mjs';
 import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from './_commissioning-policy.mjs';
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
@@ -370,7 +370,7 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
-  if(['record_commissioning_report','reconcile_sandbox','open_first_light','close_first_light'].includes(body.action)){
+  if(['record_commissioning_report','reconcile_sandbox','classify_used_rehearsal','open_first_light','close_first_light'].includes(body.action)){
     if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
       return json({error:'Explicit same-origin authenticated production admin required.'},403);
     if(body.action==='record_commissioning_report'){
@@ -383,6 +383,12 @@ export default async (req) => {
         return json({error:'Closed sales, exact reviewed ticket and explicit confirmation are required.'},403);
       try{return json(await reconcileSandbox(event,ticketId,body.fingerprint));}
       catch{return json({error:'Sandbox reconciliation blocked or incomplete. Reinspect the same ticket before resuming; never delete the historical records.'},409);}
+    }
+    if(body.action==='classify_used_rehearsal'){
+      const ticketId=String(body.ticketId||'');
+      if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='CLASSIFY USED REHEARSAL '+ticketId)return json({error:'Exact reviewed sandbox ticket, closed sales and typed confirmation required.'},403);
+      try{return json(await classifyUsedRehearsal(event,ticketId,body.fingerprint));}
+      catch{return json({error:'Historical evidence classification blocked or incomplete. Reinspect; seat remains retained.'},409);}
     }
     if(body.action==='open_first_light'){
       if(body.confirmation!=='OPEN AUREVA FIRST LIGHT')return json({error:'Exact launch confirmation required.'},403);
