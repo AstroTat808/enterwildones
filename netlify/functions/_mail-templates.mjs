@@ -127,7 +127,8 @@ function money(cents) {
 
 export function renderTicketEmail({ event, name, ticket, payment, ticketUrl, support }) {
   const items = [
-    { label: 'Admission · ' + (ticket.ticketTierName || 'General'), amount: Number(payment?.admissionPriceCents ?? ticket.ticketPriceCents ?? 0) },
+    { label: 'Admission · ' + (ticket.ticketTierName || 'General'), amount: Number(payment?.admissionGrossCents ?? payment?.admissionPriceCents ?? ticket.ticketPriceCents ?? 0) },
+    ...(payment?.rewardCreditCents===2000?[{label:'Master Cycle admission credit',amount:-2000}]:[]),
     ...(Array.isArray(payment?.selectedAddons) ? payment.selectedAddons : []).map(x => ({
       label: x.name + (x.addonType === 'drink_package' ? ` · ${x.credits} credits` :
         x.departureTime ? ` · until ${x.departureTime} HST` : ''),
@@ -146,7 +147,7 @@ export function renderTicketEmail({ event, name, ticket, payment, ticketUrl, sup
 ${pill('DIGITAL TICKET ID', ticket.ticketId)}
 ${actionButton(ticketUrl, 'Open Your Digital Ticket')}
 <p style="color:#bdb6ac;font-size:13px;line-height:1.75;margin:0">Your ticket and selected add-ons are linked to one credential. Complete the participant waiver to unlock the entry QR code. This ticket link is private; do not forward it.</p>`;
-  return layout({ event, title: 'Your Ticket Is Confirmed', preview: `${event.name} ticket confirmed. View your credential and included add-ons.`, introduction: 'Your place in the realm is secured.', content, support });
+  return layout({ event, title: ticket.passType === 'vip' ? 'Your VIP Pass Is Confirmed' : 'Your Ticket Is Confirmed', preview: `${event.name} ticket confirmed. View your credential and included add-ons.`, introduction: 'Your place in the realm is secured.', content, support });
 }
 
 /**

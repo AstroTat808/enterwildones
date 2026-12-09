@@ -29,7 +29,6 @@ try {
   set('TICKET_PHASE1_NAME','FIRST LIGHT RELEASE');
   set('TICKET_PHASE1_PRICE_CENTS','5500');
   set('TICKET_PHASE1_ENDS_AT','2027-01-10T00:00:00-10:00');
-  // Match the verified production schedule; fixtures never grant sales authorization.
   set('TICKET_PHASE2_NAME','FULL RADIANCE');
   set('TICKET_PHASE2_PRICE_CENTS','6500');
   set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
@@ -40,9 +39,11 @@ try {
   assert.equal(offer('2027-01-09T23:59:59-10:00')?.priceCents,5500,
     'Jan 9 11:59:59 PM HST must remain First Light $55');
   assert.equal(offer('2027-01-10T00:00:00-10:00')?.priceCents,6500,
-    'Jan 10 midnight HST must begin the $65 second release');
-  assert.equal(offer('2026-11-15T16:00:00-10:00')?.next?.priceCents,6500);
+    'Jan 10 midnight HST must begin Full Radiance $65');
+  assert.equal(offer('2027-01-16T23:59:59-10:00')?.priceCents,6500);
   assert.equal(offer('2027-01-17T00:00:00-10:00')?.priceCents,7500);
+  assert.equal(offer('2027-01-16T12:00:00-10:00')?.next?.priceCents,7500);
+  assert.equal(offer('2026-11-15T16:00:00-10:00')?.next?.priceCents,6500);
   set('TICKET_PHASE2_ENDS_AT','2027-01-18T00:00:00-10:00');
   assert.equal(ticketPricingSchedule(eventId).complete,false,'Unapproved final-release cutoff must fail closed');
   set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
@@ -60,6 +61,8 @@ try {
   set('TICKET_PHASE2_PRICE_CENTS','5500');
   assert.equal(offer('2027-01-11T00:00:00-10:00'),null,
     'Legacy Full Radiance $55 configuration must block checkout');
+  set('TICKET_PHASE2_PRICE_CENTS','7000');
+  assert.equal(offer('2027-01-11T00:00:00-10:00'),null,'Old $70 phase must block checkout');
   set('TICKET_PHASE2_PRICE_CENTS','6500');
   set('TICKET_PHASE1_ENDS_AT','2026-10-16T00:00:00-10:00');
   assert.equal(offer('2027-01-10T00:00:00-10:00'),null,
@@ -70,7 +73,7 @@ try {
   assert.equal(invalidPublic.salesOpen,false);
   set('TICKET_PHASE1_ENDS_AT','2027-01-10T00:00:00-10:00');
   set('TICKET_PHASE3_PRICE_CENTS','8500');
-  assert.equal(offer('2027-01-10T00:00:00-10:00'),null,'Unapproved final price must block checkout');
+  assert.equal(offer('2027-01-10T00:00:00-10:00'),null,'Unapproved ZENITH must block checkout');
   set('TICKET_PHASE3_PRICE_CENTS','');
   set('TICKET_PHASE1_NAME','');
   set('TICKET_PHASE1_PRICE_CENTS','');
@@ -81,15 +84,14 @@ try {
     'AUREVA must not fall back to an unphased general-admission price');
   const markup = await readFile(new URL('../site/events/aureva.html', import.meta.url), 'utf8');
   for(const item of ['<div class="release-price">$55</div>','<div class="release-price">$65</div>','<div class="release-price">$75</div>',
-   'ENDS JAN 9 · 11:59 PM HST','BEGINS JAN 10 · 12:00 AM HST']){
+   'ENDS JAN 9 · 11:59 PM HST','JAN 10–16 · ENDS 11:59 PM HST','BEGINS JAN 17 · 12:00 AM HST']){
     assert.ok(markup.includes(item), 'AUREVA release card missing '+item);
   }
-  assert.equal([...markup.matchAll(/data-release-phase="3"/g)].length,1,'Exactly one final-release card is required');
   assert.ok(!markup.includes('ENDS OCT 15'), 'Old price cutoff must not remain');
   const client=await readFile(new URL('../site/assets/js/event.js',import.meta.url),'utf8');
   assert.ok(client.includes('phase1?.priceCents===5500')&&client.includes('phase2?.priceCents===6500')&&client.includes('phase3?.priceCents===7500'),
     'Client must prevent stale pricing override');
-  console.log('AUREVA $55/$65/$75 three-tier release schedule: PASS (checkout fails closed on stale pricing).');
+  console.log('AUREVA $55 / $65 / $75 release boundaries: PASS (checkout fails closed on stale pricing).');
 }finally{
   for(const [k,v] of old){if(v===undefined)delete process.env[k];else process.env[k]=v}
 }

@@ -1,11 +1,16 @@
+import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { runtimeEvent } from './_sales-control.mjs';
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { isAurevaVipBundle } from './_addons.mjs';
 import { selectBundledAddons, addonSubtotal, bundleTypes } from './_bundled-addons.mjs';
 import { resolveEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
+import { rewardsEnabled,quoteCredit,reserveCredit,attachCredit,releaseCredit,discountedAdmission } from './_cycle-rewards.mjs';
+import { readVerifiedPassportSession } from './_passport-auth.mjs';
+import { communityInvitationAllowed } from './_community.mjs';
 import { makeCheckoutReturn } from './_checkout-return.mjs';
 import { currentTicketOffer, ticketPricingSchedule, ticketPriceEnv, ticketProductName, loadInvitation, existingTicketForInvitation, existingTicketForUser, finalizePaidSession } from './_payments.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -45,6 +50,7 @@ async function inspectLatestCheckout(latest, event, invitation, requestedAddons 
   if (session.status && session.status !== 'expired') return { error: 'Your previous checkout is still being resolved. Try again shortly.', status: 409 };
   if (session.status === 'expired') {
     // A signed Stripe response is authoritative. Never release on an unverified timer alone.
+    if(latest.rewardReservationId)await releaseCredit({userId:invitation.userId,id:latest.rewardReservationId,sessionId:session.id,reason:'expired'});
     await releaseAdmission({ eventId: event.eventId, invitationId: invitation.invitationId, sessionId: session.id });
   }
   return null;
@@ -76,6 +82,8 @@ export default async (req) => {
   const invitation = await loadInvitation(event.eventId, access.invitationId);
   if (!invitation || invitation.userId !== access.userId || invitation.applicationId !== access.applicationId || !['redeemed', 'fulfilled'].includes(invitation.status)) return json({ error: 'This event access is not eligible for checkout.' }, 403);
   const user = await blobStore(STORES.users).get(access.userId, { type: 'json' }).catch(() => null);
+  if(accountSecurityEnabled()&&!await accountAllowed(user))return json({error:'Account access is unavailable.'},403);
+  if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);
   if (!invitation.userId || !invitation.applicationId) return json({ error: 'This admission requires a registered Wild Ones identity.', code: 'identity_required' }, 409);
@@ -97,7 +105,11 @@ export default async (req) => {
   if(!disclosureMatches(body.waiverDisclosure?.participant,event.eventId,'participant')||(needsLateDisclosure&&!disclosureMatches(body.waiverDisclosure?.late_stay,event.eventId,'late_stay')))return json({error:'Review and acknowledge the current required agreements before checkout.',code:'WAIVER_DISCLOSURE_REQUIRED'},409);
   const waiverDisclosure={participant:{waiverVersion:body.waiverDisclosure.participant.waiverVersion,waiverTextHash:body.waiverDisclosure.participant.waiverTextHash,acknowledged:true},...(needsLateDisclosure?{late_stay:{waiverVersion:body.waiverDisclosure.late_stay.waiverVersion,waiverTextHash:body.waiverDisclosure.late_stay.waiverTextHash,acknowledged:true}}:{}),acknowledgedAt:new Date().toISOString()};
   const addonTotal = addonSubtotal(selectedAddons);
-  const orderTotal = price + addonTotal;
+  let admissionNet=price,orderTotal=price+addonTotal,reward=null;
+  const passType=isAurevaVipBundle(event.eventId, selectedAddons)?'vip':'standard';
+  const passportSession=rewardsEnabled()?await readVerifiedPassportSession(req):null;
+  const rewardUser=passportSession?.userId===user?.userId&&passportSession?.email===user?.email?user:null;
+  if(rewardsEnabled()&&user?.status==='active'&&!rewardUser&&await quoteCredit(user,price,invitation))return json({error:'Sign in to your Passport to claim your earned $20 admission credit before purchasing.'},401);
 
   const latestKey = eventKey(event.eventId, `checkout-latest/${invitation.invitationId}`);
   const payments = blobStore(STORES.payments);
@@ -123,6 +135,15 @@ export default async (req) => {
   } catch (error) {
     return json({ error: error.message || 'Admission inventory unavailable.', code: error.code || 'INVENTORY_UNAVAILABLE' }, error.status || 503);
   }
+  if(rewardsEnabled()&&rewardUser){
+    try{reward=await reserveCredit(rewardUser,event,invitation,attempt,price);admissionNet=discountedAdmission(price,reward?.amountCents||0);orderTotal=admissionNet+addonTotal;}
+    catch{await releaseAdmission({eventId:event.eventId,invitationId:invitation.invitationId}).catch(()=>false);return json({error:'Master Cycle credit could not be reserved safely. Try again or contact support.'},409);}
+  }
+  if(body.expectedAdmissionPriceCents!==undefined&&Number(body.expectedAdmissionPriceCents)!==admissionNet){
+    if(reward)await releaseCredit({userId:invitation.userId,id:reward.id,reason:'price_changed'});
+    await releaseAdmission({eventId:event.eventId,invitationId:invitation.invitationId});
+    return json({error:'Admission price or reward availability changed. Refresh before proceeding.'},409);
+  }
   const tierName = offer.name || 'GENERAL ADMISSION';
   const tierPhase = Number.isInteger(offer.phase) ? offer.phase : 0;
   const tierCode = tierName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80);
@@ -138,15 +159,17 @@ export default async (req) => {
     expires_at: String(stripeExpiresAt),
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': CURRENCY,
-    'line_items[0][price_data][unit_amount]': String(price),
-    'line_items[0][price_data][product_data][name]': ticketProductName(event, offer),
+    'line_items[0][price_data][unit_amount]': String(admissionNet),
+    'line_items[0][price_data][product_data][name]': (passType==='vip'?`${event.name} VIP Pass - ${tierName} admission`:ticketProductName(event, offer))+(reward?' · Master Cycle $20 credit':''),
+    'metadata[pass_type]': passType,
+    'payment_intent_data[metadata][pass_type]': passType,
     'metadata[event_id]': event.eventId,
     'metadata[invitation_id]': invitation.invitationId,
     'metadata[application_id]': invitation.applicationId,
     'metadata[user_id]': invitation.userId,
     'metadata[purchase_type]': 'admission',
     'metadata[expected_amount]': String(orderTotal),
-    'metadata[admission_amount]': String(price),
+    'metadata[admission_amount]': String(admissionNet),
     'metadata[addon_amount]': String(addonTotal),
     'metadata[bundle_addon_types]': bundleTypes(selectedAddons),
     'metadata[expected_currency]': CURRENCY,
@@ -163,6 +186,7 @@ export default async (req) => {
     'payment_intent_data[metadata][ticket_tier_name]': tierName
   };
 
+  if(reward){params['metadata[reward_reservation_id]']=reward.id;params['metadata[reward_credit_cents]']=String(reward.amountCents);params['metadata[admission_gross_cents]']=String(price);}
   // One Stripe charge, itemized separately for admission and each selected extra.
   selectedAddons.forEach((item, offset) => {
     const index = offset + 1;
@@ -179,6 +203,7 @@ export default async (req) => {
   try {
     const session = await stripePost('checkout/sessions', params, idempotency);
     if (!sessionMatches(session, event.eventId, invitation.invitationId) || String(session.currency || CURRENCY).toLowerCase() !== CURRENCY) throw new Error('Stripe returned a checkout identity mismatch.');
+    if(reward)await attachCredit(invitation.userId,reward.id,session);
     await attachAdmissionSession({ eventId: event.eventId, invitationId: invitation.invitationId, userId: invitation.userId, sessionId: session.id });
     const now = new Date().toISOString();
     const record = {
@@ -192,9 +217,11 @@ export default async (req) => {
       checkoutUrl: session.url,
       expiresAt: session.expires_at ? new Date(session.expires_at * 1000).toISOString() : new Date(stripeExpiresAt * 1000).toISOString(),
       amountTotal: orderTotal,
-      admissionPriceCents: price,
+      admissionPriceCents: admissionNet,
+      admissionGrossCents:price,rewardCreditCents:reward?.amountCents||0,rewardReservationId:reward?.id||null,
       addonSubtotalCents: addonTotal,
       selectedAddons,
+      passType,
       waiverDisclosure,
       purchaseType: 'admission',
       currency: CURRENCY,
@@ -206,7 +233,7 @@ export default async (req) => {
       updatedAt: now
     };
     await Promise.all([payments.setJSON(eventKey(event.eventId, session.id), record), payments.setJSON(latestKey, record)]);
-    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: price, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), commissioning: !event.ticketSalesOpen } });
+    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: admissionNet, admissionGrossCents:price,rewardCreditCents:reward?.amountCents||0, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), passType, commissioning: !event.ticketSalesOpen } });
     return json({ ok: true, checkoutUrl: session.url, reused: false });
   } catch (error) {
     // Never expose Stripe's internal messages, API URLs or idempotency keys to guests.
@@ -224,6 +251,7 @@ export default async (req) => {
     // confirms its corresponding held admission was actually released.
     let holdReleased = false;
     if (definitiveStripeRejection) {
+      if(reward)await releaseCredit({userId:invitation.userId,id:reward.id,reason:'definitive_rejection'}).catch(()=>false);
       holdReleased = await releaseAdmission({ eventId: event.eventId, invitationId: invitation.invitationId }).catch(() => false);
     }
     const retryAllowed = definitiveStripeRejection && holdReleased;

@@ -1,7 +1,7 @@
 import { runtimeEvent } from './_sales-control.mjs';
 import { resolveEvent, toPublicEvent } from './_events.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
-import { addonCatalog, publicAddon } from './_addons.mjs';
+import { addonCatalog, publicAddon, aurevaVipOffer } from './_addons.mjs';
 import { json } from './_response.mjs';
 
 export default async (req) => {
@@ -32,6 +32,7 @@ export default async (req) => {
     next: offer?.next || null,
     phases,
     scheduleComplete: Boolean(offer?.scheduleComplete),
+    vip: aurevaVipOffer(event.eventId, offer?.priceCents),
     addons: addonCatalog(event.eventId).filter((addon) => addon.enabled).map(publicAddon)
   }), {
     status: 200,
