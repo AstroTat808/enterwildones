@@ -18,6 +18,7 @@ ROUTES = {
     "/public-tickets/sunveil": "public-tickets.html",
     "/admin": "admin.html",
     "/admin/aureva-insights": "admin-aureva-insights.html",
+    "/admin/financials": "admin-financials.html",
 }
 
 class Handler(SimpleHTTPRequestHandler):

@@ -1,0 +1,71 @@
+"""Synthetic, responsive browser verification; no production financial records."""
+import argparse
+import json
+from playwright.sync_api import sync_playwright, expect
+import visual_regression as visual
+from seed_passport_visual_baseline import reference_server
+
+def fixture():
+    realms=[]
+    for i,(event_id,name,realm,starts,amount) in enumerate([
+        ("aureva-2026","AUREVA","light","2027-01-23T19:00:00-10:00",18000),
+        ("halora-2027","HALORA","balance","2027-03-20T15:00:00-10:00",9000),
+        ("sunveil-2027","SUNVEIL","fire","2027-06-19T15:00:00-10:00",5500),
+        ("nocturne-2027","NOCTURNE","night","2027-09-05T15:00:00-10:00",0)]):
+        realms.append(dict(eventId=event_id,name=name,realm=realm,cycleOrder=i+1,startsAt=starts,status="planned",admissionRevenueCents=amount,addonRevenueCents=0,recordedNetCents=amount,vipNetCents=0,vipUpgradeNetCents=0,refundedBundleAddonsCents=0,paymentRecords=int(amount>0),recognizedPayments=int(amount>0),paidAdmissionOrders=int(amount>0),sandboxExcluded=0,pendingExcluded=0,reviewExcluded=0,settledInactive=0,duplicateRefunded=0))
+    totals={k:sum(r[k] for r in realms) for k,v in realms[0].items() if isinstance(v,int) and k!="cycleOrder"}
+    return dict(cycleId="wild-ones-cycle-2026-2027",currency="usd",generatedAt="2026-12-08T22:00:00Z",realms=realms,totals=totals)
+
+def main():
+    cli=argparse.ArgumentParser()
+    cli.add_argument("--browser",choices=("chromium","webkit"),required=True)
+    args=cli.parse_args()
+    out=visual.OUT/("cycle-financials-"+args.browser)
+    out.mkdir(parents=True,exist_ok=True)
+    with reference_server(visual,visual.SITE) as base,sync_playwright() as p:
+        browser=getattr(p,args.browser).launch()
+        for width,height in [(320,720),(390,844),(768,1024),(1440,1000)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<900,has_touch=width<900,color_scheme="dark",reduced_motion="reduce")
+            page=context.new_page();errors=[]
+            page.on("pageerror",lambda error:errors.append(str(error)))
+            state={"status":200,"data":fixture()}
+            page.route("**/api/admin/financials",lambda route:route.fulfill(status=state["status"],content_type="application/json",body=json.dumps(state["data"])))
+            page.goto(base+"/admin/financials",wait_until="domcontentloaded")
+            expect(page.locator("#finance-data")).to_be_visible()
+            expect(page.locator("#cycle-receipts")).to_contain_text("$325.00")
+            expect(page.locator(".realm-finance")).to_have_count(4)
+            expect(page.locator("#cycle-profit-status")).to_contain_text("0 of 4 realm budgets")
+            expect(page.locator("#cycle-profit .finance-metric")).to_have_count(0)
+            for budget in page.locator(".realm-budget").all():
+                budget.locator("summary").click()
+                for key,value in {"incurred":"50","incurredFees":"5","production":"60","staff":"40","variable":"20","other":"10","futureReceipts":"250","futureFees":"10"}.items():
+                    budget.locator("input[name='"+key+"']").fill(value)
+                budget.locator("input[name='confirmed']").check()
+                budget.locator("button[type='submit']").click()
+                expect(budget.locator(".budget-status")).to_contain_text("Budget applied")
+                budget.locator("summary").click()
+            expect(page.locator("#realm-comparison .realm-finance").first).to_contain_text("$235.00")
+            expect(page.locator("#cycle-profit-status")).to_contain_text("4 of 4 realm budgets")
+            page.locator("#shared-incurred").fill("15")
+            page.locator("#shared-remaining").fill("25")
+            page.locator("#shared-confirm").check()
+            page.locator("#shared-form button[type='submit']").click()
+            expect(page.locator("#cycle-profit")).to_contain_text("$505.00")
+            expect(page.locator("#cycle-profit")).to_contain_text("$820.00")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),f"Horizontal overflow at {width}"
+            page.screenshot(path=str(out/f"{width}.png"),full_page=True,animations="disabled",caret="hide")
+            page.locator("#finance-refresh").click()
+            expect(page.locator("#cycle-profit")).to_contain_text("$505.00")
+            page.locator("#shared-remaining").fill("26")
+            expect(page.locator("#cycle-profit .finance-metric")).to_have_count(0)
+            state["status"]=503
+            page.locator("#finance-refresh").click()
+            expect(page.locator("#finance-data")).to_be_hidden()
+            expect(page.locator("#finance-status")).to_contain_text("Previous financial results hidden")
+            assert not errors,errors
+            context.close()
+        browser.close()
+    print(f"Four Realms financials {args.browser}: 4 responsive widths, receipts, budgets, shared expenses, refresh and unavailable-state checks passed.")
+    return 0
+if __name__=="__main__":
+    raise SystemExit(main())
