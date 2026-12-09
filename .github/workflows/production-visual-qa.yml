@@ -176,8 +176,16 @@ jobs:
           persist-credentials: false
       - name: Compose four individually reviewed readiness cases only
         run: python scripts/seed_readiness_visual_baseline.py --previous .visual-baselines-vip --reference .visual-readiness-reference --target .visual-baselines-readiness
+      - name: Checkout immutable reviewed commissioning reference
+        uses: actions/checkout@v4
+        with:
+          ref: d4b2aec0554801de6d98bd6add8936e955382dd2
+          path: .visual-commissioning-reference
+          persist-credentials: false
+      - name: Compose one reviewed commissioning case only
+        run: python scripts/seed_commissioning_visual_baseline.py --previous .visual-baselines-readiness --reference .visual-commissioning-reference --target .visual-baselines-commissioning
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-readiness
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-commissioning
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
