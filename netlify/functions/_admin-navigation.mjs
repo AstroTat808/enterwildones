@@ -8,6 +8,7 @@ const groups = [
     ['/admin/email', 'Email Health'],
     ['/admin/packages', 'Package Reporting'],
     ['/admin/financials', 'Four Realms Financials'],
+    ['/admin/accounting', 'Accounting Ledger'],
     ['/admin/wallet', 'Wallet Activity'],
   ]],
   ['Event operations', [
