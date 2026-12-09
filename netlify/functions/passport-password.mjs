@@ -1,4 +1,4 @@
-import { passwordsEnabled,passwordRecord,ratePassword,enrollPassword } from './_password-store.mjs';
+import { passwordsEnabled,passwordRecord,ratePassword,enrollPassword,loginHistory } from './_password-store.mjs';
 import { hashPassword,verifyPassword,validPassword } from './_password-crypto.mjs';
 import { findUserByEmail,readVerifiedPassportSession,createPassportSession,passportCookie } from './_passport-auth.mjs';
 import { normalizedEmail } from './_stores.mjs';
@@ -19,7 +19,9 @@ export default async req=>{
       if(!bot.ok)return json({error:bot.error},403);
       if(!await ratePassword(email,clientIp(req)))return json({error:'Too many attempts. Try again later.'},429,{'Retry-After':'900'});
       const user=await findUserByEmail(email),record=user?.status==='active'?await passwordRecord(user.userId):null;
-      if(!await verifyPassword(password,record?.password_hash)||!user||!record)return json({error:generic},401);
+      const valid=await verifyPassword(password,record?.password_hash);
+      if(!valid||!user||!record||record.suspended){if(user)await loginHistory(user.userId,'password_login','denied');return json({error:generic},401);}
+      await loginHistory(user.userId,'password_login','success');
       const token=createPassportSession(user,{amr:'password',credentialVersion:Number(record.version)});
       return json({ok:true},200,{'Set-Cookie':passportCookie(token)});
     }

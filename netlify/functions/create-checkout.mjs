@@ -1,3 +1,4 @@
+import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -79,6 +80,7 @@ export default async (req) => {
   const invitation = await loadInvitation(event.eventId, access.invitationId);
   if (!invitation || invitation.userId !== access.userId || invitation.applicationId !== access.applicationId || !['redeemed', 'fulfilled'].includes(invitation.status)) return json({ error: 'This event access is not eligible for checkout.' }, 403);
   const user = await blobStore(STORES.users).get(access.userId, { type: 'json' }).catch(() => null);
+  if(accountSecurityEnabled()&&!await accountAllowed(user))return json({error:'Account access is unavailable.'},403);
   if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);

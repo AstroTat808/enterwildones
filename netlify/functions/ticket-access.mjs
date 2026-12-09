@@ -1,3 +1,4 @@
+import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { rewardsEnabled,quoteCredit,discountedAdmission } from './_cycle-rewards.mjs';
 import { readVerifiedPassportSession } from './_passport-auth.mjs';
 import { disclosureInfo } from './_waiver-evidence.mjs';
@@ -21,6 +22,7 @@ export default async(req)=>{
   const invitation=await loadInvitation(event.eventId,access.invitationId);
   if(!invitation||invitation.userId!==access.userId||invitation.applicationId!==access.applicationId)return json({error:'Invitation access does not match this event.',eligible:false},403);
   const user=await blobStore(STORES.users).get(access.userId,{type:'json'}).catch(()=>null);
+  if(accountSecurityEnabled()&&!await accountAllowed(user))return json({error:'Account access is unavailable.'},403);
   if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail=user?.status==='active'?user.email:null;
   const existing=await existingTicketForInvitation(event.eventId,invitation.invitationId),offer=currentTicketOffer(event.eventId);

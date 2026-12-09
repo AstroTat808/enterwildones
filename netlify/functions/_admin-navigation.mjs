@@ -6,6 +6,7 @@ const groups = [
     ['/admin/operations', 'Guest Operations'],
     ['/admin/passport-identity', 'Passport Identity Repair'],
     ['/admin/community', 'Community Management'],
+    ['/admin/account-security', 'Account Security'],
     ['/admin/email', 'Email Health'],
     ['/admin/packages', 'Package Reporting'],
     ['/admin/wallet', 'Wallet Activity'],

@@ -1,3 +1,4 @@
+import { accountAllowed,accountSecurityEnabled,credentialState,loginHistory } from './_password-store.mjs';
 import { env } from './_env.mjs';
 import { rewardsEnabled,getEndorsement,claimEndorsement } from './_cycle-rewards.mjs';
 import { readEndorsementToken } from './_endorsement-token.mjs';
@@ -37,7 +38,10 @@ export default async req=>{
       if(u.source!=='endorsement'||u.endorsementId!==id)throw Error('Existing identity requires review.');
       return u;
     },'endorsement-v1');
-    const session=createPassportSession(user,{amr:'endorsement',credentialVersion:0});
+    if(!await accountAllowed(user))return unavailable();
+    const security=accountSecurityEnabled()?await credentialState(user.userId):{version:0};
+    await loginHistory(user.userId,'endorsement_login','success');
+    const session=createPassportSession(user,{amr:'endorsement',credentialVersion:security.version});
     return new Response(null,{status:303,headers:{Location:'/passport','Set-Cookie':passportCookie(session),'Cache-Control':'no-store'}});
   }catch{return unavailable();}
 };
