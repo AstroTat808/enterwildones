@@ -52,7 +52,7 @@ def main():
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (OUT / "README.txt").write_text(
         "AUREVA · Realm I Light | Saturday Jan 23, 2027, 7PM–3AM HST\n"
-        "First Light $55 through Jan 9, 11:59PM HST | Full Radiance $70 from Jan 10\n"
+        "First Light $55 through Jan 9, 11:59PM HST | Full Radiance $65 Jan 10–16 | Zenith $75 from Jan 17\n"
         "Optional Afterglow late checkout $25 per person until Jan 24, 10AM HST.\n"
         "Official original AUREVA logo preserved from embedded vector masters.\n"
         "Publishing gate: request applications while paid ticket sales remain closed.\n"

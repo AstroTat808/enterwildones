@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="AUREVA Realm I Light, January 23 2027 7PM to 3AM on Hawaiʻi Island, First Light $55 until January 9, Full Radiance $70 from January 10, Afterglow $25 until 10 AM January 24. Request Passage at EnterWildOnes.com">
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="AUREVA Realm I Light, January 23 2027 7PM to 3AM on Hawaiʻi Island, First Light $55 until January 9, Full Radiance $65 January 10 through 16, Zenith $75 January 17 through 23, Afterglow $25 until 10 AM January 24. Request Passage at EnterWildOnes.com">
 <defs>
  <linearGradient id="sky" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#070913"/><stop offset=".6" stop-color="#0c0d14"/><stop offset="1" stop-color="#050409"/></linearGradient>
  <linearGradient id="gold" x1="0" x2="1"><stop stop-color="#815e2e"/><stop offset=".22" stop-color="#f4d595"/><stop offset=".48" stop-color="#fff2ca"/><stop offset=".76" stop-color="#e6b665"/><stop offset="1" stop-color="#78582d"/></linearGradient>
@@ -27,9 +27,13 @@
 <text x="1184" y="548" text-anchor="middle" fill="#e6bf79" font-family="Arial,Helvetica,sans-serif" font-weight="650" font-size="26" letter-spacing="4">FIRST LIGHT</text>
 <text x="1184" y="644" text-anchor="middle" fill="#fff3d4" font-family="Georgia,Times New Roman,serif" font-size="97">$55</text>
 <text x="1184" y="703" text-anchor="middle" fill="#e9d5af" font-family="Arial,Helvetica,sans-serif" font-size="21" letter-spacing="1">THROUGH JAN 9  ·  11:59 PM</text>
-<text x="1589" y="548" text-anchor="middle" fill="#e6bf79" font-family="Arial,Helvetica,sans-serif" font-weight="650" font-size="25" letter-spacing="3">FULL RADIANCE</text>
-<text x="1589" y="644" text-anchor="middle" fill="#fff3d4" font-family="Georgia,Times New Roman,serif" font-size="97">$70</text>
-<text x="1589" y="703" text-anchor="middle" fill="#e9d5af" font-family="Arial,Helvetica,sans-serif" font-size="21" letter-spacing="1">BEGINS JAN 10  ·  12 AM</text>
+<text x="1496" y="533" fill="#e6bf79" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" text-anchor="middle">FULL RADIANCE</text>
+<text x="1682" y="533" fill="#e6bf79" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" text-anchor="middle">ZENITH</text>
+<path d="M1589 515V651" stroke="#d9aa5c" stroke-opacity=".4"/>
+<text x="1496" y="600" fill="#fff3d4" font-family="Georgia,Times New Roman,serif" font-size="66" text-anchor="middle">$65</text>
+<text x="1682" y="600" fill="#fff3d4" font-family="Georgia,Times New Roman,serif" font-size="66" text-anchor="middle">$75</text>
+<text x="1496" y="633" fill="#e9d5af" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="600" text-anchor="middle">JAN 10–16</text>
+<text x="1682" y="633" fill="#e9d5af" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="600" text-anchor="middle">JAN 17–23</text>
 <rect x="996" y="783" width="782" height="119" rx="12" fill="#131118" stroke="#c8a064" stroke-width="1.5"/>
 <text x="1033" y="829" fill="#f4d8a0" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="700" letter-spacing="2">AFTERGLOW  ·  $25 PER PERSON</text>
 <text x="1033" y="870" fill="#e2d0ad" font-family="Arial,Helvetica,sans-serif" font-size="24">Optional late checkout / car camping until 10 AM Jan 24</text>

@@ -1,6 +1,7 @@
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { isAurevaVipBundle } from './_addons.mjs';
 import { selectBundledAddons, addonSubtotal, bundleTypes } from './_bundled-addons.mjs';
 import { resolveEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
@@ -101,6 +102,7 @@ export default async (req) => {
   const waiverDisclosure={participant:{waiverVersion:body.waiverDisclosure.participant.waiverVersion,waiverTextHash:body.waiverDisclosure.participant.waiverTextHash,acknowledged:true},...(needsLateDisclosure?{late_stay:{waiverVersion:body.waiverDisclosure.late_stay.waiverVersion,waiverTextHash:body.waiverDisclosure.late_stay.waiverTextHash,acknowledged:true}}:{}),acknowledgedAt:new Date().toISOString()};
   const addonTotal = addonSubtotal(selectedAddons);
   let admissionNet=price,orderTotal=price+addonTotal,reward=null;
+  const passType=isAurevaVipBundle(event.eventId, selectedAddons)?'vip':'standard';
   const passportSession=rewardsEnabled()?await readVerifiedPassportSession(req):null;
   const rewardUser=passportSession?.userId===user?.userId&&passportSession?.email===user?.email?user:null;
   if(rewardsEnabled()&&user?.status==='active'&&!rewardUser&&await quoteCredit(user,price,invitation))return json({error:'Sign in to your Passport to claim your earned $20 admission credit before purchasing.'},401);
@@ -154,7 +156,9 @@ export default async (req) => {
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': CURRENCY,
     'line_items[0][price_data][unit_amount]': String(admissionNet),
-    'line_items[0][price_data][product_data][name]': ticketProductName(event, offer)+(reward?' · Master Cycle $20 credit':''),
+    'line_items[0][price_data][product_data][name]': (passType==='vip'?`${event.name} VIP Pass - ${tierName} admission`:ticketProductName(event, offer))+(reward?' · Master Cycle $20 credit':''),
+    'metadata[pass_type]': passType,
+    'payment_intent_data[metadata][pass_type]': passType,
     'metadata[event_id]': event.eventId,
     'metadata[invitation_id]': invitation.invitationId,
     'metadata[application_id]': invitation.applicationId,
@@ -213,6 +217,7 @@ export default async (req) => {
       admissionGrossCents:price,rewardCreditCents:reward?.amountCents||0,rewardReservationId:reward?.id||null,
       addonSubtotalCents: addonTotal,
       selectedAddons,
+      passType,
       waiverDisclosure,
       purchaseType: 'admission',
       currency: CURRENCY,
@@ -224,7 +229,7 @@ export default async (req) => {
       updatedAt: now
     };
     await Promise.all([payments.setJSON(eventKey(event.eventId, session.id), record), payments.setJSON(latestKey, record)]);
-    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: admissionNet, admissionGrossCents:price,rewardCreditCents:reward?.amountCents||0, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), commissioning: !event.ticketSalesOpen } });
+    await writeAudit({ eventId: event.eventId, action: 'checkout.created', actor: 'guest', targetType: 'payment', targetId: session.id, detail: { invitationId: invitation.invitationId, attempt, ticketTier: tierPhase, ticketTierName: tierName, admissionPriceCents: admissionNet, admissionGrossCents:price,rewardCreditCents:reward?.amountCents||0, addonSubtotalCents: addonTotal, amountTotal: orderTotal, addonTypes: bundleTypes(selectedAddons), passType, commissioning: !event.ticketSalesOpen } });
     return json({ ok: true, checkoutUrl: session.url, reused: false });
   } catch (error) {
     // Never expose Stripe's internal messages, API URLs or idempotency keys to guests.

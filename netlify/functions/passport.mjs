@@ -1,4 +1,5 @@
 import { rewardState,claimedEndorsement } from './_cycle-rewards.mjs';
+import { aurevaVipUpgrade } from './_addons.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -39,7 +40,8 @@ export default async(req)=>{
       invitation:invitation?{invitationId:invitation.invitationId,status:invitation.status,redeemedAt:invitation.redeemedAt||null,maxTickets:invitation.maxTickets||1}:null,
       purchaseAvailable,
       commissioningAccess:Boolean(purchaseAvailable&&!event.ticketSalesOpen),
-      ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
+      ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,passType:ticket.passType||null,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
+      vipUpgrade:aurevaVipUpgrade(event.eventId,ticket,entitlements.filter(x=>x.ticketId===ticket?.ticketId)),
       entitlements:entitlements.filter(x=>x.ticketId===ticket?.ticketId).map(x=>({addonType:x.addonType,status:x.status,purchasedAt:x.purchasedAt,creditsPurchased:x.creditsPurchased??null,creditsRedeemed:x.creditsRedeemed??null,creditsRemaining:x.creditsRemaining??null,departureTime:x.departureTime??null})),
       waiverSigned:Boolean(waiverState?.ready),
       participantWaiverSigned:Boolean(waiverState?.baseSigned),
