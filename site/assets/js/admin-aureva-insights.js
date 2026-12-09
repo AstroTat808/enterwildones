@@ -6,10 +6,10 @@ const time=v=>{const d=new Date(v||'');return Number.isFinite(d.getTime())?new I
 function el(tag,content,klass){const n=document.createElement(tag);if(content!==undefined)n.textContent=content;if(klass)n.className=klass;return n;}
 function metrics(id,entries){q(id).replaceChildren(...entries.map(([label,value])=>{const card=el('div',undefined,'insight-metric');card.append(el('small',label),el('strong',val(value)));return card;}));}
 function definitions(entries){const dl=el('dl');for(const [label,value] of entries)dl.append(el('dt',label),el('dd',val(value)));return dl;}
-let snapshot=null,loading=false,failed=false;
+let snapshot=null,loading=false;
 function render(d){
   const c=d.capacity,r=d.revenue,v=d.vip;
-  metrics('capacity-metrics',[['Approved capacity',c.capacity],['Issued admissions',c.issued],['Checkout holds',c.held],['Available admissions',c.remaining],['Occupied ticket records',c.occupiedTicketRecords],['Complimentary occupied',c.complimentaryOccupied],['Sandbox occupied (review)',c.sandboxOccupied]]);
+  metrics('capacity-metrics',[['Approved capacity',c.capacity],['Database capacity',c.databaseCapacity],['Issued admissions',c.issued],['Checkout holds',c.held],['Available admissions',c.remaining],['Occupied ticket records',c.occupiedTicketRecords],['Complimentary occupied',c.complimentaryOccupied],['Sandbox occupied (review)',c.sandboxOccupied]]);
   q('inventory-note').textContent=c.note;
   q('capacity-track').hidden=!c.ready;
   q('capacity-track').setAttribute('aria-label',c.ready?c.issued+' issued, '+c.held+' held, '+c.remaining+' available':'Capacity not reconciled');
@@ -66,10 +66,10 @@ async function refresh(){
     if(!response.ok)throw new Error('Unavailable');
     const data=await response.json();
     if(!data.capacity||!data.revenue||!data.vip||!Array.isArray(data.roster)||!Array.isArray(data.tiers?.rows))throw new Error('Incomplete snapshot');
-    snapshot=data;render(data);failed=false;
+    snapshot=data;render(data);
     q('insights-status').classList.remove('insight-stale');q('insights-status').textContent='Updated '+time(data.generatedAt)+' · reconciled local records; provider and ledger updates may arrive between refreshes.';
   }catch{
-    failed=true;snapshot=null;q('insights-data').hidden=true;q('roster-list').replaceChildren();
+    snapshot=null;q('insights-data').hidden=true;q('roster-list').replaceChildren();
     q('insights-status').classList.add('insight-stale');q('insights-status').textContent='Current figures unavailable. Previous data hidden until a fresh verified snapshot is loaded.';
   }finally{loading=false;q('refresh-insights').disabled=false;}
 }

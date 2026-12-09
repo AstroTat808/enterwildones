@@ -24,17 +24,18 @@ export function capacityView(inventory,tickets){
   const occupied=tickets.filter(t=>t.eventId===AUREVA&&OCCUPIED.has(t.status));
   const count=occupied.length;
   const duplicateUser=new Set(occupied.map(t=>t.userId)).size!==count||occupied.some(t=>!t.userId);
-  const valid=Boolean(inventory?.ready&&inventory.commissioned&&
+  const unknownStates=tickets.some(t=>t.eventId===AUREVA&&!OCCUPIED.has(t.status)&&!['refunded','revoked','void'].includes(t.status));
+  const valid=Boolean(inventory?.ready&&inventory.commissioned&&!unknownStates&&
     Number.isSafeInteger(inventory.capacity)&&inventory.capacity>0&&
     Number.isSafeInteger(inventory.held)&&inventory.held>=0&&
     Number.isSafeInteger(inventory.issued)&&inventory.issued>=0&&
     inventory.held+inventory.issued<=inventory.capacity&&inventory.issued===count&&!duplicateUser);
-  return {capacity:inventory?.capacity??null,commissioned:Boolean(inventory?.commissioned),held:inventory?.initialized?inventory.held:null,
+  return {capacity:inventory?.configuredCapacity??inventory?.capacity??null,databaseCapacity:inventory?.initialized?inventory.capacity:null,commissioned:Boolean(inventory?.commissioned),held:inventory?.initialized?inventory.held:null,
     issued:inventory?.initialized?inventory.issued:null,occupiedTicketRecords:count,
     remaining:valid?inventory.capacity-inventory.held-inventory.issued:null,ready:valid,
     complimentaryOccupied:occupied.filter(t=>t.ticketSource==='comp'&&!t.paymentId).length,
     sandboxOccupied:occupied.filter(sandbox).length,
-    note:valid?'Commissioned inventory and occupied ticket count agree.':duplicateUser?'Duplicate or missing active guest identity requires reconciliation.':inventory?.error||'Inventory and occupied ticket records must reconcile before availability is displayed.'};
+    note:valid?'Commissioned inventory and occupied ticket count agree.':unknownStates?'Unknown ticket status requires reconciliation.':duplicateUser?'Duplicate or missing active guest identity requires reconciliation.':inventory?.error||'Inventory and occupied ticket records must reconcile before availability is displayed.'};
 }
 export function tierSummary(tickets,payments){
   const ticketById=uniqueBy(tickets,'ticketId');
@@ -67,9 +68,9 @@ function refundHistory(payment){
   // When no exact provider amount was saved, never fabricate a refund amount.
   return {paymentId:text(payment.paymentId,150),type:directVip(payment)?'VIP admission':isVipUpgradePayment(payment)?'VIP upgrade':payment.purchaseType==='addon'?'Individual add-on':'Admission',
     status:text(payment.status,40),originalCents:validCents(payment.amountTotal)?payment.amountTotal:null,
-    settledRefundCents:payment.status==='refunded'&&validCents(payment.amountTotal)?payment.amountTotal:
+    settledRefundCents:payment.status==='refunded'&&!validCents(payment.settledRefundCents)&&settledItemRefundCents(payment)!==payment.amountTotal?null:
       Math.max(settledItemRefundCents(payment),validCents(payment.settledRefundCents)?payment.settledRefundCents:0),
-    refundAmountUncertain:Boolean(payment.status==='refund_pending'||payment.unallocatedRefund&&payment.status!=='refunded'||payment.partialRefund&&!rows.length&&!validCents(payment.settledRefundCents)),
+    refundAmountUncertain:Boolean(payment.status==='refunded'&&!validCents(payment.settledRefundCents)&&settledItemRefundCents(payment)!==payment.amountTotal||payment.status==='refund_pending'||payment.unallocatedRefund&&payment.status!=='refunded'||payment.partialRefund&&!rows.length&&!validCents(payment.settledRefundCents)),
     refundId:text(payment.refundId,100),refundItems:rows,updatedAt:text(payment.updatedAt,40)};
 }
 function drinkDetails(ent,ledger,ledgerAvailable){
@@ -97,7 +98,7 @@ export function buildAurevaInsights({tickets=[],payments=[],entitlements=[],appl
     const ent=allEnts.filter(x=>x.userId===ticket.userId);
     const both=isAurevaVipBundle(AUREVA,ent);
     if(!paidVip&&!both)continue;
-    if(sandbox(ticket)&&!related.length||!related.length&&ent.some(sandbox))continue;
+    if(!related.length&&(sandbox(ticket)||ent.some(sandbox)))continue;
     const own=related.filter(p=>p.userId===ticket.userId);
     const single=vipSummary(AUREVA,[ticket],own,ent);
     const duplicates=TYPE.some(type=>ent.filter(x=>x.addonType===type).length>1);

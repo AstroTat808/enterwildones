@@ -3,7 +3,7 @@ import { blobStore } from './_blob-store.mjs';
 import { historicalBlobKeys } from './_historical-ticket-audit.mjs';
 import { STORES,eventKey } from './_stores.mjs';
 import { listDrinkLedgers } from './_drink-ledger.mjs';
-import { getAdmissionInventory } from './_admission-inventory.mjs';
+import { getAdmissionInventory,admissionCapacity } from './_admission-inventory.mjs';
 import { currentTicketOffer } from './_payments.mjs';
 import { getEvent } from './_events.mjs';
 import { json } from './_response.mjs';
@@ -33,7 +33,7 @@ export default async(req)=>{
       listDrinkLedgers(AUREVA).then(ledgers=>({ledgers,ledgerAvailable:true})).catch(()=>({ledgers:[],ledgerAvailable:false}))
     ]);
     const event=getEvent(AUREVA);
-    return json(buildAurevaInsights({tickets,payments,entitlements,applications,...ledger,inventory,offer:currentTicketOffer(AUREVA),salesOpen:event.ticketSalesOpen}));
+    return json(buildAurevaInsights({tickets,payments,entitlements,applications,...ledger,inventory:{...inventory,configuredCapacity:admissionCapacity(AUREVA)},offer:currentTicketOffer(AUREVA),salesOpen:event.ticketSalesOpen}));
   }catch{
     // Never leak guest identities or provider errors in logs or responses.
     console.error('AUREVA insights snapshot incomplete.');
