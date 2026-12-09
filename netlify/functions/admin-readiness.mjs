@@ -14,13 +14,14 @@ import { STORES, eventKey } from './_stores.mjs';
 import { listDrinkLedgers, getDrinkLedger } from './_drink-ledger.mjs';
 import { writeAudit } from './_audit.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
+import { launchVipPricing } from './_launch-vip-pricing.mjs';
 import { admissionCapacity, commissionAdmissionInventory, getAdmissionInventory } from './_admission-inventory.mjs';
 import { auditHistoricalAdmission, historicalBlobKeys } from './_historical-ticket-audit.mjs';
 
 const REHEARSAL_STORE = 'wildones-rehearsal';
 const ACTIVE = new Set(['paid', 'checked_in']);
 const MANUAL_ITEMS = Object.freeze([
-  ['pricing-approved', 'Final pricing approved', 'Confirm admission, drink-package credits/price, and late-stay price/departure time are final.'],
+  ['pricing-approved', 'Final pricing approved', 'Confirm admission release prices, drink-package credits/price, late-stay price/departure time, and all derived AUREVA VIP totals are final.'],
   ['invitation-approval', 'Invitation → approval → invite', 'Approve a controlled applicant and redeem the issued invitation.'],
   ['invite-email-delivery', 'Invitation email delivery', 'Confirm the invitation code reaches the intended inbox and the redemption link opens correctly.'],
   ['stripe-checkout', 'Stripe sandbox checkout', 'Complete a controlled Stripe sandbox checkout and confirm fulfillment.'],
@@ -121,12 +122,14 @@ function pricingState(eventId, runbook) {
   const lateStayPriceCents = cents(`${prefix}_LATE_STAY_PRICE_CENTS`);
   const lateStayDepartureTime = String(env(`${prefix}_LATE_STAY_DEPARTURE_TIME`) || '').trim() || null;
   const lateStayValid = eventId!=='aureva-2026' || lateStayDepartureTime==='10:00 AM';
+  const vip = launchVipPricing(eventId,schedule,offer);
   const valuesConfigured = Boolean(admissionConfigured && drinkPackagePriceCents && drinkPackageCredits &&
-    lateStayPriceCents && lateStayDepartureTime && lateStayValid);
-  const placeholderDetected = [ticketPriceCents, drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
+    lateStayPriceCents && lateStayDepartureTime && lateStayValid && (!vip.applicable || vip.configured));
+  const placeholderDetected = [ticketPriceCents, ...phased.map(p=>p.priceCents), drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
   const approved = itemState(runbook, 'pricing-approved') === 'passed';
   return {
     ticketPriceCents,
+    vip,
     ticketTiered: schedule.tiered,
     ticketPhases: phased,
     ticketScheduleComplete: Boolean(schedule.complete),
@@ -206,6 +209,7 @@ function readiness(event, runbook, inventory, live) {
   for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
   const launchBlockers = [...coreBlockers];
   if (!pricing.valuesConfigured) launchBlockers.push('Final pricing values');
+  if (pricing.vip.applicable && !pricing.vip.configured) launchBlockers.push('AUREVA VIP pricing configuration');
   else if (pricing.placeholderDetected) launchBlockers.push('Replace $1.00 commissioning prices');
   if (pricing.valuesConfigured && !pricing.placeholderDetected && !pricing.approved) launchBlockers.push('Final pricing approval');
   if (config.stripe && config.stripeMode !== 'live') launchBlockers.push('Stripe live mode');
@@ -411,6 +415,10 @@ export default async (req) => {
     if (!allowed.has(id)) return json({ error: 'Unknown rehearsal item.' }, 400);
     const status = String(body.status || 'pending');
     if (!['pending', 'passed', 'failed'].includes(status)) return json({ error: 'Invalid status.' }, 400);
+    if(id==='pricing-approved'&&status==='passed'&&eventId==='aureva-2026'){
+      const pricing=pricingState(eventId,{items:[]});
+      if(!pricing.valuesConfigured||pricing.placeholderDetected||!pricing.vip.configured)return json({error:'Verify all three AUREVA admission and VIP prices and both add-ons before approving pricing.'},409);
+    }
     current.items = { ...(current.items || {}), [id]: { status, note: String(body.note || '').slice(0, 500), updatedAt: now } };
     current.tester = String(body.tester || current.tester || '').slice(0, 80);
     current.updatedAt = now;
