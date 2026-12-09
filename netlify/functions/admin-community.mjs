@@ -1,0 +1,44 @@
+import { verifyAdminSession } from './_admin-auth.mjs';
+import { parseCookies } from './_security.mjs';
+import { adminDirectory } from './_admin-navigation.mjs';
+import { blobStore } from './_blob-store.mjs';
+import { env } from './_env.mjs';
+import { STORES } from './_stores.mjs';
+import { LEGACY_STORE,importEnabled,communityEnabled } from './_community.mjs';
+import { legacyVerified } from './_community-policy.mjs';
+import { getEvent } from './_events.mjs';
+import { neon } from '@neondatabase/serverless';
+import { json } from './_response.mjs';
+const ORIGIN='https://enterwildones.com';
+const page=(body,status=200)=>new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Community Management · Wild Ones</title><link rel="stylesheet" href="/assets/css/admin-community.css"></head><body><main>'+body+'</main></body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, private','X-Robots-Tag':'noindex, nofollow, noarchive','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'X-Content-Type-Options':'nosniff'}});
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function authenticated(req){return verifyAdminSession(parseCookies(req).wildones_admin||'');}
+async function summary(){
+  const store=blobStore(LEGACY_STORE),users=blobStore(STORES.users);
+  const {blobs}=await store.list({prefix:'member/'});
+  const counts={imported:0,founding:0,approvedNoShow:0,revoked:0,campaignEligible:0,identityExceptions:0};
+  for(const {key} of blobs||[]){
+    const row=await store.get(key,{type:'json'});if(!row)continue;
+    counts.imported++;
+    if(row.revokedAt){counts.revoked++;continue;}
+    if(!legacyVerified(row)){counts.approvedNoShow++;continue;}
+    counts.founding++;
+    const user=await users.get(row.userId,{type:'json'});
+    if(!user||user.status!=='active'){counts.identityExceptions++;continue;}
+    if(row.marketingOptIn===true)counts.campaignEligible++;
+  }
+  let rewards=null;
+  try{
+    const sql=neon(env('DATABASE_URL'));
+    rewards=await sql`SELECT reward_type,state,count(*)::int AS count,coalesce(sum(amount_cents),0)::int AS total_cents FROM wildones_cycle_rewards GROUP BY reward_type,state ORDER BY reward_type,state`;
+  }catch{/* Table may not yet be commissioned. */}
+  return {counts,rewards,migrationEnabled:importEnabled(),communityEnabled:communityEnabled(),salesOpen:getEvent('aureva-2026')?.ticketSalesOpen===true,campaignSendingEnabled:false};
+}
+export default async req=>{
+  if(req.method!=='GET')return page('<p>Method not allowed.</p>',405);
+  if(!authenticated(req))return page('<h1>Community Management</h1><p>Administrator sign-in required. <a href="/admin">Sign in to Master Admin</a>.</p><p><a href="/admin/community">Continue with existing session</a></p>',401);
+  if(new URL(req.url).origin!==ORIGIN||globalThis.Netlify?.context?.deploy?.context!=='production')return page('<p>Community Management is restricted to published production.</p>',403);
+  if(new URL(req.url).searchParams.get('format')==='json'){try{return json(await summary());}catch{return json({error:'Community data could not be verified.'},503);}}
+  return page(adminDirectory('/admin/community')+'<p class="eyebrow">MASTER ADMIN · COMMUNITY</p><h1>Community Management</h1><p>Founding Wild Ones, legacy migration, Master Cycle rewards and campaign readiness.</p><section><h2>Community totals</h2><p id="communityStatus" role="status">Loading verified records…</p><dl id="communityCounts"></dl><h3>Master Cycle reward ledger</h3><pre id="rewardCounts"></pre></section><section><h2>NOCTURNE migration</h2><p>Use a signed production export from NOCTURNE’s existing administrator applications endpoint with legacyExport=1. Do not upload the manifest to GitHub or share it by email.</p><label>Signed NOCTURNE JSON export <input id="manifest" type="file" accept=".json,application/json"></label><button id="dryRun" type="button" disabled>Review all records (dry run)</button><p id="migrationStatus" role="status" aria-live="polite"></p><pre id="migrationResult"></pre><label><input id="confirmImport" type="checkbox" disabled> I reviewed the full dry run and authorize importing only eligible records. Exceptions stay unresolved.</label><button id="applyImport" type="button" disabled>Import reviewed eligible guests</button></section><section><h2>Founding Wild One campaign</h2><p id="campaignStatus">Checking launch gates…</p><p>Personalized recipient name, original NOCTURNE recognition, direct purchase access, 2026 Realm IV credit and AUREVA dates. Only verified active founding members with recorded marketing permission are included in the campaign count. Sending is disabled pending final release and campaign authorization.</p><p>Draft: <strong>Welcome back, Founding Wild One.</strong> Sign in to your original Passport email. Your verified NOCTURNE attendance counts toward the first Master Cycle.</p></section><script src="/assets/js/admin-community.js" defer></script>');
+};
+export const config={path:'/admin/community'};
