@@ -1,6 +1,7 @@
 import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { rewardsEnabled,quoteCredit,discountedAdmission } from './_cycle-rewards.mjs';
 import { readVerifiedPassportSession } from './_passport-auth.mjs';
+import { runtimeEvent } from './_sales-control.mjs';
 import { disclosureInfo } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { addonCatalog, publicAddon, aurevaVipOffer } from './_addons.mjs';
@@ -15,7 +16,7 @@ import { STORES } from './_stores.mjs';
 export default async(req)=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   const url=new URL(req.url);
-  const event=resolveEvent({eventId:url.searchParams.get('eventId'),slug:url.searchParams.get('event')});
+  const event=await runtimeEvent(resolveEvent({eventId:url.searchParams.get('eventId'),slug:url.searchParams.get('event')}));
   if(!event)return json({error:'Event not found.'},404);
   const access=readInviteAccess(req,event.eventId);
   if(!access)return json({error:'Invitation access is missing or expired.',eligible:false},401);

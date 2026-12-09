@@ -18,3 +18,5 @@
 
 /* Keep long status labels legible inside narrow desktop cards. */
 .command-card .command-status-value{font-size:clamp(20px,1.8vw,26px);overflow-wrap:normal;word-break:normal;hyphens:none}
+
+.commissioning-subpanel{margin-top:24px;padding:18px 0 0;border-top:1px solid #ffffff20;min-width:0}.commissioning-subpanel h3{font:26px/1.2 Georgia,serif;color:#fff1d9;margin:0 0 10px}.commissioning-subpanel p{color:#b8ada0;font-size:12px;line-height:1.65}.commissioning-subpanel input{min-height:44px;max-width:100%;padding:8px 12px;background:#08090b;border:1px solid #ffffff30;border-radius:8px;color:#fff}.commissioning-subpanel label{display:block;margin:10px 0;color:#d9c7a6;font-size:12px}.commissioning-subpanel button:disabled,#protectedCommissioning button:disabled{opacity:.5;cursor:not-allowed}#openFirstLight{border-color:#68c896;color:#a9f3c7}#closeFirstLight,#reconcileSandboxTicket{border-color:#e0a35e;color:#f3cd9e}#protectedCommissioning .safe-fix-results{margin-top:12px}

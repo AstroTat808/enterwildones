@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { resolveEvent } from './_events.mjs';
 import { createInvitationAccess, inviteAccessCookie } from './_invitations.mjs';
@@ -16,7 +17,7 @@ export default async(req)=>{
   const user=await blobStore(STORES.users).get(session.userId,{type:'json'}).catch(()=>null);
   if(!user||user.status!=='active'||user.email!==session.email)return json({error:'Passport session is no longer valid.'},401);
   let body;try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}
-  const event=resolveEvent({eventId:body.eventId,slug:body.event});
+  const event=await runtimeEvent(resolveEvent({eventId:body.eventId,slug:body.event}));
   if(!event)return json({error:'Event not found.'},404);
   let invitation=await findRedeemedInvitationForUser(event.eventId,user.userId,user.email);
   if(!invitation&&communityEnabled())invitation=await ensureCommunityInvitation(event,user);

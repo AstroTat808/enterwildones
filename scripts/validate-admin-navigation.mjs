@@ -18,7 +18,7 @@ for (const rule of redirects) {
 
 // Landing pages may record access in the audit log. All business stores are read-only.
 const blobs = `export const getStore = name => ({
-  list: async () => ({blobs: []}), get: async () => null,
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {
@@ -44,6 +44,7 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
 
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
+assert.ok(expected.has('/admin/launch-history'));
 for (const [route, html] of pages) {
   const menu = html.match(/<nav aria-label="Master admin pages">([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(menu, 'Missing admin menu on ' + route);

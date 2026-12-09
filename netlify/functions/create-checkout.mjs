@@ -1,4 +1,5 @@
 import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
+import { runtimeEvent } from './_sales-control.mjs';
 import { disclosureMatches } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -15,7 +16,7 @@ import { currentTicketOffer, ticketPricingSchedule, ticketPriceEnv, ticketProduc
 import { makeTicketToken } from './_ticket-token.mjs';
 import { json, readBody } from './_response.mjs';
 import { sameOrigin } from './_security.mjs';
-import { checkoutIdempotencyKey, stripeGet, stripePost } from './_stripe.mjs';
+import { checkoutIdempotencyKey, stripeGet, stripePost, stripeMode } from './_stripe.mjs';
 import { STORES, eventKey } from './_stores.mjs';
 import { writeAudit } from './_audit.mjs';
 import { reserveAdmission, attachAdmissionSession, releaseAdmission } from './_admission-inventory.mjs';
@@ -61,8 +62,9 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid checkout request.' }, 400); }
 
-  const event = resolveEvent({ eventId: body.eventId, slug: body.event });
+  const event = await runtimeEvent(resolveEvent({ eventId: body.eventId, slug: body.event }));
   if (!event || event.visibility !== 'public') return json({ error: 'Event not found.' }, 404);
+  if(event.eventId==='aureva-2026'&&globalThis.Netlify?.context?.deploy?.context==='production'&&stripeMode()!=='live')return json({error:'AUREVA production checkout requires live Stripe.',code:'stripe_live_required'},503);
   if (Date.now() >= new Date(event.endsAt).getTime()) return json({ error: `Ticket sales for ${event.name} have ended.`, code: 'sales_ended' }, 403);
 
   const schedule = ticketPricingSchedule(event.eventId);

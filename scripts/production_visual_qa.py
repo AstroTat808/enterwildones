@@ -974,7 +974,7 @@ def wait_mode(before):
  before=(before or "").strip();candidates=[]
  if re.fullmatch(r"[0-9a-fA-F]{40}",before) and before!="0"*40:
   try:
-   for name in subprocess.check_output(["git","diff","--name-only",before,"HEAD","--","site"],text=True).splitlines():
+   for name in subprocess.check_output(["git","diff","--name-only",before,"--","site"],text=True).splitlines():
     p=Path(name)
     if p.is_file() and p.stat().st_size<=5000000:candidates.append(p)
   except Exception:pass

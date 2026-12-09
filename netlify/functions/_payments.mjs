@@ -6,7 +6,7 @@ import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { requireEvent } from './_events.mjs';
 import { makeTicketId, makeTicketToken } from './_ticket-token.mjs';
-import { stripePost } from './_stripe.mjs';
+import { stripePost,stripeMode } from './_stripe.mjs';
 import { STORES, eventKey } from './_stores.mjs';
 import { writeAudit } from './_audit.mjs';
 import { issueAdmission, releaseAdmission } from './_admission-inventory.mjs';
@@ -38,7 +38,7 @@ export function ticketPricingSchedule(eventId){
     phase1.name==='FIRST LIGHT RELEASE'&&phase1.priceCents===AUREVA_ADMISSION.firstLightCents&&
     phase1.endsAt===AUREVA_ADMISSION.firstLightEnd&&
     phase2.name==='FULL RADIANCE'&&phase2.priceCents===AUREVA_ADMISSION.fullRadianceCents&&
-    phase2.endsAt===AUREVA_ADMISSION.fullRadianceEnd&&
+    phase2.endsAt===AUREVA_ADMISSION.fullRadianceEnd&&Date.parse(phase2.endsAt)<Date.parse(requireEvent(eventId).startsAt)&&
     phase3.name==='ZENITH'&&phase3.priceCents===AUREVA_ADMISSION.zenithCents
   );
   const complete=Boolean(tiered&&approvedAureva&&(!wantsPhase3||(phase2.endsAt&&phase3.name&&phase3.priceCents)));
@@ -74,7 +74,7 @@ async function sendReceipt(event, ticket) {
   return result;
 }
 async function refundDuplicate(session,eventId,reason){if(!session.payment_intent)return null;return stripePost('refunds',{payment_intent:session.payment_intent,reason:'duplicate','metadata[event_id]':eventId,'metadata[automatic_reason]':reason},`wildones-duplicate-refund-${session.id}`);}
-export async function finalizePaidSession(session,{source='webhook'}={}){if(!session?.id||session.payment_status!=='paid')throw new Error('Checkout Session is not paid.');const eventId=String(session.metadata?.event_id||''),invitationId=String(session.metadata?.invitation_id||''),applicationId=String(session.metadata?.application_id||''),userId=String(session.metadata?.user_id||''),event=requireEvent(eventId);if(session.metadata?.purchase_type!=='admission')throw new Error('Unsupported purchase type.');if(!invitationId||!applicationId||!userId)throw new Error('Checkout identity metadata is incomplete.');const payments=blobStore(STORES.payments),checkoutRecord=await payments.get(eventKey(eventId,session.id),{type:'json'}).catch(()=>null);if(!checkoutRecord)throw new Error('Checkout record is missing.');if(checkoutRecord.eventId!==eventId||checkoutRecord.invitationId!==invitationId||checkoutRecord.applicationId!==applicationId||checkoutRecord.userId!==userId)throw new Error('Checkout record identity mismatch.');if(['refunded','disputed','duplicate_refunded'].includes(checkoutRecord.status))throw new Error('Inactive payment cannot issue another ticket.');if(checkoutRecord.status==='paid'&&checkoutRecord.ticketId){
+export async function finalizePaidSession(session,{source='webhook'}={}){if(!session?.id||session.payment_status!=='paid')throw new Error('Checkout Session is not paid.');const eventId=String(session.metadata?.event_id||''),invitationId=String(session.metadata?.invitation_id||''),applicationId=String(session.metadata?.application_id||''),userId=String(session.metadata?.user_id||''),event=requireEvent(eventId);if(session.metadata?.purchase_type!=='admission')throw new Error('Unsupported purchase type.');if(!invitationId||!applicationId||!userId)throw new Error('Checkout identity metadata is incomplete.');const payments=blobStore(STORES.payments),checkoutRecord=await payments.get(eventKey(eventId,session.id),{type:'json'}).catch(()=>null);if(!checkoutRecord)throw new Error('Checkout record is missing.');if(checkoutRecord.status==='void'&&checkoutRecord.sandboxReconciliationId)throw new Error('Historical sandbox payment is void.');if(globalThis.Netlify?.context?.deploy?.context==='production'&&stripeMode()==='live'&&(session.livemode!==true||!/^cs_live_/.test(session.id)))throw new Error('Non-live session cannot issue production admission.');if(checkoutRecord.eventId!==eventId||checkoutRecord.invitationId!==invitationId||checkoutRecord.applicationId!==applicationId||checkoutRecord.userId!==userId)throw new Error('Checkout record identity mismatch.');if(['refunded','disputed','duplicate_refunded'].includes(checkoutRecord.status))throw new Error('Inactive payment cannot issue another ticket.');if(checkoutRecord.status==='paid'&&checkoutRecord.ticketId){
   const ticket=await loadTicket(eventId,checkoutRecord.ticketId);
   if(!ticket)throw new Error('Paid payment is missing its ticket.');
   // Retry incomplete bundled fulfillment before considering the payment fully
