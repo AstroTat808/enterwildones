@@ -44,3 +44,12 @@ const client=await readFile(new URL('../site/assets/js/admin-command.js',import.
 for(const match of src.matchAll(/\['([a-z-]+)',\s*'[^']+',\s*'[^']+'\]/g)){const id=match[1];if(src.slice(0,src.indexOf('async function records')).includes(match[0]))assert.ok(client.includes("'"+id+"':["), 'Missing remediation: '+id);}
 for(const invariant of ["function makeDiagnostic","function diagnosticPanel","document.createElement('details')","query:{audit:'1'}","verifyCommissioningArchive","No result is marked passed automatically.","latestData=data","await load();setStatus('Rehearsal item saved"])assert.ok(client.includes(invariant),invariant);
 console.log('Readiness diagnostics: manual item coverage, protected actions and refreshed certification state.');
+
+const launchHtml=await readFile(new URL('../site/admin-launch.html',import.meta.url),'utf8');
+assert.match(launchHtml, /id="fixAllSafeIssues" type="button" disabled/);
+assert.match(launchHtml, /id="safeFixResults"[^>]+aria-live="polite"/);
+const bulk=client.slice(client.indexOf('async function fixAllSafeIssues('),client.indexOf('function showEvidence('));
+for(const required of ["safeFixRunning","location.origin!=='https://enterwildones.com'","if(!confirm(","query:{audit:'1'}","if(d.archive.healthy)","action:'verify_archive',confirmation:'VERIFY STORAGE'","query:{commissioningTicket:ticketId}","initial.event?.eventId!==eventId","d.event?.eventId!==eventId","Manual rehearsal approval is unchanged","finally{","await load()"])assert.ok(bulk.includes(required),required);
+for(const prohibited of ["action:'commission_inventory'","action:'set_rehearsal'","action:'refund'","ticketSalesOpen=true","/api/create-checkout"])assert.ok(!bulk.includes(prohibited),'Forbidden bulk action: '+prohibited);
+assert.equal((bulk.match(/method:'POST'/g)||[]).length,1,'Only protected synthetic archive recovery may write');
+console.log('Safe bulk remediation: production only, explicit consent, event scoping, skip healthy archive, no payment/admission/manual approval mutation.');
