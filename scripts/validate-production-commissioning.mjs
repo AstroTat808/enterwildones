@@ -132,3 +132,7 @@ for(const required of ['archiveEvidence(scope,evidence)','verifyEvidence(scope,r
 for(const prohibited of ['releaseAdmission(', 'transition(', 'stripePost(','.delete('])assert.ok(!usedSource.includes(prohibited),prohibited);
 assert.ok(protectedServer.includes("CLASSIFY USED REHEARSAL "));
 console.log('Used rehearsal classification: archive-only, exact identity, preserve used seat, fail closed.');
+
+// Preserve visible labels and provide explicit accessible names, including inside closed diagnostic details.
+for(const label of ["recheck.setAttribute('aria-label',`Recheck status: ${label}`)","run.setAttribute('aria-label',`Run read-only audit: ${label}`)","run.setAttribute('aria-label',`Verify archive recovery: ${label}`)","save.setAttribute('aria-label',`Save: ${item.label}`)"])assert.ok(client.includes(label),'Accessible diagnostic name missing: '+label);
+console.log('Diagnostic and rehearsal buttons: explicit context-specific accessible names verified.');

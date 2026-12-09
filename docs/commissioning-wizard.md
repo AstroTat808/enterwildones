@@ -1,0 +1,3 @@
+# Operation First Light commissioning wizard
+
+Dedicated production-only Master Admin route `/admin/commissioning`. Eight guided steps derive progress from authenticated PR #112 gate data; missing, unknown, stale or malformed evidence blocks GO. Wallets remain optional. Safe batch performs read-only snapshot, historical audit, optional existing order verification and one explicitly consented synthetic archive recovery only when necessary. No automatic seat release, payment, refund, approval, invitation or sales change. Real physical and legal tests remain in owning consoles. Separate stacked release; do not delay or merge before #112. Historical source mismatch remains unresolved. No production data was changed.
