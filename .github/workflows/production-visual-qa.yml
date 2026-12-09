@@ -154,8 +154,22 @@ jobs:
           --previous .visual-baselines
           --reference .visual-integrated-reference
           --target .visual-baselines-integrated
+      - name: Checkout immutable reviewed VIP reference
+        uses: actions/checkout@v4
+        with:
+          ref: 20edc5ae808b7f12d8f7e15d8f372bde4cbd0633
+          path: .visual-vip-reference
+          persist-credentials: false
+      - name: Checkout immutable corrected mobile VIP reference
+        uses: actions/checkout@v4
+        with:
+          ref: 8d746a2ee90dccd6f322b93f1aa2377ce2f46850
+          path: .visual-vip-corrected-reference
+          persist-credentials: false
+      - name: Compose eight individually reviewed VIP cases only
+        run: python scripts/seed_vip_visual_baseline.py --previous .visual-baselines-integrated --reference .visual-vip-reference --corrected-reference .visual-vip-corrected-reference --target .visual-baselines-vip
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-integrated
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-vip
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4

@@ -1691,3 +1691,15 @@ body.master-cycle-ceremony-open{overflow:hidden}
   .ticket-page.tx-page .ticket-entitlement-grid{grid-template-columns:1fr}
 }
 
+
+/* VIP is derived only from the active paid credential and both active benefits. */
+.passport-page #realms.passport-grid>.passport-card[data-pass-type="vip"]{
+  --credential-scene:radial-gradient(ellipse at 50% 2%,rgba(255,221,129,.28),transparent 52%),linear-gradient(145deg,#352512,#110c06 58%,#211807);
+  background:var(--credential-scene)!important;border:1px solid #e8c471!important;
+  box-shadow:0 0 28px rgba(231,190,87,.22),inset 0 0 0 3px #32220c!important;
+}
+.passport-page #realms.passport-grid>.passport-card[data-pass-type="vip"]::after{border-color:#a98946}
+.vip-credential-seal{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;align-self:center;padding:.5rem 1rem;border:1px solid #e8c471;border-radius:999px;background:#3b2a13;color:#ffe4a0!important;letter-spacing:.13em;font-weight:800;text-align:center;max-width:100%;font-size:12px}
+.ticket-page.tx-page .ticket-credential[data-pass-type="vip"]{--a:#f0cb76;border-color:#e9c674;background:radial-gradient(ellipse at 72% 4%,rgba(255,214,112,.24),transparent 48%),linear-gradient(145deg,#392710,#120d07 53%,#211807);box-shadow:0 25px 90px rgba(0,0,0,.55),0 0 42px rgba(231,190,87,.2),inset 0 0 0 3px #30210b}
+.ticket-page.tx-page .ticket-credential[data-pass-type="vip"]::before{border-color:#a98946;opacity:.85}
+.ticket-page.tx-page .ticket-credential[data-pass-type="vip"]>.eyebrow{color:#ffe3a0;border:1px solid #bc9954;border-radius:999px;padding:.55rem 1rem;display:table;margin-left:auto;margin-right:auto;letter-spacing:.12em}

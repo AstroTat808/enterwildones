@@ -201,15 +201,16 @@
         (allowed?' data-purchase-event="'+esc(event.slug)+'"':' disabled aria-disabled="true" aria-describedby="'+statusId+'"')+
         ' aria-label="Purchase '+eventName+' ticket">Purchase Ticket</button>';
       const explanation=allowed
-        ? 'Choose your ticket and optional add-ons together in secure checkout.'
+        ? (event.eventId==='aureva-2026'?'Choose your ticket and optional add-ons together in secure checkout, or select the AUREVA VIP Pass.':'Choose your ticket and optional add-ons together in secure checkout.')
         : 'Ticket sales have not opened yet. Your redeemed invitation is saved.';
       return '<div class="passport-card-actions passport-card-actions--purchase">'+purchase+explore+'</div>'+
         '<p class="passport-purchase-message" id="'+statusId+'" role="status" aria-live="polite">'+explanation+'</p>';
     }
     if(x.ticket&&['paid','checked_in'].includes(x.ticket.status)&&
         typeof link==='string'&&link.startsWith('/ticket?token=')){
+      const upgrade=x.vipUpgrade?.state==='available'&&event.eventId==='aureva-2026'?'<a class="button ghost passport-vip-upgrade" href="'+esc(link.replace('/ticket?','/ticket/addons?'))+'">Upgrade to VIP · '+esc(new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(x.vipUpgrade.priceCents/100))+'</a>':'';
       return '<div class="passport-card-actions passport-card-actions--ticket">'+
-        '<a class="button passport-ticket-cta" href="'+esc(link)+'">Open Digital Ticket</a>'+explore+'</div>';
+        '<a class="button passport-ticket-cta" href="'+esc(link)+'">Open Digital Ticket</a>'+upgrade+explore+'</div>';
     }
     return '<div class="passport-card-actions">'+explore+'</div>';
   }
@@ -228,9 +229,11 @@
       const ticketMeta=x.ticket?'<div class="passport-ticket-meta"><div><span class="tx-meta-label">ADMISSION</span><strong>'+esc(x.ticket.ticketId)+'</strong></div><div><span class="tx-meta-label">WAIVER</span><strong>'+(x.waiverSigned?'Recorded':'Required before entry')+'</strong></div></div>':'';
       const invitationMeta=x.invitation&&x.invitation.status==='redeemed'&&!x.ticket?'<div class="passport-access-note"><span class="tx-meta-label">ACCESS</span><strong>Invitation redeemed'+(x.commissioningAccess?' · Commissioning access':'')+'</strong></div>':'';
       const activeEntitlements=(Array.isArray(x.entitlements)?x.entitlements:[]).filter(a=>a.status==='active');
+      const vip=active&&e.eventId==='aureva-2026'&&['drink_package','late_stay'].every(type=>activeEntitlements.some(a=>a.addonType===type));
+      const vipLabel=vip?'<p class="vip-credential-seal tx-meta-label"><span aria-hidden="true">✦</span> AUREVA VIP PASS</p>':'';
       const entitlementBlock=activeEntitlements.length?'<div class="passport-entitlements"><span class="tx-meta-label">ADD-ONS</span><div class="passport-entitlement-list">'+activeEntitlements.map(a=>'<em class="tx-meta-label">'+esc(String(a.addonType).replaceAll('_',' '))+'</em>').join('')+'</div></div>':'';
       const actions=credentialActions(x,link);
-      return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+ticketMeta+invitationMeta+entitlementBlock+actions+'</article>';
+      return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'" data-pass-type="'+(vip?'vip':'standard')+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+vipLabel+ticketMeta+invitationMeta+entitlementBlock+actions+'</article>';
     });
     if(selected==='cycle'){
       const master=masterCycleCard();

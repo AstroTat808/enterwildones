@@ -81,7 +81,7 @@ ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
  {"addonType":"vip","name":"VIP Access","priceCents":9000,"description":"Priority entry and VIP areas.","status":"coming_soon","purchased":False},
  {"addonType":"parking","name":"Reserved Parking","priceCents":2500,"description":"Reserved event parking.","status":"sold_out","purchased":False}
 ]}
-ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":5500,"currency":"usd","offer":{"phase":1,"name":"FIRST LIGHT","priceCents":5500},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None,"waiverDisclosure":{"participant":{"waiverVersion":"qa-participant","waiverTextHash":"a"*64},"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}}
+ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":5500,"currency":"usd","offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"addons":[{"addonType":"drink_package","name":"Drink Package","priceCents":7500,"credits":6,"enabled":True,"description":"Six prepaid drink credits."},{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True,"description":"Stay until 10 AM."}],"vip":{"name":"AUREVA VIP Pass","priceCents":15500,"admissionPriceCents":5500,"addonTypes":["drink_package","late_stay"],"drinkCredits":6,"departureTime":"10:00 AM"},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None,"waiverDisclosure":{"participant":{"waiverVersion":"qa-participant","waiverTextHash":"a"*64},"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}}
 APP_CONFIG={"event":REALMS[2],"turnstileSiteKey":"qa","applicationsReady":True}
 IND_EVENT=[{"id":"gate","label":"Gate readiness","state":"green","detail":"Scanner ready"},{"id":"waivers","label":"Unsigned waivers","state":"yellow","detail":"4 pending"},{"id":"bar","label":"Bartender console","state":"green","detail":"Ready"},{"id":"wallet","label":"Apple Wallet","state":"yellow","detail":"Physical verification pending"}]
 IND_LAUNCH=[{"id":"core","label":"Core platform","state":"green","detail":"Configured"},{"id":"stripe","label":"Stripe live mode","state":"red","detail":"TEST mode"},{"id":"wallet","label":"Apple Wallet (optional)","state":"yellow","detail":"Not configured — browser QR remains available"},{"id":"google-wallet","label":"Google Wallet (optional)","state":"yellow","detail":"Not configured — browser QR remains available"},{"id":"rehearsal","label":"Full rehearsal","state":"yellow","detail":"6 passed · 4 pending"}]
@@ -555,6 +555,19 @@ def state_checks(page,case,width=None,browser_name="chromium"):
    if page.locator("#buy").is_disabled():f.append("Checkout did not enable after acknowledgement")
    page.locator("#participant-waiver-ack").uncheck()
    if not page.locator("#buy").is_disabled():f.append("Checkout enabled after acknowledgement was withdrawn")
+   if not page.locator("#vip-select").is_visible():f.append("VIP selector missing")
+   else:
+    page.locator("#vip-select").click()
+    if "$155" not in page.locator("#bundle-total-price").inner_text():f.append("VIP total incorrect")
+    if page.locator("#addon-options input:checked").count()!=2:f.append("VIP did not select both entitlements")
+    page.locator("#participant-waiver-ack").check()
+    if not page.locator("#buy").is_disabled():f.append("VIP bypassed late-stay disclosure")
+    page.locator("#late-waiver-ack").check()
+    if page.locator("#buy").is_disabled():f.append("VIP checkout disabled after both acknowledgements")
+    page.locator("#standard-select").click()
+    if "$55" not in page.locator("#bundle-total-price").inner_text():f.append("General admission total incorrect")
+    page.locator("#participant-waiver-ack").uncheck()
+    page.locator("#late-waiver-ack").uncheck(force=True) if page.locator("#late-waiver-ack").is_visible() else page.locator("#late-waiver-ack").evaluate("e=>{e.checked=false;e.dispatchEvent(new Event(\"change\"));}")
  elif case.state=="public-tickets":
   if "SUNVEIL" not in page.locator("[data-name]").inner_text():f.append("SUNVEIL branding missing")
  elif case.state=="ticket-addons":

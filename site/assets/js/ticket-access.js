@@ -20,6 +20,25 @@ const money = cents => new Intl.NumberFormat('en-US', {
 let countdownTimer = null;
 let offerPrice = null;
 let catalog = [];
+let vipOffer = null;
+const vipButton = document.querySelector('#vip-select');
+const standardButton = document.querySelector('#standard-select');
+const passOptions = document.querySelector('#pass-options');
+const vipPrice = document.querySelector('#vip-price');
+const vipDescription = document.querySelector('#vip-description');
+const summaryLabel = document.querySelector('#bundle-total-label');
+const vipTypes = ['drink_package', 'late_stay'];
+function vipSelected() { return Boolean(vipOffer && vipTypes.every(type => chosen.has(type))); }
+function selectPass(vip) {
+  if (checkoutPending || (vip && !vipOffer)) return;
+  chosen.clear();
+  if (vip) vipTypes.forEach(type => chosen.add(type));
+  for (const checkbox of options.querySelectorAll('input')) checkbox.checked = chosen.has(checkbox.value);
+  renderTotals();
+  updateDisclosure();
+}
+vipButton.addEventListener('click', () => selectPass(true));
+standardButton.addEventListener('click', () => selectPass(false));
 const chosen = new Set();
 const disclosurePanel=document.querySelector('#waiver-disclosure'),participantAck=document.querySelector('#participant-waiver-ack'),lateAck=document.querySelector('#late-waiver-ack'),latePanel=document.querySelector('#late-waiver-disclosure');
 let disclosure=null,checkoutPending=false;
@@ -39,7 +58,7 @@ function countdownText(ms) {
 function renderCountdown(offer) {
   if (countdownTimer) clearInterval(countdownTimer);
   countdownTimer = null;
-  if (!offer?.endsAt || offer.phase !== 1) {
+  if (!offer?.endsAt) {
     countdown.hidden = true;
     return;
   }
@@ -47,7 +66,7 @@ function renderCountdown(offer) {
   countdown.hidden = false;
   const tick = () => {
     const left = target - Date.now();
-    countdown.textContent = `FIRST LIGHT FADES IN ${countdownText(left)}`;
+    countdown.textContent = `${offer.phase===1?'FIRST LIGHT':'FULL RADIANCE'} FADES IN ${countdownText(left)}`;
     if (left <= 0) {
       clearInterval(countdownTimer);
       countdownTimer = null;
@@ -62,6 +81,12 @@ function renderTotals() {
   const addOnCents = catalog
     .filter(item => chosen.has(item.addonType))
     .reduce((sum, item) => sum + item.priceCents, 0);
+  const vip = vipSelected();
+  const standard = chosen.size === 0;
+  vipButton.setAttribute('aria-pressed', String(vip));
+  standardButton.setAttribute('aria-pressed', String(standard));
+  summaryLabel.textContent = vip ? 'VIP PASS TOTAL' : 'YOUR ORDER TOTAL';
+  buy.textContent = vip ? 'Continue to VIP Checkout' : 'Continue to Secure Checkout';
   admissionPrice.textContent = offerPrice === null ? '—' : money(offerPrice);
   extrasPrice.textContent = money(addOnCents);
   totalPrice.textContent = offerPrice === null ? '—' : money(offerPrice + addOnCents);
@@ -101,13 +126,22 @@ function createOption(item) {
   return label;
 }
 
-function renderOptions(items, offer) {
+function renderOptions(items, offer, vip) {
   catalog = Array.isArray(items) ? items
     .filter(item => item?.enabled && typeof item.addonType === 'string' &&
       Number.isInteger(item.priceCents) && item.priceCents >= 50)
     .slice(0, 2) : [];
   for (const type of [...chosen]) {
     if (!catalog.some(item => item.addonType === type)) chosen.delete(type);
+  }
+  const both = vipTypes.every(type => catalog.some(item => item.addonType === type));
+  const fullPrice = offerPrice === null ? null : offerPrice + catalog.filter(item => vipTypes.includes(item.addonType)).reduce((sum, item) => sum + item.priceCents, 0);
+  vipOffer = both && offerPrice !== null && vip?.priceCents === fullPrice && fullPrice > offerPrice ? vip : null;
+  passOptions.hidden = !vipOffer;
+  if (vipOffer) {
+    vipPrice.textContent = money(vipOffer.priceCents);
+    vipDescription.textContent = `Admission, ${vipOffer.drinkCredits} drink credits, and late checkout / car camping until ${vipOffer.departureTime}.`;
+    document.querySelector('#standard-price').textContent = money(offerPrice);
   }
   admissionLabel.textContent = `${offer?.name || 'General'} admission`;
   options.replaceChildren(...catalog.map(createOption));
@@ -116,6 +150,7 @@ function renderOptions(items, offer) {
 }
 
 async function load() {
+  if (checkoutPending) return;
   try {
     const response = await fetch(`/api/ticket/access?event=${encodeURIComponent(event)}`, { cache: 'no-store' });
     const info = await response.json().catch(() => ({ error: 'Could not verify ticket access.' }));
@@ -149,8 +184,8 @@ async function load() {
     disclosure=info.waiverDisclosure;disclosurePanel.hidden=false;
     document.querySelector('#participant-waiver-preview').href='/waiver-preview?eventId='+encodeURIComponent(info.event.eventId)+'&kind=participant';
     document.querySelector('#late-waiver-preview').href='/waiver-preview?eventId='+encodeURIComponent(info.event.eventId)+'&kind=late_stay';
-    renderOptions(info.addons, info.offer);updateDisclosure();
-    status.textContent = 'Your invitation is verified. Choose any optional upgrades above, then pay once for your complete order.';
+    renderOptions(info.addons, info.offer, info.vip);updateDisclosure();
+    status.textContent = vipOffer ? 'Your invitation is verified. Choose general admission, VIP, or individual upgrades, then pay once.' : 'Your invitation is verified. Choose any optional upgrades above, then pay once for your complete order.';
     buy.hidden = false;
   } catch {
     status.textContent = 'We could not verify this invitation. Check your connection and try again.';
@@ -163,6 +198,7 @@ buy.addEventListener('click', async () => {
   if (offerPrice === null || buy.disabled) return;
   checkoutPending=true;buy.disabled = true;participantAck.disabled=true;lateAck.disabled=true;
   status.textContent = 'Preparing your complete order in secure checkout…';
+  vipButton.disabled = true;standardButton.disabled = true;
   for (const checkbox of options.querySelectorAll('input')) checkbox.disabled = true;
   try {
     const response = await fetch('/api/ticket/checkout', {
@@ -179,7 +215,7 @@ buy.addEventListener('click', async () => {
   } catch {
     status.textContent = 'Checkout could not be prepared. Check your connection before trying again.';
   }
-  checkoutPending=false;participantAck.disabled=false;lateAck.disabled=false;updateDisclosure();
+  checkoutPending=false;participantAck.disabled=false;lateAck.disabled=false;vipButton.disabled=false;standardButton.disabled=false;updateDisclosure();
   for (const checkbox of options.querySelectorAll('input')) checkbox.disabled = false;
 });
 
