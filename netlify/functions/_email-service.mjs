@@ -133,6 +133,7 @@ export async function sendTicketReceipt(eventId, ticketId) {
       'Admission: ' + (ticket.ticketTierName || 'General Admission'),
       'Ticket ID: ' + ticket.ticketId,
       ...itemized,
+      ...(payment?.rewardCreditCents===2000?['Master Cycle credit: -USD 20.00','Original admission: '+dollars(payment.admissionGrossCents)]:[]),
       'Total paid: ' + amount,
       'Open your digital ticket: ' + site + '/ticket?token=' + encodeURIComponent(token),
       '', 'Your QR code remains locked until you sign the required waiver. Keep this ticket link private.',

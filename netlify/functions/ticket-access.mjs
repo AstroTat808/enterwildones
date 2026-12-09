@@ -26,7 +26,11 @@ export default async(req)=>{
   const existing=await existingTicketForInvitation(event.eventId,invitation.invitationId),offer=currentTicketOffer(event.eventId);
   const purchaseAvailable=checkoutAllowed(event,invitation,trustedEmail);
   let credit=0;const passport=rewardsEnabled()?await readVerifiedPassportSession(req):null;
-  if(passport?.userId===user?.userId&&passport?.email===user?.email&&offer?.priceCents)credit=await quoteCredit(user,offer.priceCents,invitation);
+  if(rewardsEnabled()&&offer?.priceCents&&user?.status==='active'){
+    const earned=await quoteCredit(user,offer.priceCents,invitation);
+    if(earned&&(passport?.userId!==user.userId||passport?.email!==user.email))return json({error:'Sign in to your Passport to claim your earned $20 admission credit before purchasing.',eligible:false},401);
+    credit=earned;
+  }
   return json({
     event:toPublicEvent(event),
     eligible:purchaseAvailable&&invitation.status==='redeemed'&&Number(invitation.maxTickets||1)===1&&!existing,

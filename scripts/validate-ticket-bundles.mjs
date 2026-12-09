@@ -67,12 +67,12 @@ try {
     ].map(file));
 
   for (const term of [
-    'selectBundledAddons(event.eventId, body.addons ?? [])', 'const orderTotal = price + addonTotal',
+    'selectBundledAddons(event.eventId, body.addons ?? [])', 'orderTotal=price+addonTotal', 'orderTotal=admissionNet+addonTotal', 'discountedAdmission(price,reward?.amountCents||0)',
     "'metadata[expected_amount]': String(orderTotal)",
     "'metadata[bundle_addon_types]': bundleTypes(selectedAddons)",
     'params[`line_items[${index}][price_data][unit_amount]`] = String(item.priceCents)',
     'checkoutIdempotencyKey(', 'amountTotal: orderTotal',
-    'admissionPriceCents: price', 'addonSubtotalCents: addonTotal', 'selectedAddons,',
+    'admissionPriceCents: admissionNet', 'admissionGrossCents:price', 'addonSubtotalCents: addonTotal', 'selectedAddons,',
     'purchaseType: \'admission\'', "'managed_payments[enabled]': 'false'",
     'CART_LOCKED', 'reserveAdmission(', 'attachAdmissionSession('
   ]) assert.ok(checkout.includes(term), 'Checkout must preserve bundled security invariant: ' + term);

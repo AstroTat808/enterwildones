@@ -64,7 +64,7 @@ export async function attachCredit(userId,id,session){
 }
 export async function settleCredit(record,session){
   const id=record?.rewardReservationId;if(!id){if(session.metadata?.reward_reservation_id)throw Error('Unexpected reward reservation.');return;}
-  if(session.payment_status!=='paid'||session.metadata?.reward_reservation_id!==id||Number(record.rewardCreditCents)!==CREDIT_CENTS||Number(session.metadata?.reward_credit_cents)!==CREDIT_CENTS||Number(record.admissionGrossCents)-CREDIT_CENTS!==Number(record.admissionPriceCents))throw Error('Credit settlement mismatch.');
+  if(session.payment_status!=='paid'||session.metadata?.reward_reservation_id!==id||Number(record.rewardCreditCents)!==CREDIT_CENTS||Number(session.metadata?.reward_credit_cents)!==CREDIT_CENTS||Number(session.metadata?.admission_gross_cents)!==Number(record.admissionGrossCents)||Number(record.admissionGrossCents)-CREDIT_CENTS!==Number(record.admissionPriceCents))throw Error('Credit settlement mismatch.');
   return tx(record.userId,async c=>{
     const row=await findLocked(c,record.userId,id);
     if(!row||row.stripe_session_id!==session.id||row.event_id!==record.eventId||row.invitation_id!==record.invitationId)throw Error('Credit reservation missing.');

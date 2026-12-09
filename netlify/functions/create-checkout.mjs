@@ -5,7 +5,7 @@ import { selectBundledAddons, addonSubtotal, bundleTypes } from './_bundled-addo
 import { resolveEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
-import { rewardsEnabled,reserveCredit,attachCredit,releaseCredit,discountedAdmission } from './_cycle-rewards.mjs';
+import { rewardsEnabled,quoteCredit,reserveCredit,attachCredit,releaseCredit,discountedAdmission } from './_cycle-rewards.mjs';
 import { readVerifiedPassportSession } from './_passport-auth.mjs';
 import { communityInvitationAllowed } from './_community.mjs';
 import { makeCheckoutReturn } from './_checkout-return.mjs';
@@ -103,6 +103,7 @@ export default async (req) => {
   let admissionNet=price,orderTotal=price+addonTotal,reward=null;
   const passportSession=rewardsEnabled()?await readVerifiedPassportSession(req):null;
   const rewardUser=passportSession?.userId===user?.userId&&passportSession?.email===user?.email?user:null;
+  if(rewardsEnabled()&&user?.status==='active'&&!rewardUser&&await quoteCredit(user,price,invitation))return json({error:'Sign in to your Passport to claim your earned $20 admission credit before purchasing.'},401);
 
   const latestKey = eventKey(event.eventId, `checkout-latest/${invitation.invitationId}`);
   const payments = blobStore(STORES.payments);
