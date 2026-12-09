@@ -5,6 +5,7 @@ import { selectBundledAddons, addonSubtotal, bundleTypes } from './_bundled-addo
 import { resolveEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
+import { communityInvitationAllowed } from './_community.mjs';
 import { makeCheckoutReturn } from './_checkout-return.mjs';
 import { currentTicketOffer, ticketPricingSchedule, ticketPriceEnv, ticketProductName, loadInvitation, existingTicketForInvitation, existingTicketForUser, finalizePaidSession } from './_payments.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
@@ -74,6 +75,7 @@ export default async (req) => {
   const invitation = await loadInvitation(event.eventId, access.invitationId);
   if (!invitation || invitation.userId !== access.userId || invitation.applicationId !== access.applicationId || !['redeemed', 'fulfilled'].includes(invitation.status)) return json({ error: 'This event access is not eligible for checkout.' }, 403);
   const user = await blobStore(STORES.users).get(access.userId, { type: 'json' }).catch(() => null);
+  if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);
   if (!invitation.userId || !invitation.applicationId) return json({ error: 'This admission requires a registered Wild Ones identity.', code: 'identity_required' }, 409);

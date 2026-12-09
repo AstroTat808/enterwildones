@@ -4,6 +4,7 @@ import { addonCatalog, publicAddon } from './_addons.mjs';
 import { resolveEvent,toPublicEvent } from './_events.mjs';
 import { readInviteAccess } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
+import { communityInvitationAllowed } from './_community.mjs';
 import { existingTicketForInvitation,loadInvitation,currentTicketOffer } from './_payments.mjs';
 import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
@@ -18,6 +19,7 @@ export default async(req)=>{
   const invitation=await loadInvitation(event.eventId,access.invitationId);
   if(!invitation||invitation.userId!==access.userId||invitation.applicationId!==access.applicationId)return json({error:'Invitation access does not match this event.',eligible:false},403);
   const user=await blobStore(STORES.users).get(access.userId,{type:'json'}).catch(()=>null);
+  if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail=user?.status==='active'?user.email:null;
   const existing=await existingTicketForInvitation(event.eventId,invitation.invitationId),offer=currentTicketOffer(event.eventId);
   const purchaseAvailable=checkoutAllowed(event,invitation,trustedEmail);

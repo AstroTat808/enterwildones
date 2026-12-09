@@ -7,6 +7,8 @@ import { checkoutAllowed } from './_checkout-access.mjs';
 import { clearPassportCookie,readPassportSession } from './_passport-auth.mjs';
 import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
+import { communityEnabled,legacyFor } from './_community.mjs';
+import { membership,validAttendance } from './_community-policy.mjs';
 
 async function userRecords(storeName,eventId,userId){const store=blobStore(storeName),listed=await store.list({prefix:`${eventId}/`}),out=[];for(const {key} of listed.blobs||[]){const value=await store.get(key,{type:'json'}).catch(()=>null);if(value?.eventId===eventId&&value?.userId===userId)out.push(value);}return out;}
 export default async(req)=>{
@@ -43,10 +45,14 @@ export default async(req)=>{
       lateWaiverRequired:Boolean(waiverState?.lateRequired),
       lateWaiverSigned:Boolean(waiverState?.lateSigned),
       googleWalletAvailable:Boolean(googleWalletConfig(event.eventId)),
-      checkedIn:Boolean(checkins.length)
+      checkedIn:Boolean(checkins.length),
+      verifiedAttendance:tickets.some(t=>validAttendance(event,t,checkins,user.userId))
     });
   }
-  const completed=realms.filter(r=>r.checkedIn).length;
-  return json({authenticated:true,user:{userId:user.userId,email:user.email,fullName:user.fullName,preferredName:user.preferredName},cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:completed===realms.length},realms});
+  const enabled=communityEnabled();
+  const member=enabled?membership(realms,await legacyFor(user.userId)):null;
+  if(member){for(const realm of realms){realm.cycleCompleted=member.realms.includes(realm.event.realm);realm.grandfathered=realm.event.realm==='night'&&member.grandfatheredNight&&!realm.verifiedAttendance;realm.memberAccess=member.trusted&&!realm.ticket&&!realm.invitation&&realm.event.ticketSalesOpen&&Date.now()<Date.parse(realm.event.startsAt);if(realm.memberAccess)realm.purchaseAvailable=true;}}
+  const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
+  return json({authenticated:true,user:{userId:user.userId,email:user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
