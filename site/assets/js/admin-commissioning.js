@@ -4,7 +4,7 @@
   if(!panel)return;
   const q=id=>document.getElementById(id);
   const select=q('eventSelect'),run=q('runProtectedReport'),download=q('downloadProtectedReport'),inspect=q('inspectSandboxTicket'),reconcile=q('reconcileSandboxTicket'),open=q('openFirstLight'),close=q('closeFirstLight'),input=q('sandboxTicketId');
-  const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult');
+  const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult'),gatesOutput=q('operationFirstLightGates'),refreshGates=q('refreshLaunchGates');
   const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com';
   let busy=false,plan=null,report=null,reportTimer=null,planTimer=null;
   const eligible=()=>location.origin===PRODUCTION&&select?.value===AUREVA;
@@ -13,11 +13,11 @@
     const b=document.createElement('b');b.textContent=label+' — '+state.toUpperCase()+': ';
     p.append(b,document.createTextNode(String(detail??'')));target.append(p);
   }
-  function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;}
+  function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;gatesOutput.replaceChildren();row(gatesOutput,'Gate evidence','skipped','Refresh to verify current production status.');}
   function resetPlan(){plan=null;clearTimeout(planTimer);reconcile.disabled=true;}
   function controls(){
     const allowed=eligible()&&!busy;
-    run.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
+    run.disabled=!allowed;refreshGates.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
     reconcile.disabled=!(allowed&&plan?.eligible===true&&plan.ticketId===input.value.trim());
     open.disabled=!(allowed&&report?.canOpen===true);
     close.disabled=!allowed; // Emergency close does not depend on external report availability.
@@ -41,7 +41,19 @@
   }
   function renderReport(d){
     if(d.report?.eventId!==AUREVA||typeof d.canOpen!=='boolean'||typeof d.salesOpen!=='boolean')throw Error('Invalid commissioning report.');
-    report=d;reportOutput.replaceChildren();
+    report=d;reportOutput.replaceChildren();gatesOutput.replaceChildren();
+    const gates=Array.isArray(d.gates)?d.gates:[];
+    const required=gates.filter(g=>g.required===true),passed=required.filter(g=>g.status==='passed').length;
+    row(gatesOutput,'Mandatory gate observations',required.length>0&&passed===required.length?'passed':'blocked',passed+' / '+required.length+' passed; '+(required.length-passed)+' unresolved. These include individual and summary checks; only the server authorizes sales.');
+    for(const g of gates){
+      const status=['passed','blocked','failed','pending','optional'].includes(g.status)?g.status:'blocked';
+      const card=document.createElement('details');card.className='safe-fix-result';card.dataset.state=status==='passed'?'passed':status==='optional'?'skipped':'blocked';
+      const summary=document.createElement('summary');summary.textContent=g.label+' — '+status.toUpperCase();
+      const detail=document.createElement('p');detail.textContent=g.detail;card.append(summary,detail);
+      if(['/admin/launch','/admin/rehearsal','/admin','/admin/passport-identity','/admin/email','/check-in','/bar'].includes(g.href)){const link=document.createElement('a');link.href=g.href+'?eventId='+AUREVA;link.textContent='Open resolution';card.append(link);}
+      gatesOutput.append(card);
+    }
+    if(!gates.length)row(gatesOutput,'Gate data','blocked','Detailed gate evidence unavailable.');
     const r=d.report,c=r.counts||{},i=r.inventory||{};
     row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??'unknown')+' ticket records · '+String(c.payments??'unknown')+' payments · '+String(c.invitations??'unknown')+' invitations · '+String(c.applications??'unknown')+' applications.');
     row(reportOutput,'Neon inventory',i.ready?'passed':'blocked',String(i.issued??'unknown')+' issued / '+String(i.capacity??'unknown')+' · '+String(i.held??'unknown')+' held · '+String(i.remaining??'unknown')+' remaining.');
@@ -63,6 +75,7 @@
   }
   async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({},{action:'record_commissioning_report'})));}
   run.addEventListener('click',refreshReport);
+  refreshGates.addEventListener('click',async()=>{resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));});
   download.addEventListener('click',()=>{
     if(!report||!eligible())return;
     const file=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});

@@ -1,7 +1,7 @@
 import { saveCommissioningCertificate } from './_launch-history.mjs';
 import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization } from './_sales-control.mjs';
 import { commissioningReport, sandboxPlan, reconcileSandbox } from './_commissioning-control.mjs';
-import { AUREVA, launchGateReasons, TICKET_ID } from './_commissioning-policy.mjs';
+import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from './_commissioning-policy.mjs';
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
@@ -306,7 +306,7 @@ async function protectedLaunchState(event){
   ready.rehearsalReady=runbook.ready===true;
   if(!archive.healthy)ready.launchReady=false;
   const reasons=launchGateReasons({event,ready,report,release});
-  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt};
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,gates:operationFirstLightGates({event,ready,runbook,report,release,archive})};
 }
 
 export default async (req) => {

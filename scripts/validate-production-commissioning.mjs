@@ -112,3 +112,12 @@ assert.ok(!protectedRecon.includes('stripePost('));
 assert.ok(!protectedRecon.includes('.delete('));
 for(const boundary of ["state.buildSha===PUBLISHED_BUILD_SHA","archive.healthy===true","rehearsal.updatedAt===state.rehearsalUpdatedAt","onlyIfMatch:before.etag"])assert.ok(protectedSales.includes(boundary),boundary);
 console.log('Protected sandbox reconciliation, exact release and production launch gates: policy and source boundary tests passed.');
+
+import {operationFirstLightGates} from '../netlify/functions/_commissioning-policy.mjs';
+const gateRows=operationFirstLightGates({event:launchInput.event,ready:launchInput.ready,runbook:{ready:false,items:[{id:'gate-scan',label:'Physical gate',status:'pending',detail:'Scan'},{id:'wallet-install',label:'Wallet',status:'pending',optional:true,detail:'Optional'}]},report:{ready:false,orderVerified:false,counts:{activeSandboxAdmissions:1}},release:{ready:false},archive:{healthy:false}});
+assert.equal(gateRows.find(g=>g.id==='manual-gate-scan').status,'pending');
+assert.equal(gateRows.find(g=>g.id==='manual-wallet-install').required,false);
+assert.equal(gateRows.find(g=>g.id==='historical').status,'blocked');
+assert.equal(gateRows.find(g=>g.id==='order').status,'blocked');
+assert.ok(protectedClient.includes("commissioningReport:'1'"));
+console.log('Server-derived Operation First Light gate observations and optional Wallet coverage passed.');

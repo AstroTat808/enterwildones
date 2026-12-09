@@ -46,6 +46,7 @@ export function certificateSnapshot(state){
   // raw Stripe payloads, signing secrets or waiver contents.
   return {decision:state.canOpen===true?'GO':'NO-GO',salesOpen:state.salesOpen===true,generatedAt:r.generatedAt||null,
     rehearsalUpdatedAt:state.rehearsalUpdatedAt||null,
+    gates:(state.gates||[]).slice(0,200).map(g=>({id:String(g.id).slice(0,120),label:String(g.label).slice(0,160),required:g.required===true,status:String(g.status).slice(0,20)})),
     reasons:(state.reasons||[]).map(v=>String(v).slice(0,300)).slice(0,100),
     report:{ready:r.ready===true,orderVerified:r.orderVerified===true,operationalEvidence:r.operationalEvidence===true,auditReady:r.auditReady===true,
       counts:Object.fromEntries(['tickets','payments','invitations','applications','liveStripeSessions','activeSandboxAdmissions','completedReconciliations'].map(k=>[k,n(c[k])])),
