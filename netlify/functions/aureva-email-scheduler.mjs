@@ -3,6 +3,7 @@ import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { renderBrandedNoticeEmail } from './_mail-templates.mjs';
 import { getEvent } from './_events.mjs';
+import { ticketPricingSchedule } from './_payments.mjs';
 import { pendingReceiptRetries, sendTicketReceipt, trackedEmail } from './_email-service.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
 import { STORES, eventKey } from './_stores.mjs';
@@ -47,7 +48,7 @@ async function processReminders() {
   const site = (env('WILDONES_SITE_URL') || 'https://enterwildones.com').replace(/\/$/, '');
 
   // Payment CTAs are forbidden while ticket sales are closed.
-  if (event.ticketSalesOpen) {
+  if (event.ticketSalesOpen && ticketPricingSchedule(EVENT_ID).complete) {
     for (const invite of invites) {
       if (sent + failed >= MAX_EMAILS_PER_RUN) break;
       if (!isValidInvite(invite, now) || activeTickets.has(invite.userId) || activeTickets.has(invite.invitationId)) continue;
@@ -66,7 +67,8 @@ async function processReminders() {
         actionLabel: 'Redeem Your Invitation',
         details: [
           { label: 'First Light', value: '$55 until January 9, 2027 at 11:59 PM HST' },
-          { label: 'Full Radiance', value: '$70 from January 10, 2027' }
+          { label: 'Full Radiance', value: '$65 January 10–16, 2027 HST' },
+          { label: 'Zenith', value: '$75 from January 17, 2027 HST' }
         ],
         note: 'If you have already purchased, no action is needed. If your code has expired, contact support. We never reissue a private code in a reminder.',
         support: env('WILDONES_HELP_EMAIL', 'help@enterwildones.com')

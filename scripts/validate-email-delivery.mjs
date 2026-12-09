@@ -27,7 +27,7 @@ assert.match(service, /sendTicketReceipt\(eventId, ticketId\)/);
 assert.match(service, /status === 'api_failed'/);
 assert.match(scheduler, /WILDONES_EMAIL_AUTOMATION_ENABLED/);
 assert.match(scheduler, /schedule: '15 23 \* \* \*'/);
-assert.match(scheduler, /if \(event\.ticketSalesOpen\)/);
+assert.match(scheduler, /if \(event\.ticketSalesOpen && ticketPricingSchedule\(EVENT_ID\)\.complete\)/);
 assert.match(scheduler, /MAX_EMAILS_PER_RUN = 25/);
 assert.match(scheduler, /if \(!\['paid', 'checked_in'\]\.includes\(ticket\.status\)\)/);
 assert.match(scheduler, /pendingReceiptRetries/);
