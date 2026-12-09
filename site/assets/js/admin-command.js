@@ -145,7 +145,7 @@
     metric(grid,'Archive verification',a.healthy?'VERIFIED':'PENDING',a.mode==='local_verified'?'Local hash-verified evidence — not independent WORM':a.mode||'Archive mode unavailable',a.healthy?'ready':'blocked');
     metric(grid,'Public sales',c.publicSalesOpen?'OPEN':'CLOSED','Commissioning does not open sales',c.publicSalesOpen?'warn':'ready');
     const link=document.querySelector('#commissioningPassport'),note=document.querySelector('#commissioningNote');
-    const fix=document.querySelector('#fixAllSafeIssues');if(fix)fix.disabled=safeFixRunning||location.origin!=='https://enterwildones.com';
+    const fix=document.querySelector('#fixAllSafeIssues');if(fix)fix.disabled=safeFixRunning||commissioningBusy||location.origin!=='https://enterwildones.com';
     if(link){link.hidden=!c.checkoutReady;}
     if(note)note.textContent=c.checkoutReady?'Open Passport using the existing allowlisted test guest. Confirm the exact $155 order before payment. A live card payment may incur processing fees.':!c.applicable?'Select AUREVA for the controlled order.':!c.exactPricing?'Current pricing does not match the authorized $155 First Light bundle. Do not pay.':!c.allowlistCount?'No commissioning guest is allowlisted in production.':!c.inventoryReady?'Reconcile and commission admission inventory before attempting checkout.':'Public sales must remain closed for commissioning.';
     const verify=document.querySelector('#verifyCommissioningTicket');if(verify)verify.disabled=!c.applicable;
@@ -153,10 +153,10 @@
 
   // Explicit allowlist: refresh, read-only audit, synthetic recovery, optional read-only order verification.
   // Never commission, change a manual result, charge/refund, alter credentials, or open sales here.
-  let safeFixRunning=false;
+  let safeFixRunning=false,commissioningBusy=false;
   async function fixAllSafeIssues(button){
     const eventId=eventSelect?.value||'';
-    if(safeFixRunning||!eventId)return;
+    if(safeFixRunning||commissioningBusy||!eventId)return;
     const output=document.querySelector('#safeFixResults');
     if(!output)return;
     if(location.origin!=='https://enterwildones.com'){
@@ -219,7 +219,7 @@
         const pending=(d.rehearsal?.items||[]).filter(i=>!i.optional&&i.status!=='passed').map(i=>i.label+': '+i.status);
         const blockers=d.launchBlockers||[];
         report('Remaining launch blockers',d.decisions?.launch?.go===true?'passed':'blocked',
-          [...new Set([...blockers,...pending])].join('\n')||'No blockers reported by this snapshot; sales state has not been changed.');
+          [...new Set([...blockers,...pending])].join('\n')||(d.decisions?.launch?.go===true?'No blockers reported; sales state has not been changed.':'GO is not confirmed; inspect the latest launch decision.'));
       });
     }finally{
       prior.forEach(([el,wasDisabled])=>el.disabled=wasDisabled);
@@ -234,8 +234,9 @@
     result.replaceChildren();for(const line of lines){const p=document.createElement('p');p.textContent=line;result.append(p);}
   }
   async function commissioningAction(button,fn){
-    if(safeFixRunning)return;const selected=eventSelect?.value||'';if(!selected)return setStatus('Select a realm first.',true);
-    button.disabled=true;try{const lines=await fn(selected);if(eventSelect?.value===selected)showEvidence(lines);}catch(e){if(eventSelect?.value===selected)showEvidence(['Verification failed: '+(e.message||'Unknown error')]);}finally{button.disabled=false;}
+    if(safeFixRunning||commissioningBusy)return;const selected=eventSelect?.value||'';if(!selected)return setStatus('Select a realm first.',true);
+    commissioningBusy=true;const fix=document.querySelector('#fixAllSafeIssues');if(fix)fix.disabled=true;
+    button.disabled=true;try{const lines=await fn(selected);if(eventSelect?.value===selected)showEvidence(lines);}catch(e){if(eventSelect?.value===selected)showEvidence(['Verification failed: '+(e.message||'Unknown error')]);}finally{commissioningBusy=false;button.disabled=false;if(fix)fix.disabled=location.origin!=='https://enterwildones.com';}
   }
   document.querySelector('#auditCommissioning')?.addEventListener('click',event=>commissioningAction(event.currentTarget,async()=>{
     const d=await request({query:{audit:'1'}}),a=d.audit||{},c=a.counts||{};
@@ -262,7 +263,7 @@
   function renderRehearsal(r){const percent=document.querySelector('#rehearsalPercent'),summary=document.querySelector('#rehearsalSummary'),bar=document.querySelector('#rehearsalProgress'),list=document.querySelector('#rehearsalList'),tester=document.querySelector('#rehearsalTester');if(percent)percent.textContent=`${r.percent||0}%`;if(summary)summary.textContent=`${r.passed||0} passed · ${r.failed||0} failed · ${r.pending||0} pending`;if(bar)bar.style.setProperty('--progress',`${r.percent||0}%`);if(tester&&document.activeElement!==tester)tester.value=r.tester||'';if(list){list.replaceChildren();for(const item of r.items||[])list.append(rehearsalRow(item,tester?.value||r.tester||''));}}
   function renderRehearsalPage(data){renderDecision(data);renderIndicators(data);renderRehearsal(data.rehearsal||{});}
   async function load(){if(safeFixRunning)return;refresh&&(refresh.disabled=true);setStatus('Refreshing command data…');try{const data=await request();latestData=data;populateEvents(data);syncRealm(data);document.querySelectorAll('[data-event-name]').forEach(n=>n.textContent=data.event?.name||'Wild Ones');if(page==='event-day')renderEventDay(data);if(page==='live')renderLive(data);if(page==='launch')renderLaunch(data);if(page==='rehearsal')renderRehearsalPage(data);setStatus(`Updated ${date(data.generatedAt)}.`);}catch(e){setStatus(e.message||'Dashboard could not load.',true);}finally{refresh&&(refresh.disabled=false);}}
-  refresh?.addEventListener('click',load);eventSelect?.addEventListener('change',()=>{showEvidence([]);const id=document.querySelector('#commissioningTicket');if(id)id.value='';load();});
+  refresh?.addEventListener('click',load);eventSelect?.addEventListener('change',()=>{showEvidence([]);document.querySelector('#safeFixResults')?.replaceChildren();const id=document.querySelector('#commissioningTicket');if(id)id.value='';load();});
   document.querySelector('#commissionInventory')?.addEventListener('click',async()=>{
     if(safeFixRunning)return;
     const eventId=eventSelect?.value||'',selected=eventSelect?.selectedOptions?.[0]?.textContent||'';
