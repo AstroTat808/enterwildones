@@ -201,12 +201,13 @@ function readiness(event, runbook, inventory, live) {
     gate: configured('WILDONES_CHECKIN_KEY', 'WILDONES_CHECKIN_SESSION_SECRET'),
     bar: configured('WILDONES_BAR_KEY', 'WILDONES_BAR_SESSION_SECRET'),
     passport: configured('WILDONES_PASSPORT_SESSION_SECRET'),
+    inviteAccess: configured('WILDONES_INVITE_ACCESS_SECRET'),
     venue: configured(`WILDONES_${prefix}_VENUE_NAME`, `WILDONES_${prefix}_VENUE_ADDRESS`),
     wallet: configured('WILDONES_APPLE_PASS_TYPE_ID', 'WILDONES_APPLE_TEAM_ID') && configuredCertificate('WILDONES_APPLE_WWDR_CERT') && configuredCertificate('WILDONES_APPLE_PASS_CERT') && configuredCertificate('WILDONES_APPLE_PASS_KEY'),
     googleWallet: Boolean(googleWalletConfig(event.eventId))
   };
   const coreBlockers = [];
-  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
+  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['inviteAccess','Invitation access signing'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
   const launchBlockers = [...coreBlockers];
   if (!pricing.valuesConfigured) launchBlockers.push('Final pricing values');
   else if (pricing.placeholderDetected) launchBlockers.push('Replace $1.00 commissioning prices');
@@ -299,7 +300,7 @@ function operationalStatus(ready, live, runbook) {
 async function protectedLaunchState(event){
   const report=await commissioningReport(event);
   const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
-  const ready=readiness(event,runbook,report.inventory,live);
+  const ready=readiness(event,runbook,report.inventory||{},live);
   ready.archive=archive;
   ready.rehearsalReady=runbook.ready===true;
   if(!archive.healthy)ready.launchReady=false;
@@ -383,7 +384,9 @@ export default async (req) => {
       try{
         const state=await protectedLaunchState(event);
         if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
-        return json({ok:true,authorization:await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt})});
+        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt});
+        if((await runtimeEvent(event)).ticketSalesOpen!==true)return json({error:'Authorization recorded but current runtime gates are not open. Refresh and inspect.',authorization},409);
+        return json({ok:true,authorization});
       }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}
     }
     if(body.confirmation!=='CLOSE AUREVA SALES')return json({error:'Exact close confirmation required.'},403);

@@ -84,7 +84,7 @@ async function collect(){
   const records=rows=>rows.map(x=>x.record);
   const canonicalPayments=payments.filter(x=>x.record.paymentId&&x.key===eventKey(AUREVA,x.record.paymentId));
   const aliases=payments.filter(x=>!canonicalPayments.includes(x));
-  if(aliases.some(x=>!x.key.startsWith(AUREVA+'/checkout-latest/')&&!x.key.startsWith(AUREVA+'/addon-checkout-latest/')))throw Error('Unrecognized payment evidence key.');
+  if(aliases.some(x=>!x.key.startsWith(AUREVA+'/checkout-latest/')&&!x.key.startsWith(AUREVA+'/addon-latest/')))throw Error('Unrecognized payment evidence key.');
   return {tickets:records(tickets),payments:records(canonicalPayments),aliases,invites:records(invitations),apps:records(applications),entitlements:records(entitlements),checkins:records(checkins),journals:records(journals),...neon,stripe};
 }
 async function passportIdentity(ticket,app){
@@ -94,14 +94,42 @@ async function passportIdentity(ticket,app){
   const idx=await read(STORES.userIndexes,emailIndexKey(user.email));
   return {user,verified:idx?.userId===ticket.userId};
 }
-const samePayment=(p,s)=>Boolean(p&&s&&p.paymentId===s.id&&p.eventId===AUREVA&&p.invitationId===s.metadata?.invitation_id&&p.userId===s.metadata?.user_id&&p.applicationId===s.metadata?.application_id&&Number(p.amountTotal)===s.amount_total&&String(p.currency).toLowerCase()===String(s.currency).toLowerCase());
+const samePayment=(p,s)=>Boolean(p&&s&&p.paymentId===s.id&&p.eventId===AUREVA&&p.userId===s.metadata?.user_id&&
+  (p.purchaseType==='addon'?s.metadata?.purchase_type==='addon'&&p.ticketId===s.metadata?.ticket_id&&p.addonType===s.metadata?.addon_type:s.metadata?.purchase_type==='admission'&&p.invitationId===s.metadata?.invitation_id&&p.applicationId===s.metadata?.application_id)&&
+  Number(p.amountTotal)===s.amount_total&&String(p.currency).toLowerCase()===String(s.currency).toLowerCase());
+async function paidState(p,s,entitlements){
+  if(!samePayment(p,s)||p.stripePaymentIntentId!==s.payment_intent?.id||s.payment_status!=='paid'||s.status!=='complete')return false;
+  const pi=s.payment_intent,charge=pi?.latest_charge;
+  if(pi?.status!=='succeeded'||!charge?.id||charge.paid!==true||charge.captured!==true||charge.disputed!==false||Number(charge.amount)!==Number(p.amountTotal))return false;
+  const refunded=Number(charge.amount_refunded);
+  if(!Number.isSafeInteger(refunded)||refunded<0||refunded>Number(charge.amount))return false;
+  if(p.status==='refunded'||p.status==='duplicate_refunded'){
+    if(!charge.refunded||refunded!==Number(charge.amount))return false;
+    const refunds=await stripeGet('refunds?charge='+encodeURIComponent(charge.id)+'&limit=100');
+    return refunds.has_more===false&&Array.isArray(refunds.data)&&refunds.data.filter(r=>r.status==='succeeded').reduce((sum,r)=>sum+Number(r.amount||0),0)===refunded;
+  }
+  if(p.status!=='paid'||charge.refunded===true)return false;
+  const local=p.partialRefunds||[];
+  if(!Array.isArray(local)||local.some(r=>!['succeeded','failed'].includes(r.status)))return false;
+  const completed=local.filter(r=>r.status==='succeeded');
+  if(new Set(completed.map(r=>r.refundId)).size!==completed.length||completed.reduce((sum,r)=>sum+Number(r.amount||0),0)!==refunded)return false;
+  for(const r of completed){
+    if(!/^re_[A-Za-z0-9_]+$/.test(r.refundId||''))return false;
+    const remote=await stripeGet('refunds/'+r.refundId);
+    const entitlement=entitlements.find(e=>e.ticketId===p.ticketId&&e.paymentId===p.paymentId&&e.addonType===r.addonType);
+    if(remote.status!=='succeeded'||remote.charge!==charge.id||remote.amount!==r.amount||remote.metadata?.event_id!==AUREVA||remote.metadata?.ticket_id!==p.ticketId||remote.metadata?.payment_id!==p.paymentId||remote.metadata?.addon_type!==r.addonType||remote.metadata?.admin_action!=='bundle_addon_partial_refund'||entitlement?.status!=='refunded'||entitlement.refundId!==r.refundId)return false;
+  }
+  return true;
+}
 function settled(s){
   const pi=s?.payment_intent,charge=pi?.latest_charge;
   return s?.livemode===true&&s?.status==='complete'&&s?.payment_status==='paid'&&pi?.status==='succeeded'&&charge?.paid===true&&charge?.captured===true&&charge?.disputed===false&&charge?.refunded===false&&Number(charge?.amount_refunded)===0;
 }
 export async function commissioningReport(event){
   if(event?.eventId!==AUREVA)throw Error('Select AUREVA.');
-  const d=await collect(),findings=[];
+  let d;
+  try{d=await collect();}catch{return {eventId:AUREVA,generatedAt:new Date().toISOString(),ready:false,orderVerified:false,operationalEvidence:false,auditReady:false,counts:{},inventory:{ready:false},sandboxTickets:[],findings:[{code:'SOURCE_VERIFICATION_UNAVAILABLE'}],findingCount:1};}
+  const findings=[];
   const issue=(code,ticketId=null)=>findings.push({code,...(ticketId?{ticketId}:{})});
   const audit=auditHistoricalAdmission({eventId:AUREVA,capacity:admissionCapacity(AUREVA),tickets:d.tickets,payments:d.payments,invitations:d.invites,inventory:d.inventory});
   if(!audit.ready)for(const e of audit.errors)issue(e.code,e.ticketId);
@@ -112,6 +140,9 @@ export async function commissioningReport(event){
   for(const r of d.reservations.filter(r=>r.status==='issued')){
     if(!active.some(t=>t.invitationId===r.invitation_id&&t.userId===r.user_id&&(t.paymentId||null)===(r.session_id||null)))issue('NEON_ISSUED_SEAT_WITHOUT_MATCHING_TICKET');
   }
+  const paymentStates=new Map();
+  for(const s of d.stripe.filter(s=>s.payment_status==='paid')){const p=select(d.payments,'paymentId',s.id);try{paymentStates.set(s.id,await paidState(p,s,d.entitlements));}catch{paymentStates.set(s.id,false);}}
+  for(const e of d.entitlements.filter(e=>e.status==='active')){const t=select(d.tickets,'ticketId',e.ticketId),p=select(d.payments,'paymentId',e.paymentId);if(!t||!ACTIVE.has(t.status)||t.userId!==e.userId||!p||p.status!=='paid'||p.userId!==e.userId||p.ticketId!==e.ticketId)issue('ACTIVE_ENTITLEMENT_LINK_MISMATCH',e.ticketId);}
   const controlled=[];
   for(const t of active){
     const p=select(d.payments,'paymentId',t.paymentId),i=select(d.invites,'invitationId',t.invitationId),app=select(d.apps,'applicationId',t.applicationId);
@@ -124,7 +155,7 @@ export async function commissioningReport(event){
     if(t.ticketSource==='comp')continue;
     if(TEST_SESSION.test(t.paymentId||''))continue;
     const s=select(d.stripe,'id',t.paymentId);
-    if(!LIVE_SESSION.test(t.paymentId||'')||!samePayment(p,s)||p?.stripePaymentIntentId!==s?.payment_intent?.id||!settled(s))issue('LIVE_STRIPE_PAYMENT_NOT_VERIFIED',t.ticketId);
+    if(!LIVE_SESSION.test(t.paymentId||'')||paymentStates.get(t.paymentId)!==true)issue('LIVE_STRIPE_PAYMENT_NOT_VERIFIED',t.ticketId);
     if(identity.verified&&commissioningCheckoutAllowed(event,null,app?.email)&&samePayment(p,s)&&p?.stripePaymentIntentId===s?.payment_intent?.id&&settled(s)){
       const [ledger,waiver]=await Promise.all([getDrinkLedger(AUREVA,t.ticketId),waiverGate(t)]);
       const evidence=commissioningOrderEvidence({ticket:t,payment:p,invitation:i,drink:d.entitlements.find(e=>e.ticketId===t.ticketId&&e.addonType==='drink_package'),late:d.entitlements.find(e=>e.ticketId===t.ticketId&&e.addonType==='late_stay'),ledger,waiver});
@@ -136,14 +167,12 @@ export async function commissioningReport(event){
     if(s.status==='open'||s.payment_status==='unpaid'&&s.status==='complete')issue('UNRESOLVED_LIVE_CHECKOUT');
     if(s.payment_status==='paid'){
       if(!samePayment(p,s)||p.stripePaymentIntentId!==s.payment_intent?.id)issue('STRIPE_PAYMENT_WITHOUT_MATCHING_LOCAL_RECORD');
-      else if(p.status==='refunded'){
-        if(s.payment_intent?.latest_charge?.refunded!==true)issue('STRIPE_REFUND_NOT_SETTLED');
-      }else if(p.status!=='paid'||!settled(s))issue('STRIPE_PAYMENT_STATE_REQUIRES_REVIEW');
+      else if(paymentStates.get(s.id)!==true)issue('STRIPE_PAYMENT_OR_REFUND_STATE_REQUIRES_REVIEW');
     }
   }
   for(const p of d.payments.filter(p=>p.status==='paid')){
     if(TEST_SESSION.test(p.paymentId||''))issue('UNRESOLVED_SANDBOX_PAYMENT',p.ticketId);
-    else if(!LIVE_SESSION.test(p.paymentId||'')||!d.stripe.some(s=>s.id===p.paymentId&&samePayment(p,s)&&settled(s)))issue('LOCAL_PAID_PAYMENT_WITHOUT_LIVE_STRIPE_EVIDENCE',p.ticketId);
+    else if(!LIVE_SESSION.test(p.paymentId||'')||paymentStates.get(p.paymentId)!==true)issue('LOCAL_PAID_PAYMENT_WITHOUT_LIVE_STRIPE_EVIDENCE',p.ticketId);
   }
   const order=controlled.length===1?controlled[0]:null;
   if(!order)issue(controlled.length?'MULTIPLE_CONTROLLED_ORDERS':'CONTROLLED_LIVE_ORDER_NOT_VERIFIED');
@@ -167,6 +196,7 @@ async function inspect(event,ticketId){
   const checkins=d.checkins.filter(c=>c.ticketId===ticketId);
   const alias=d.aliases.find(x=>x.key===eventKey(AUREVA,'checkout-latest/'+ticket.invitationId));
   const policy=sandboxEligibility({ticket,payment,invite,app,user:identity.user,reservation,entitlements,ledger,checkins,otherTickets,otherPayments,liveSessions,journal});
+  if(entitlements.some(e=>!['drink_package','late_stay'].includes(e.addonType)))policy.reasons.push('Unknown associated add-on type.');
   if(!identity.verified)policy.reasons.push('Passport email index must be healthy.');
   if(alias&&alias.record.paymentId!==ticket.paymentId)policy.reasons.push('Latest checkout points to a different payment.');
   if(completion)policy.reasons.push('Reconciliation already completed.');

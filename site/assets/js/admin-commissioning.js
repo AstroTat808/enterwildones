@@ -20,7 +20,7 @@
     run.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
     reconcile.disabled=!(allowed&&plan?.eligible===true&&plan.ticketId===input.value.trim());
     open.disabled=!(allowed&&report?.canOpen===true);
-    close.disabled=!(allowed&&report?.salesOpen===true);
+    close.disabled=!allowed; // Emergency close does not depend on external report availability.
     download.disabled=!(allowed&&report);
   }
   async function request(query={},body=null){
@@ -43,9 +43,9 @@
     if(d.report?.eventId!==AUREVA||typeof d.canOpen!=='boolean'||typeof d.salesOpen!=='boolean')throw Error('Invalid commissioning report.');
     report=d;reportOutput.replaceChildren();
     const r=d.report,c=r.counts||{},i=r.inventory||{};
-    row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??0)+' ticket records · '+String(c.payments??0)+' payments · '+String(c.invitations??0)+' invitations · '+String(c.applications??0)+' applications.');
+    row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??'unknown')+' ticket records · '+String(c.payments??'unknown')+' payments · '+String(c.invitations??'unknown')+' invitations · '+String(c.applications??'unknown')+' applications.');
     row(reportOutput,'Neon inventory',i.ready?'passed':'blocked',String(i.issued??'unknown')+' issued / '+String(i.capacity??'unknown')+' · '+String(i.held??'unknown')+' held · '+String(i.remaining??'unknown')+' remaining.');
-    row(reportOutput,'Live Stripe',r.orderVerified?'passed':'blocked',String(c.liveStripeSessions??0)+' live sessions for AUREVA · controlled $155 order '+(r.orderVerified?'verified':'not verified')+'.');
+    row(reportOutput,'Live Stripe',r.orderVerified?'passed':'blocked',String(c.liveStripeSessions??'unknown')+' live sessions for AUREVA · controlled $155 order '+(r.orderVerified?'verified':'not verified')+'.');
     row(reportOutput,'Sandbox admissions',c.activeSandboxAdmissions===0?'passed':'blocked',String(c.activeSandboxAdmissions??'unknown')+' active · '+String(c.completedReconciliations??0)+' reconciled.');
     if(r.sandboxTickets?.length===1&&!input.value){input.value=r.sandboxTickets[0];resetPlan();}
     if(r.sandboxTickets?.length)row(reportOutput,'Sandbox ticket IDs','checked',r.sandboxTickets.join(', '));
@@ -57,7 +57,7 @@
     for(const reason of d.reasons||[])row(reportOutput,'Launch gate','blocked',reason);
     row(reportOutput,'First Light decision',d.salesOpen?'passed':d.canOpen?'passed':'blocked',d.salesOpen?'Sales authorized and currently open.':d.canOpen?'All mandatory gates passed. Explicit authorization is required.':'Sales closed. Resolve the remaining gates.');
     row(reportOutput,'Evidence time','checked',r.generatedAt);
-    clearTimeout(reportTimer);reportTimer=setTimeout(()=>{resetReport();controls();row(reportOutput,'Report expired','skipped','Run a fresh report before opening or closing sales.');},300000);
+    clearTimeout(reportTimer);reportTimer=setTimeout(()=>{resetReport();controls();row(reportOutput,'Report expired','skipped','Run a fresh report before opening sales. Emergency close remains available.');},300000);
     controls();
   }
   async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));}
