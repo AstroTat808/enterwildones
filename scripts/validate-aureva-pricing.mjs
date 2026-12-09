@@ -29,11 +29,11 @@ try {
   set('TICKET_PHASE1_NAME','FIRST LIGHT RELEASE');
   set('TICKET_PHASE1_PRICE_CENTS','5500');
   set('TICKET_PHASE1_ENDS_AT','2027-01-10T00:00:00-10:00');
-  // Synthetic names/cutoff are test fixtures, not production authorization.
-  set('TICKET_PHASE2_NAME','SECOND RELEASE');
+  // Match the verified production schedule; fixtures never grant sales authorization.
+  set('TICKET_PHASE2_NAME','FULL RADIANCE');
   set('TICKET_PHASE2_PRICE_CENTS','6500');
   set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
-  set('TICKET_PHASE3_NAME','FINAL RELEASE');
+  set('TICKET_PHASE3_NAME','ZENITH');
   set('TICKET_PHASE3_PRICE_CENTS','7500');
   set('TICKET_PRICE_CENTS','');
   assert.equal(ticketPricingSchedule(eventId).complete,true);
@@ -43,6 +43,9 @@ try {
     'Jan 10 midnight HST must begin the $65 second release');
   assert.equal(offer('2026-11-15T16:00:00-10:00')?.next?.priceCents,6500);
   assert.equal(offer('2027-01-17T00:00:00-10:00')?.priceCents,7500);
+  set('TICKET_PHASE2_ENDS_AT','2027-01-18T00:00:00-10:00');
+  assert.equal(ticketPricingSchedule(eventId).complete,false,'Unapproved final-release cutoff must fail closed');
+  set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
   const validPublic=await getPublic();
   assert.equal(validPublic.phases[0].priceCents,5500);
   assert.equal(validPublic.phases[1].priceCents,6500);

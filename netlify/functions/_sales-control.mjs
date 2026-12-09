@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { appendLaunchHistory } from './_launch-history.mjs';
 // Only the protected production launch endpoint may write this store.
 import { blobStore } from './_blob-store.mjs';
 import { writeAudit } from './_audit.mjs';
@@ -52,20 +54,22 @@ export async function deployedReleaseCertification(){
     return releaseResult({sha,runs:r.workflow_runs,jobs:j.jobs,checks:c.check_runs});
   }catch{return {sha,ready:false,reason:'GitHub release evidence could not be verified.'};}
 }
-export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt}){
+export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt,certificate}){
   if(!publishedProduction()||!validBuild())throw Error('Published production build required.');
-  if(open&&(!rehearsalUpdatedAt||report?.ready!==true||report?.orderVerified!==true||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
+  if(open&&(!certificate?.id||!certificate?.digest||certificate.details?.decision!=='GO'||!rehearsalUpdatedAt||report?.ready!==true||report?.orderVerified!==true||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
   const store=db(),before=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
   if(before&&(!before.etag||before.data?.eventId!==AUREVA))throw Error('Sales authorization record is invalid.');
-  const now=new Date().toISOString();
-  const next={eventId:AUREVA,open,buildSha:PUBLISHED_BUILD_SHA,releaseVerified:open===true,updatedAt:now,
-    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId,reportGeneratedAt:report.generatedAt,rehearsalUpdatedAt}:{closedAt:now})};
+  const now=new Date().toISOString(),operationId=randomUUID();
+  const next={eventId:AUREVA,open,buildSha:PUBLISHED_BUILD_SHA,releaseVerified:open===true,updatedAt:now,operationId,
+    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId,reportGeneratedAt:report.generatedAt,rehearsalUpdatedAt,certificateId:certificate.id,certificateDigest:certificate.digest}:{closedAt:now})};
   // The audit is durable before a state change; no silent overwrites.
   await writeAudit({eventId:AUREVA,action:open?'sales.first_light_open_requested':'sales.first_light_close_requested',actor:'admin',targetType:'event',targetId:AUREVA,detail:{buildSha:PUBLISHED_BUILD_SHA,reportGeneratedAt:next.reportGeneratedAt||null},strict:true});
+  const requested=await appendLaunchHistory(open?'sales_open_requested':'sales_close_requested',{operationId,previousOpen:before?.data?.open===true,certificateId:certificate?.id||null,certificateDigest:certificate?.digest||null},{id:operationId});
   const result=await store.setJSON(key,next,before?{onlyIfMatch:before.etag}:{onlyIfNew:true});
   if(result?.modified!==true)throw Error('Sales authorization changed concurrently. Recheck before retrying.');
   const actual=await salesAuthorization();
   if(actual?.open!==open||actual.buildSha!==PUBLISHED_BUILD_SHA||actual.updatedAt!==now)throw Error('Sales authorization must be reverified.');
+  await appendLaunchHistory(open?'sales_open_verified':'sales_close_verified',{operationId,requestDigest:requested.digest,authorizationOpen:actual.open,updatedAt:actual.updatedAt,certificateId:actual.certificateId||null},{id:operationId});
   await writeAudit({eventId:AUREVA,action:open?'sales.first_light_opened':'sales.first_light_closed',actor:'admin',targetType:'event',targetId:AUREVA,detail:{buildSha:PUBLISHED_BUILD_SHA},strict:true});
   return {open,buildSha:PUBLISHED_BUILD_SHA,updatedAt:now};
 }

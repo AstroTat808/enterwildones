@@ -57,10 +57,11 @@
     for(const reason of d.reasons||[])row(reportOutput,'Launch gate','blocked',reason);
     row(reportOutput,'First Light decision',d.salesOpen?'passed':d.canOpen?'passed':'blocked',d.salesOpen?'Sales authorized and currently open.':d.canOpen?'All mandatory gates passed. Explicit authorization is required.':'Sales closed. Resolve the remaining gates.');
     row(reportOutput,'Evidence time','checked',r.generatedAt);
+    if(d.certificate)row(reportOutput,'Archived certificate','passed',d.certificate.id+' · SHA-256 '+d.certificate.digest);
     clearTimeout(reportTimer);reportTimer=setTimeout(()=>{resetReport();controls();row(reportOutput,'Report expired','skipped','Run a fresh report before opening sales. Emergency close remains available.');},300000);
     controls();
   }
-  async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));}
+  async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({},{action:'record_commissioning_report'})));}
   run.addEventListener('click',refreshReport);
   download.addEventListener('click',()=>{
     if(!report||!eligible())return;

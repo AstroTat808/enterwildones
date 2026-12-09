@@ -1,3 +1,4 @@
+import { saveCommissioningCertificate } from './_launch-history.mjs';
 import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization } from './_sales-control.mjs';
 import { commissioningReport, sandboxPlan, reconcileSandbox } from './_commissioning-control.mjs';
 import { AUREVA, launchGateReasons, TICKET_ID } from './_commissioning-policy.mjs';
@@ -369,9 +370,13 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
-  if(['reconcile_sandbox','open_first_light','close_first_light'].includes(body.action)){
+  if(['record_commissioning_report','reconcile_sandbox','open_first_light','close_first_light'].includes(body.action)){
     if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
       return json({error:'Explicit same-origin authenticated production admin required.'},403);
+    if(body.action==='record_commissioning_report'){
+      try{const state=await protectedLaunchState(event);const certificate=await saveCommissioningCertificate(state);return json({...state,certificate:{id:certificate.id,digest:certificate.digest,createdAt:certificate.createdAt}});}
+      catch{return json({error:'Commissioning certificate could not be verified and archived. Sales remain unchanged.'},503);}
+    }
     if(body.action==='reconcile_sandbox'){
       const ticketId=String(body.ticketId||'');
       if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='VOID SANDBOX ADMISSION '+ticketId)
@@ -384,7 +389,8 @@ export default async (req) => {
       try{
         const state=await protectedLaunchState(event);
         if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
-        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt});
+        const certificate=await saveCommissioningCertificate(state);
+        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate});
         if((await runtimeEvent(event)).ticketSalesOpen!==true)return json({error:'Authorization recorded but current runtime gates are not open. Refresh and inspect.',authorization},409);
         return json({ok:true,authorization});
       }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}

@@ -18,7 +18,8 @@ const AUREVA_ADMISSION = Object.freeze({
   firstLightCents: 5500,
   secondReleaseCents: 6500,
   finalReleaseCents: 7500,
-  firstLightEnd: '2027-01-10T10:00:00.000Z'
+  firstLightEnd: '2027-01-10T10:00:00.000Z',
+  fullRadianceEnd: '2027-01-17T10:00:00.000Z'
 });
 export function ticketPriceEnv(eventId){return `${eventPrefix(eventId)}_TICKET_PRICE_CENTS`;}
 export const ticketPriceEnvName=ticketPriceEnv;
@@ -34,9 +35,9 @@ export function ticketPricingSchedule(eventId){
   const approvedAureva=eventId!=='aureva-2026'||(
     phase1.name==='FIRST LIGHT RELEASE'&&phase1.priceCents===AUREVA_ADMISSION.firstLightCents&&
     phase1.endsAt===AUREVA_ADMISSION.firstLightEnd&&
-    Boolean(phase2.name&&phase3.name)&&new Set([phase1.name,phase2.name,phase3.name].map(n=>n.trim().toLowerCase())).size===3&&
+    phase2.name==='FULL RADIANCE'&&phase3.name==='ZENITH'&&
     phase2.priceCents===AUREVA_ADMISSION.secondReleaseCents&&phase3.priceCents===AUREVA_ADMISSION.finalReleaseCents&&
-    Boolean(phase2.endsAt)&&Date.parse(phase2.endsAt)>Date.parse(phase1.endsAt)&&Date.parse(phase2.endsAt)<Date.parse(requireEvent(eventId).startsAt)&&wantsPhase3
+    phase2.endsAt===AUREVA_ADMISSION.fullRadianceEnd&&Date.parse(phase2.endsAt)<Date.parse(requireEvent(eventId).startsAt)&&wantsPhase3
   );
   const complete=Boolean(tiered&&approvedAureva&&(!wantsPhase3||(phase2.endsAt&&phase3.name&&phase3.priceCents)));
   return {tiered,complete,approvedAureva,fallbackPriceCents,phases:[phase1,phase2,phase3],wantsPhase3};

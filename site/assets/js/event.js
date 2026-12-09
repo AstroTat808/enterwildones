@@ -42,7 +42,7 @@ async function loadAurevaPricing(){
   const p1=document.querySelector('[data-release-phase="1"] .release-price'),p2=document.querySelector('[data-release-phase="2"] .release-price'),p3=document.querySelector('[data-release-phase="3"] .release-price');
   const lock=document.querySelector('[data-sales-lock]');
   const approved=Boolean(data.scheduleComplete && phase1?.priceCents===5500 &&
-    phase2?.priceCents===6500 && phase3?.priceCents===7500 && Date.parse(phase1.endsAt)===Date.parse('2027-01-10T00:00:00-10:00') && Date.parse(phase2.endsAt)>Date.parse(phase1.endsAt));
+    phase2?.priceCents===6500 && phase3?.priceCents===7500 && Date.parse(phase1.endsAt)===Date.parse('2027-01-10T00:00:00-10:00') && Date.parse(phase2.endsAt)===Date.parse('2027-01-17T00:00:00-10:00')&&phase2.name==='FULL RADIANCE'&&phase3.name==='ZENITH');
   // Stale Netlify variables cannot overwrite the owner-approved static prices.
   if(!approved){
     if(p1)p1.textContent='$55';
@@ -69,8 +69,8 @@ async function loadAurevaPricing(){
     const state1=document.querySelector('[data-phase-state="1"]');
     const state2=document.querySelector('[data-phase-state="2"]');
     if(state1)state1.textContent=Date.now()<Date.parse(phase1.endsAt)?'PLANNED FIRST LIGHT':'FIRST LIGHT CLOSED';
-    if(state2)state2.textContent='SECOND RELEASE · PLANNED';
-    const state3=document.querySelector('[data-phase-state="3"]');if(state3)state3.textContent='FINAL RELEASE · PLANNED';
+    if(state2)state2.textContent='FULL RADIANCE · PLANNED';
+    const state3=document.querySelector('[data-phase-state="3"]');if(state3)state3.textContent='ZENITH · PLANNED';
   }
   if(lock)lock.textContent=data.salesOpen?`${current?.name||'Admission'} is now available at ${money(current?.priceCents)}.`:'Ticket sales remain locked while final production systems are certified.';
   const wrap=document.querySelector('[data-release-countdown-wrap]'),counter=document.querySelector('[data-release-countdown]'),label=document.querySelector('[data-release-countdown-label]');

@@ -1,3 +1,4 @@
+import { appendLaunchHistory } from './_launch-history.mjs';
 // Production-only read-only evidence collection and guarded sandbox void workflow.
 import { Pool } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
@@ -232,6 +233,7 @@ export async function reconcileSandbox(event,ticketId,fingerprint){
     p=await inspect(event,ticketId);
     if(!p.eligible||p.journal?.reconciliationId!==marker)throw Error('Prepared reconciliation requires review.');
   }
+  await appendLaunchHistory('sandbox_prepared',{ticketId,reconciliationId:marker,original:p.journal.original},{id:marker});
   // Void the QR-bearing ticket first using the same ETag protection as gate scans.
   // A concurrent check-in fails the compare-and-set rather than releasing a used seat.
   await transition(STORES.tickets,eventKey(AUREVA,ticketId),p.ticket,'void',marker);
@@ -249,6 +251,7 @@ export async function reconcileSandbox(event,ticketId,fingerprint){
   const final=await inspect(event,ticketId);
   if(!final.eligible||final.reservation.status!=='released'||final.ticket.status!=='void')throw Error('Final reconciliation verification failed. Reinspect before resuming.');
   await writeAudit({eventId:AUREVA,action:'sandbox.reconciliation_verified',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,seatReleased:true},strict:true});
+  await appendLaunchHistory('sandbox_verified',{ticketId,reconciliationId:marker,seatReleased:true,finalTicketStatus:final.ticket.status,finalReservationStatus:final.reservation.status},{id:marker});
   const completion={eventId:AUREVA,status:'completed',reconciliationId:marker,ticketId,paymentId:verified.payment.paymentId,completedAt:new Date().toISOString(),seatReleased:true};
   const result=await journalStore.setJSON(journalKey('completed',ticketId),completion,{onlyIfNew:true});
   if(result?.modified!==true)throw Error('Reconciliation completion changed; recheck.');
