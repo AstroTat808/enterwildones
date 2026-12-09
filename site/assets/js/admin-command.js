@@ -145,16 +145,96 @@
     metric(grid,'Archive verification',a.healthy?'VERIFIED':'PENDING',a.mode==='local_verified'?'Local hash-verified evidence — not independent WORM':a.mode||'Archive mode unavailable',a.healthy?'ready':'blocked');
     metric(grid,'Public sales',c.publicSalesOpen?'OPEN':'CLOSED','Commissioning does not open sales',c.publicSalesOpen?'warn':'ready');
     const link=document.querySelector('#commissioningPassport'),note=document.querySelector('#commissioningNote');
+    const fix=document.querySelector('#fixAllSafeIssues');if(fix)fix.disabled=safeFixRunning||location.origin!=='https://enterwildones.com';
     if(link){link.hidden=!c.checkoutReady;}
     if(note)note.textContent=c.checkoutReady?'Open Passport using the existing allowlisted test guest. Confirm the exact $155 order before payment. A live card payment may incur processing fees.':!c.applicable?'Select AUREVA for the controlled order.':!c.exactPricing?'Current pricing does not match the authorized $155 First Light bundle. Do not pay.':!c.allowlistCount?'No commissioning guest is allowlisted in production.':!c.inventoryReady?'Reconcile and commission admission inventory before attempting checkout.':'Public sales must remain closed for commissioning.';
     const verify=document.querySelector('#verifyCommissioningTicket');if(verify)verify.disabled=!c.applicable;
   }
+
+  // Explicit allowlist: refresh, read-only audit, synthetic recovery, optional read-only order verification.
+  // Never commission, change a manual result, charge/refund, alter credentials, or open sales here.
+  let safeFixRunning=false;
+  async function fixAllSafeIssues(button){
+    const eventId=eventSelect?.value||'';
+    if(safeFixRunning||!eventId)return;
+    const output=document.querySelector('#safeFixResults');
+    if(!output)return;
+    if(location.origin!=='https://enterwildones.com'){
+      output.textContent='Safe remediation is restricted to the published production site.';
+      return;
+    }
+    const realm=eventSelect.selectedOptions[0]?.textContent||eventId;
+    if(!confirm('Run safe diagnostics for '+realm+'? This may write synthetic archive evidence and an audit record if recovery verification is missing. No guest, payment, admission, configuration or sales state will be changed.'))return;
+    safeFixRunning=true;
+    const controls=[button,eventSelect,refresh,...['#auditCommissioning','#verifyCommissioningArchive','#verifyCommissioningTicket','#commissionInventory','#commissioningTicket'].map(s=>document.querySelector(s))].filter(Boolean);
+    const prior=controls.map(el=>[el,el.disabled]);
+    controls.forEach(el=>el.disabled=true);
+    output.replaceChildren();
+    const report=(label,state,detail)=>{
+      const p=document.createElement('p');p.className='safe-fix-result';p.dataset.state=state;
+      const b=document.createElement('b');b.textContent=label+' — '+state.toUpperCase()+': ';
+      p.append(b,document.createTextNode(detail));output.append(p);
+    };
+    const stillSelected=()=>{if(eventSelect.value!==eventId)throw new Error('Realm changed; stop and recheck.');};
+    const scoped=async(options={})=>{stillSelected();return request(options);};
+    const attempt=async(label,fn)=>{try{await fn();}catch(e){report(label,'blocked',e.message||'Request failed.');}};
+    try{
+      let initial=null;
+      await attempt('Production readiness',async()=>{
+        initial=await scoped();
+        if(initial.event?.eventId!==eventId){initial=null;throw new Error('Response event does not match the selected realm.');}
+        report('Production readiness','checked','Snapshot retrieved '+date(initial.generatedAt)+'.');
+      });
+      if(!initial){report('Remaining actions','skipped','No verified initial snapshot; no recovery write attempted.');return;}
+      await attempt('Historical admission audit',async()=>{
+        const d=await scoped({query:{audit:'1'}}),a=d.audit||{},c=a.counts||{};
+        if(d.event?.eventId!==eventId||typeof a.ready!=='boolean')throw new Error('Audit response could not be verified.');
+        report('Historical admission audit',a.ready?'passed':'blocked',
+          ['Occupied '+(c.occupied??'unknown')+' / '+(a.capacity??'unknown')+'. Available after reconciliation: '+(a.availableAfterCommission??'unknown')+'.',...(a.errors||[]).map(x=>x.code+(x.ticketId?' · '+x.ticketId:'')),...(a.warnings||[]),...(a.truncatedErrors?['Additional findings: '+a.truncatedErrors]:[])].join('\n'));
+      });
+      await attempt('Archive recovery',async()=>{
+        const d=await scoped();
+        if(d.event?.eventId!==eventId||typeof d.archive?.healthy!=='boolean')throw new Error('Archive health could not be verified; no recovery attempted.');
+        if(d.archive.healthy){report('Archive recovery','skipped','Already verified; mode: '+(d.archive.mode||'unknown')+'.');return;}
+        const result=await scoped({method:'POST',body:JSON.stringify({eventId,action:'verify_archive',confirmation:'VERIFY STORAGE'})});
+        const a=result.archive||{};
+        report('Archive recovery',a.healthy===true?'passed':'blocked','Mode: '+(a.mode||'unknown')+'. Manual rehearsal approval is unchanged.');
+      });
+      const ticketId=document.querySelector('#commissioningTicket')?.value.trim()||'';
+      if(eventId!=='aureva-2026'||!ticketId){
+        report('Controlled order verification','skipped','Enter an existing AUREVA commissioning ticket ID to include read-only order verification.');
+      }else if(!/^WLD-AUR-TKT-[A-F0-9]{16}$/i.test(ticketId)){
+        report('Controlled order verification','blocked','Ticket ID format is invalid; no request sent.');
+      }else{
+        await attempt('Controlled order verification',async()=>{
+          const d=await scoped({query:{commissioningTicket:ticketId}}),e=d.evidence||{};
+          if(e.ticketId!==ticketId)throw new Error('Order evidence does not match the supplied ticket.');
+          const checks=[['exact $155 bundle',e.exactOrder],['recorded payment',e.paidRecorded],['drink entitlement',e.drinkActive],['late-stay entitlement',e.lateActive],['participant waiver',e.participantVerified],['late waiver',e.lateWaiverVerified],['QR eligibility',e.admissionEligible],['gate check-in',e.checkedIn],['drink ledger',e.ledgerVerified],['wristband activation',e.wristbandActivated]];
+          report('Controlled order verification',checks.every(([,v])=>v===true)?'passed':'blocked',checks.map(([l,v])=>l+': '+(v===true?'verified':'not verified')).join(' · ')+'. Confirm Stripe settlement and physical tests independently.');
+        });
+      }
+      await attempt('Remaining launch blockers',async()=>{
+        const d=await scoped();
+        if(d.event?.eventId!==eventId)throw new Error('Response event mismatch.');
+        const pending=(d.rehearsal?.items||[]).filter(i=>!i.optional&&i.status!=='passed').map(i=>i.label+': '+i.status);
+        const blockers=d.launchBlockers||[];
+        report('Remaining launch blockers',d.decisions?.launch?.go===true?'passed':'blocked',
+          [...new Set([...blockers,...pending])].join('\n')||'No blockers reported by this snapshot; sales state has not been changed.');
+      });
+    }finally{
+      prior.forEach(([el,wasDisabled])=>el.disabled=wasDisabled);
+      safeFixRunning=false;
+      await load();
+    }
+  }
+  document.querySelector('#fixAllSafeIssues')?.addEventListener('click',event=>fixAllSafeIssues(event.currentTarget));
+
   function showEvidence(lines){
     const result=document.querySelector('#commissioningResult');if(!result)return;
     result.replaceChildren();for(const line of lines){const p=document.createElement('p');p.textContent=line;result.append(p);}
   }
   async function commissioningAction(button,fn){
-    const selected=eventSelect?.value||'';if(!selected)return setStatus('Select a realm first.',true);
+    if(safeFixRunning)return;const selected=eventSelect?.value||'';if(!selected)return setStatus('Select a realm first.',true);
     button.disabled=true;try{const lines=await fn(selected);if(eventSelect?.value===selected)showEvidence(lines);}catch(e){if(eventSelect?.value===selected)showEvidence(['Verification failed: '+(e.message||'Unknown error')]);}finally{button.disabled=false;}
   }
   document.querySelector('#auditCommissioning')?.addEventListener('click',event=>commissioningAction(event.currentTarget,async()=>{
@@ -181,9 +261,10 @@
   function rehearsalRow(item,tester){const row=document.createElement('article');row.className='rehearsal-row';row.dataset.state=item.status;const copy=document.createElement('div');const h=document.createElement('strong');h.textContent=item.label;const p=document.createElement('p');p.textContent=item.detail;copy.append(makeDiagnostic(item.label,item.detail,item.status,item.id,[h,p]));const note=document.createElement('input');note.placeholder='Optional note';note.value=item.note||'';note.maxLength=500;note.setAttribute('aria-label',`${item.label} note`);const controls=document.createElement('div');controls.className='rehearsal-controls';const select=document.createElement('select');select.setAttribute('aria-label',`${item.label} status`);for(const [v,l] of [['pending','Pending'],['passed','Passed'],['failed','Failed']]){const o=document.createElement('option');o.value=v;o.textContent=l;select.append(o);}select.value=item.status;const save=document.createElement('button');save.type='button';save.textContent='Save';save.addEventListener('click',async()=>{save.disabled=true;try{const data=await request({method:'POST',body:JSON.stringify({action:'set_rehearsal',eventId:eventSelect.value,itemId:item.id,status:select.value,note:note.value,tester})});await load();setStatus('Rehearsal item saved; launch status refreshed.');}catch(e){setStatus(e.message,true);}finally{save.disabled=false;}});controls.append(select,save);row.append(copy,note,controls);return row;}
   function renderRehearsal(r){const percent=document.querySelector('#rehearsalPercent'),summary=document.querySelector('#rehearsalSummary'),bar=document.querySelector('#rehearsalProgress'),list=document.querySelector('#rehearsalList'),tester=document.querySelector('#rehearsalTester');if(percent)percent.textContent=`${r.percent||0}%`;if(summary)summary.textContent=`${r.passed||0} passed · ${r.failed||0} failed · ${r.pending||0} pending`;if(bar)bar.style.setProperty('--progress',`${r.percent||0}%`);if(tester&&document.activeElement!==tester)tester.value=r.tester||'';if(list){list.replaceChildren();for(const item of r.items||[])list.append(rehearsalRow(item,tester?.value||r.tester||''));}}
   function renderRehearsalPage(data){renderDecision(data);renderIndicators(data);renderRehearsal(data.rehearsal||{});}
-  async function load(){refresh&&(refresh.disabled=true);setStatus('Refreshing command data…');try{const data=await request();latestData=data;populateEvents(data);syncRealm(data);document.querySelectorAll('[data-event-name]').forEach(n=>n.textContent=data.event?.name||'Wild Ones');if(page==='event-day')renderEventDay(data);if(page==='live')renderLive(data);if(page==='launch')renderLaunch(data);if(page==='rehearsal')renderRehearsalPage(data);setStatus(`Updated ${date(data.generatedAt)}.`);}catch(e){setStatus(e.message||'Dashboard could not load.',true);}finally{refresh&&(refresh.disabled=false);}}
+  async function load(){if(safeFixRunning)return;refresh&&(refresh.disabled=true);setStatus('Refreshing command data…');try{const data=await request();latestData=data;populateEvents(data);syncRealm(data);document.querySelectorAll('[data-event-name]').forEach(n=>n.textContent=data.event?.name||'Wild Ones');if(page==='event-day')renderEventDay(data);if(page==='live')renderLive(data);if(page==='launch')renderLaunch(data);if(page==='rehearsal')renderRehearsalPage(data);setStatus(`Updated ${date(data.generatedAt)}.`);}catch(e){setStatus(e.message||'Dashboard could not load.',true);}finally{refresh&&(refresh.disabled=false);}}
   refresh?.addEventListener('click',load);eventSelect?.addEventListener('change',()=>{showEvidence([]);const id=document.querySelector('#commissioningTicket');if(id)id.value='';load();});
   document.querySelector('#commissionInventory')?.addEventListener('click',async()=>{
+    if(safeFixRunning)return;
     const eventId=eventSelect?.value||'',selected=eventSelect?.selectedOptions?.[0]?.textContent||'';
     const name=selected.split(' · ')[0].trim();
     if(!eventId||!name)return setStatus('Select a realm before commissioning.',true);
