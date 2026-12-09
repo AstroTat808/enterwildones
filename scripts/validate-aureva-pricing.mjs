@@ -29,21 +29,24 @@ try {
   set('TICKET_PHASE1_NAME','FIRST LIGHT RELEASE');
   set('TICKET_PHASE1_PRICE_CENTS','5500');
   set('TICKET_PHASE1_ENDS_AT','2027-01-10T00:00:00-10:00');
-  set('TICKET_PHASE2_NAME','FULL RADIANCE');
-  set('TICKET_PHASE2_PRICE_CENTS','7000');
-  set('TICKET_PHASE2_ENDS_AT','');
-  set('TICKET_PHASE3_NAME','');
-  set('TICKET_PHASE3_PRICE_CENTS','');
+  // Synthetic names/cutoff are test fixtures, not production authorization.
+  set('TICKET_PHASE2_NAME','SECOND RELEASE');
+  set('TICKET_PHASE2_PRICE_CENTS','6500');
+  set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
+  set('TICKET_PHASE3_NAME','FINAL RELEASE');
+  set('TICKET_PHASE3_PRICE_CENTS','7500');
   set('TICKET_PRICE_CENTS','');
   assert.equal(ticketPricingSchedule(eventId).complete,true);
   assert.equal(offer('2027-01-09T23:59:59-10:00')?.priceCents,5500,
     'Jan 9 11:59:59 PM HST must remain First Light $55');
-  assert.equal(offer('2027-01-10T00:00:00-10:00')?.priceCents,7000,
-    'Jan 10 midnight HST must begin Full Radiance $70');
-  assert.equal(offer('2026-11-15T16:00:00-10:00')?.next?.priceCents,7000);
+  assert.equal(offer('2027-01-10T00:00:00-10:00')?.priceCents,6500,
+    'Jan 10 midnight HST must begin the $65 second release');
+  assert.equal(offer('2026-11-15T16:00:00-10:00')?.next?.priceCents,6500);
+  assert.equal(offer('2027-01-17T00:00:00-10:00')?.priceCents,7500);
   const validPublic=await getPublic();
   assert.equal(validPublic.phases[0].priceCents,5500);
-  assert.equal(validPublic.phases[1].priceCents,7000);
+  assert.equal(validPublic.phases[1].priceCents,6500);
+  assert.equal(validPublic.phases[2].priceCents,7500);
   assert.equal(validPublic.scheduleComplete,true);
   assert.equal(validPublic.salesOpen,false);
   set('TICKET_PHASE1_PRICE_CENTS','3500');
@@ -54,7 +57,7 @@ try {
   set('TICKET_PHASE2_PRICE_CENTS','5500');
   assert.equal(offer('2027-01-11T00:00:00-10:00'),null,
     'Legacy Full Radiance $55 configuration must block checkout');
-  set('TICKET_PHASE2_PRICE_CENTS','7000');
+  set('TICKET_PHASE2_PRICE_CENTS','6500');
   set('TICKET_PHASE1_ENDS_AT','2026-10-16T00:00:00-10:00');
   assert.equal(offer('2027-01-10T00:00:00-10:00'),null,
     'Obsolete October cutoff must block checkout');
@@ -64,7 +67,7 @@ try {
   assert.equal(invalidPublic.salesOpen,false);
   set('TICKET_PHASE1_ENDS_AT','2027-01-10T00:00:00-10:00');
   set('TICKET_PHASE3_PRICE_CENTS','8500');
-  assert.equal(offer('2027-01-10T00:00:00-10:00'),null,'Unapproved ZENITH must block checkout');
+  assert.equal(offer('2027-01-10T00:00:00-10:00'),null,'Unapproved final price must block checkout');
   set('TICKET_PHASE3_PRICE_CENTS','');
   set('TICKET_PHASE1_NAME','');
   set('TICKET_PHASE1_PRICE_CENTS','');
@@ -74,15 +77,15 @@ try {
   assert.equal(offer('2027-01-10T00:00:00-10:00'),null,
     'AUREVA must not fall back to an unphased general-admission price');
   const markup = await readFile(new URL('../site/events/aureva.html', import.meta.url), 'utf8');
-  for(const item of ['<div class="release-price">$55</div>','<div class="release-price">$70</div>',
+  for(const item of ['<div class="release-price">$55</div>','<div class="release-price">$65</div>','<div class="release-price">$75</div>',
    'ENDS JAN 9 · 11:59 PM HST','BEGINS JAN 10 · 12:00 AM HST']){
     assert.ok(markup.includes(item), 'AUREVA release card missing '+item);
   }
   assert.ok(!markup.includes('ENDS OCT 15'), 'Old price cutoff must not remain');
   const client=await readFile(new URL('../site/assets/js/event.js',import.meta.url),'utf8');
-  assert.ok(client.includes('phase1?.priceCents===5500')&&client.includes('phase2?.priceCents===7000'),
+  assert.ok(client.includes('phase1?.priceCents===5500')&&client.includes('phase2?.priceCents===6500')&&client.includes('phase3?.priceCents===7500'),
     'Client must prevent stale pricing override');
-  console.log('AUREVA First Light $55 through Jan 9 and Full Radiance $70 Jan 10: PASS (checkout fails closed on stale pricing).');
+  console.log('AUREVA $55/$65/$75 three-tier release schedule: PASS (checkout fails closed on stale pricing).');
 }finally{
   for(const [k,v] of old){if(v===undefined)delete process.env[k];else process.env[k]=v}
 }

@@ -1,0 +1,124 @@
+(() => {
+  'use strict';
+  const panel=document.querySelector('#protectedCommissioning');
+  if(!panel)return;
+  const q=id=>document.getElementById(id);
+  const select=q('eventSelect'),run=q('runProtectedReport'),download=q('downloadProtectedReport'),inspect=q('inspectSandboxTicket'),reconcile=q('reconcileSandboxTicket'),open=q('openFirstLight'),close=q('closeFirstLight'),input=q('sandboxTicketId');
+  const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult');
+  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com';
+  let busy=false,plan=null,report=null,reportTimer=null,planTimer=null;
+  const eligible=()=>location.origin===PRODUCTION&&select?.value===AUREVA;
+  function row(target,label,state,detail){
+    const p=document.createElement('p');p.className='safe-fix-result';p.dataset.state=state;
+    const b=document.createElement('b');b.textContent=label+' — '+state.toUpperCase()+': ';
+    p.append(b,document.createTextNode(String(detail??'')));target.append(p);
+  }
+  function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;}
+  function resetPlan(){plan=null;clearTimeout(planTimer);reconcile.disabled=true;}
+  function controls(){
+    const allowed=eligible()&&!busy;
+    run.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
+    reconcile.disabled=!(allowed&&plan?.eligible===true&&plan.ticketId===input.value.trim());
+    open.disabled=!(allowed&&report?.canOpen===true);
+    close.disabled=!(allowed&&report?.salesOpen===true);
+    download.disabled=!(allowed&&report);
+  }
+  async function request(query={},body=null){
+    if(!eligible())throw Error('Select AUREVA on the published production site.');
+    const params=new URLSearchParams({eventId:AUREVA,...query});
+    const response=await fetch('/api/admin/readiness?'+params,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:AUREVA,...body})}:{})});
+    const d=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(d.error||'Production request failed.');
+    if(!eligible())throw Error('Realm changed. Recheck.');
+    return d;
+  }
+  async function operation(output,fn){
+    if(busy||!eligible())return;
+    busy=true;const prior=select.disabled;select.disabled=true;controls();
+    output.replaceChildren();row(output,'Production verification','checked','Checking current records…');
+    try{await fn();}catch(e){output.replaceChildren();row(output,'Action blocked','blocked',e.message||'Verification failed.');}
+    finally{busy=false;select.disabled=prior;controls();}
+  }
+  function renderReport(d){
+    if(d.report?.eventId!==AUREVA||typeof d.canOpen!=='boolean'||typeof d.salesOpen!=='boolean')throw Error('Invalid commissioning report.');
+    report=d;reportOutput.replaceChildren();
+    const r=d.report,c=r.counts||{},i=r.inventory||{};
+    row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??0)+' ticket records · '+String(c.payments??0)+' payments · '+String(c.invitations??0)+' invitations · '+String(c.applications??0)+' applications.');
+    row(reportOutput,'Neon inventory',i.ready?'passed':'blocked',String(i.issued??'unknown')+' issued / '+String(i.capacity??'unknown')+' · '+String(i.held??'unknown')+' held · '+String(i.remaining??'unknown')+' remaining.');
+    row(reportOutput,'Live Stripe',r.orderVerified?'passed':'blocked',String(c.liveStripeSessions??0)+' live sessions for AUREVA · controlled $155 order '+(r.orderVerified?'verified':'not verified')+'.');
+    row(reportOutput,'Sandbox admissions',c.activeSandboxAdmissions===0?'passed':'blocked',String(c.activeSandboxAdmissions??'unknown')+' active · '+String(c.completedReconciliations??0)+' reconciled.');
+    if(r.sandboxTickets?.length===1&&!input.value){input.value=r.sandboxTickets[0];resetPlan();}
+    if(r.sandboxTickets?.length)row(reportOutput,'Sandbox ticket IDs','checked',r.sandboxTickets.join(', '));
+    if(r.controlledOrder)row(reportOutput,'Controlled order',r.operationalEvidence?'passed':'blocked',r.controlledOrder.ticketId+' · live payment verified · gate '+(r.controlledOrder.checkedIn?'verified':'not verified')+' · credits '+String(r.controlledOrder.creditsRedeemed??'unknown')+' redeemed.');
+    row(reportOutput,'Exact production release',d.release?.ready?'passed':'blocked',d.release?.sha||d.release?.reason||'Release SHA unavailable.');
+    for(const check of [...(d.release?.workflows||[]),...(d.release?.releaseJobs||[]),...(d.release?.hosted||[])])if(!check.ok)row(reportOutput,check.name,'blocked','Missing or not certified.');
+    for(const f of r.findings||[])row(reportOutput,'Evidence finding','blocked',f.code+(f.ticketId?' · '+f.ticketId:''));
+    if(r.findingCount>(r.findings||[]).length)row(reportOutput,'Additional findings','blocked',String(r.findingCount-r.findings.length)+' further findings require review.');
+    for(const reason of d.reasons||[])row(reportOutput,'Launch gate','blocked',reason);
+    row(reportOutput,'First Light decision',d.salesOpen?'passed':d.canOpen?'passed':'blocked',d.salesOpen?'Sales authorized and currently open.':d.canOpen?'All mandatory gates passed. Explicit authorization is required.':'Sales closed. Resolve the remaining gates.');
+    row(reportOutput,'Evidence time','checked',r.generatedAt);
+    clearTimeout(reportTimer);reportTimer=setTimeout(()=>{resetReport();controls();row(reportOutput,'Report expired','skipped','Run a fresh report before opening or closing sales.');},300000);
+    controls();
+  }
+  async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));}
+  run.addEventListener('click',refreshReport);
+  download.addEventListener('click',()=>{
+    if(!report||!eligible())return;
+    const file=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(file),a=document.createElement('a');
+    a.href=url;a.download='aureva-commissioning-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+  input.addEventListener('input',()=>{resetPlan();planOutput.replaceChildren();controls();});
+  inspect.addEventListener('click',async()=>{
+    resetPlan();
+    const ticketId=input.value.trim();
+    if(!/^WLD-AUR-TKT-[A-F0-9]{16}$/.test(ticketId)){planOutput.replaceChildren();row(planOutput,'Ticket ID','blocked','Enter the exact AUREVA ticket ID.');return;}
+    await operation(planOutput,async()=>{
+      const d=await request({sandboxPlan:ticketId});
+      if(d.plan?.ticketId!==ticketId||typeof d.plan.eligible!=='boolean')throw Error('Invalid reconciliation plan.');
+      plan=d.plan;planOutput.replaceChildren();
+      row(planOutput,'Sandbox reconciliation',plan.eligible?'passed':'blocked',plan.alreadyCompleted?'Already completed.':plan.requiresResume?'An existing journal will be resumed.':plan.eligible?'Eligible after explicit confirmation.':'Manual review required.');
+      row(planOutput,'Evidence','checked',plan.paymentMode+' · ticket '+plan.ticketStatus+' · Neon '+plan.reservationStatus+' · '+plan.entitlementCount+' associated add-ons.');
+      for(const reason of plan.reasons||[])row(planOutput,'Precondition','blocked',reason);
+      clearTimeout(planTimer);planTimer=setTimeout(()=>{resetPlan();controls();row(planOutput,'Inspection expired','skipped','Inspect the ticket again.');},300000);
+    });
+  });
+  reconcile.addEventListener('click',async()=>{
+    if(!plan?.eligible||!eligible()||plan.ticketId!==input.value.trim())return;
+    const current=plan,confirmation='VOID SANDBOX ADMISSION '+current.ticketId;
+    if(prompt('Confirm staff are not scanning or using this sandbox admission. This preserves historical records and sends no refund. Type exactly: '+confirmation)!==confirmation)return;
+    resetPlan();resetReport();
+    await operation(planOutput,async()=>{
+      const d=await request({},{action:'reconcile_sandbox',ticketId:current.ticketId,fingerprint:current.fingerprint,confirmation});
+      if(d.ok!==true||d.seatReleased!==true)throw Error('Seat release not verified.');
+      planOutput.replaceChildren();row(planOutput,'Sandbox admission','passed','Reconciled; exact seat released. Historical records retained. Run a fresh commissioning report.');
+    });
+    q('commandRefresh')?.click();
+  });
+  open.addEventListener('click',async()=>{
+    if(report?.canOpen!==true||!eligible())return;
+    const confirmation='OPEN AUREVA FIRST LIGHT';
+    if(prompt('Authorize eligible invited guests to purchase First Light admission. The server will recheck every mandatory gate. Type exactly: '+confirmation)!==confirmation)return;
+    resetReport();
+    await operation(launchOutput,async()=>{
+      const d=await request({},{action:'open_first_light',confirmation});
+      if(d.ok!==true||d.authorization?.open!==true)throw Error('Open authorization not verified.');
+      launchOutput.replaceChildren();row(launchOutput,'First Light authorization','passed','Authorized exact build '+d.authorization.buildSha+'. Recheck current sales state.');
+    });
+    q('commandRefresh')?.click();await refreshReport();
+  });
+  close.addEventListener('click',async()=>{
+    const confirmation='CLOSE AUREVA SALES';
+    if(!eligible()||prompt('Close invited-guest ticket sales. Existing paid tickets are preserved. Type exactly: '+confirmation)!==confirmation)return;
+    resetReport();
+    await operation(launchOutput,async()=>{
+      const d=await request({},{action:'close_first_light',confirmation});
+      if(d.ok!==true||d.authorization?.open!==false)throw Error('Close authorization not verified.');
+      launchOutput.replaceChildren();row(launchOutput,'Sales authorization','passed','Closed. Existing paid admissions preserved.');
+    });
+    q('commandRefresh')?.click();
+  });
+  select?.addEventListener('change',()=>{resetReport();resetPlan();input.value='';reportOutput.replaceChildren();planOutput.replaceChildren();launchOutput.replaceChildren();controls();});
+  if(select)new MutationObserver(controls).observe(select,{childList:true});
+  controls();
+})();
