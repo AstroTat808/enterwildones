@@ -1,3 +1,4 @@
+import { projectSellout } from './aureva-forecast.mjs';
 const q=id=>document.getElementById(id);
 const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'—';
 const val=v=>v===null||v===undefined?'—':String(v);
@@ -22,8 +23,46 @@ function render(d){
   q('tier-note').textContent=d.tiers.unmatchedAdmissionOrders+' admission order(s) require ticket identity reconciliation. Historical/unclassified prices are never assigned to the current release.';
   metrics('roster-metrics',[['Active VIP roster',d.rosterSummary.active],['Inactive / refunded',d.rosterSummary.inactive],['Guests needing review',d.rosterSummary.review],['Drink ledger review',d.rosterSummary.ledgerReview],['Unmatched VIP orders',d.rosterSummary.unmatchedVipOrders]]);
   if(!d.ledgerAvailable)q('roster-metrics').append(el('p','Neon drink ledger unavailable. Balances are not estimated.','insight-stale'));
+  renderCommand(d.command);
+  renderForecast();
   renderRoster();
   q('insights-data').hidden=false;
+}
+function feed(id,rows,format,empty){
+  const root=q(id);root.replaceChildren();
+  for(const row of rows){const node=el('article',undefined,'command-feed-row');node.append(el('strong',row.guestName||row.ticketId),el('small',row.ticketId+(row.vip?' · VIP':'')),el('p',format(row)));root.append(node);}
+  if(!rows.length)root.append(el('p',empty,'muted'));
+}
+function renderCommand(c){
+  if(!c){q('command-metrics').replaceChildren();q('command-note').textContent='Command data unavailable.';for(const id of ['command-arrivals','command-drinks','command-late'])q(id).replaceChildren();return;}
+  metrics('command-metrics',[['Verified eligible admissions',c.eligibleAdmissions],['Recorded check-ins',c.checkedIn],['Not yet checked in',c.notCheckedIn],['Arrival rate',c.checkinRate===null?'—':c.checkinRate+'%'],['Active VIP',c.activeVip],['VIP checked in',c.vipCheckedIn],['Active late stay',c.lateStayActive],['Late stay checked in',c.lateStayCheckedIn],['Verified drink packages',c.verifiedDrinkPackages],['Wristbands activated',c.wristbandsActivated],['Active drink credits issued',c.drinkCreditsPurchased],['Active drink credits redeemed',c.drinkCreditsRedeemed],['Active drink credits remaining',c.drinkCreditsRemaining],['Ticket records needing review',c.reviewTickets],['Orphan active benefits',c.orphanBenefits]]);
+  q('command-note').textContent='Verified records only. '+(c.drinkTotalsReady?'Active drink totals reconcile to Neon.':'Drink totals withheld: ledger unavailable or inconsistent active drink records.')+' '+c.drinkLedgerReview+' drink record(s) require review. Inactive or refunded credits are not included.';
+  feed('command-arrivals',c.recentCheckins,x=>time(x.checkedInAt),'No verified check-ins recorded.');
+  feed('command-drinks',c.recentDrinkActivity,x=>x.creditsRedeemed+' redeemed · '+x.creditsRemaining+' remaining · '+time(x.updatedAt),'No verified ledger activity recorded.');
+  feed('command-late',c.lateStayGuests,x=>(x.checkedIn?'Checked in':'Not checked in')+' · Depart '+x.departureTime+' HST','No verified active late-stay benefits.');
+}
+function renderForecast(){
+  const f=snapshot?.forecast,controls=q('forecast-controls'),slider=q('forecast-vip-share');
+  if(!f?.available||!snapshot?.capacity?.ready){controls.hidden=true;q('forecast-cards').replaceChildren();q('forecast-note').textContent=f?.reason||'Verified remaining admissions and pricing are required.';return;}
+  controls.hidden=false;slider.disabled=f.phases.some(p=>!Number.isSafeInteger(p.vipPriceCents));
+  if(slider.disabled)slider.value='0';
+  const share=Number(slider.value);q('forecast-share-label').textContent=share+'%';
+  q('forecast-note').textContent=f.remaining+' available admissions · '+val(f.held)+' held (excluded) · '+money(f.currentNetCents)+' recorded net receipts. '+(slider.disabled?'VIP package pricing is unavailable; GA-only scenarios.':'Scenario estimates, not guaranteed sales.');
+  const scenarios=projectSellout(f,share);
+  q('forecast-cards').replaceChildren(...scenarios.map(p=>{const card=el('article',undefined,'tier-card');card.append(el('h3',p.name),el('p',p.startsAt?'Release begins '+time(p.startsAt):'Current first release'),definitions([['GA price',money(p.admissionPriceCents)],['VIP price',money(p.vipPriceCents)],['GA guests',p.ga],['VIP guests',p.vip],['Additional gross receipts',money(p.additionalCents)],['Potential combined receipts',money(p.totalReceiptsCents)]]));return card;}));
+}
+async function downloadExport(kind,button){
+  if(button.disabled)return;
+  button.disabled=true;q('export-status').textContent='Preparing fresh authorized snapshot…';
+  try{
+    const r=await fetch('/api/admin/aureva-insights?export='+encodeURIComponent(kind),{cache:'no-store',credentials:'same-origin'});
+    if(r.status===401){snapshot=null;q('insights-data').hidden=true;location.replace('/admin');return;}
+    if(!r.ok||!r.headers.get('content-type')?.includes('text/csv'))throw new Error('Export unavailable');
+    const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='aureva-'+kind+'-'+new Date().toISOString().slice(0,10)+'.csv';
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    q('export-status').textContent='CSV download initiated. Keep guest records private.';
+  }catch{q('export-status').textContent='CSV export unavailable. No file was downloaded.';}finally{button.disabled=false;}
 }
 function renderRoster(){
   if(!snapshot)return;
@@ -75,6 +114,9 @@ async function refresh(){
 }
 q('vip-search').addEventListener('input',renderRoster);q('vip-filter').addEventListener('change',renderRoster);q('clear-vip-filter').addEventListener('click',()=>{q('vip-search').value='';q('vip-filter').value='all';renderRoster();});
 q('refresh-insights').addEventListener('click',refresh);
+q('forecast-vip-share').addEventListener('input',renderForecast);
+q('export-vip').addEventListener('click',()=>downloadExport('vip-roster',q('export-vip')));
+q('export-finance').addEventListener('click',()=>downloadExport('financial-reconciliation',q('export-finance')));
 setInterval(()=>{if(!document.hidden&&q('auto-refresh').checked)refresh();},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&q('auto-refresh').checked)refresh();});
 refresh();

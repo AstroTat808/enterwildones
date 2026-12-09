@@ -55,7 +55,7 @@ export function tierSummary(tickets,payments){
   }
   return {rows:[...phases,legacy],unmatchedAdmissionOrders};
 }
-function refundHistory(payment){
+export function refundHistory(payment){
   const refunds=new Map();
   for(const r of payment.partialRefunds||[]){
     if(!r?.refundId)continue;
@@ -73,7 +73,7 @@ function refundHistory(payment){
     refundAmountUncertain:Boolean(payment.status==='refunded'&&!validCents(payment.settledRefundCents)&&settledItemRefundCents(payment)!==payment.amountTotal||payment.status==='refund_pending'||payment.unallocatedRefund&&payment.status!=='refunded'||payment.partialRefund&&!rows.length&&!validCents(payment.settledRefundCents)),
     refundId:text(payment.refundId,100),refundItems:rows,updatedAt:text(payment.updatedAt,40)};
 }
-function drinkDetails(ent,ledger,ledgerAvailable){
+export function drinkDetails(ent,ledger,ledgerAvailable){
   if(!ent)return null;
   const valid=Boolean(ledgerAvailable&&ledger&&ledger.eventId===ent.eventId&&ledger.ticketId===ent.ticketId&&ledger.userId===ent.userId&&
     [ledger.creditsPurchased,ledger.creditsRedeemed,ledger.creditsRemaining].every(validCents)&&
