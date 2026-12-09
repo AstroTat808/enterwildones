@@ -97,7 +97,7 @@ export async function aurevaAddonCheckout(req,body,parsed,token,finalize){
     }catch(error){
       // Unknown outcome intentionally retains the marker. Never retry a new
       // charge when Stripe may already have accepted the original request.
-      if([400,401,403,404].includes(Number(error.stripeHttpStatus)))await payStore.setJSON(key,{...record,status:'checkout_rejected',updatedAt:new Date().toISOString()});
+      if([400,401,403,404].includes(Number(error.stripeHttpStatus))&&error.stripeCode!=='idempotency_error')await payStore.setJSON(key,{...record,status:'checkout_rejected',updatedAt:new Date().toISOString()});
       return problem('Checkout could not be prepared safely. Reload or contact support.','ADDON_CHECKOUT_RECONCILIATION_REQUIRED',503);
     }
     if(!session?.url||!addonSessionMatches(session,record)||Number(session.amount_total)!==amount||session.currency!=='usd')return problem('Checkout response needs reconciliation.','ADDON_CHECKOUT_RECONCILIATION_REQUIRED',503);

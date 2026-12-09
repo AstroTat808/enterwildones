@@ -111,7 +111,7 @@ async function annotateRefund({ eventId, ticketId, paymentId, addonType, refund 
     updatedAt: new Date().toISOString() };
   const entStore = blobStore(STORES.entitlements), entKey = eventKey(eventId, ticketId + '/' + addonType);
   const ent = await entStore.get(entKey, { type: 'json' });
-  if (ent?.paymentId === paymentId && !['refunded', 'disputed'].includes(ent.status)) {
+  if (ent?.paymentId === paymentId && ent.status !== 'refunded') {
     await entStore.setJSON(entKey, { ...ent, status: settledStatus === 'succeeded' ? 'refunded' : 'refund_pending',
       ...(settledStatus === 'succeeded' ? { refundedAt: new Date().toISOString() } : {}),
       refundId: refund.id, updatedAt: new Date().toISOString() });

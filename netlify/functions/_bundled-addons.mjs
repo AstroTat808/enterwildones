@@ -96,6 +96,7 @@ export async function setBundledAddonStatus({ eventId, ticketId, paymentId, sele
     const old = await store.get(key, { type: 'json' });
     if (!old || old.paymentId !== paymentId || old.status === 'refunded') continue;
     if (status === 'active' && old.status !== 'disputed') continue;
+    if (status === 'disputed' && ['refund_pending','refund_review'].includes(old.status)) continue;
     if (old.status === status) continue;
     const now = new Date().toISOString();
     await store.setJSON(key, { ...old, status, updatedAt: now,

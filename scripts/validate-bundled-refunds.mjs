@@ -64,8 +64,10 @@ for(const invariant of [
 ])assert.ok(helper.toLowerCase().includes(invariant.toLowerCase()),'Critical refund guard missing: '+invariant);
 assert.match(admin,/refundBundledAddon\(/);
 assert.match(admin,/withRefundPaymentLock\(/);
-assert.match(admin,/refundedBundleAddonsCents/);
-assert.match(admin,/\.filter\(r => r\.status === 'succeeded'\)/);
+assert.match(admin,/paymentRevenueSummary\(payments\)/);
+const reporting=await read('netlify/functions/_vip-reporting.mjs');
+assert.match(reporting,/refundedBundleAddonsCents/);
+assert.match(reporting,/r\?\.status!==\x27succeeded\x27/);
 assert.match(ui,/Add-on net revenue/);
 assert.match(admin,/current\.partialRefunds/);
 assert.match(admin,/body\.confirm !== true/);

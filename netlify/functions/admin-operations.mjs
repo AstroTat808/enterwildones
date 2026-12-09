@@ -1,3 +1,4 @@
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './_admin-auth.mjs';
@@ -28,7 +29,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const value = await store.get(key, { type: 'json' }).catch(() => null);
-    if (value?.eventId === eventId) out.push(value);
+    if (value?.eventId === eventId && (storeName!==STORES.payments || (value.paymentId && key===eventKey(eventId,value.paymentId)))) out.push(value);
   }
   return out;
 }
@@ -107,13 +108,7 @@ async function snapshot(eventId) {
     checkedIn: hydratedTickets.filter((x) => x.status === 'checked_in' || x.checkedInAt).length,
     comps: hydratedTickets.filter((x) => x.ticketSource === 'comp' && ACTIVE_TICKET.has(x.status)).length,
     refunded: hydratedTickets.filter((x) => x.status === 'refunded').length,
-    admissionRevenueCents: payments.filter((x) => x.status === 'paid' && x.purchaseType !== 'addon').reduce((n, x) => n + Number(x.admissionPriceCents ?? x.amountTotal ?? 0), 0),
-    addonRevenueCents: payments.filter((x) => x.status === 'paid').reduce((n, x) => n +
-      Number(x.purchaseType === 'addon' ? x.amountTotal : (x.addonSubtotalCents || 0)) -
-      (x.purchaseType === 'addon' ? 0 : (x.partialRefunds || []).filter(r => r.status === 'succeeded')
-        .reduce((sum, r) => sum + Number(r.amount || 0), 0)), 0),
-    refundedBundleAddonsCents: payments.reduce((n, x) => n + (x.partialRefunds || [])
-      .filter(r => r.status === 'succeeded').reduce((sum,r) => sum + Number(r.amount||0),0), 0),
+    ...paymentRevenueSummary(payments),
     activeAddons: entitlements.filter((x) => x.status === 'active').length,
     checkins: checkins.length
   };

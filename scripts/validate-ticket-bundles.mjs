@@ -118,7 +118,7 @@ try {
     'The ticket receipt must not precede bundled entitlement issuance.');
   for (const term of ['addonCatalog(', 'publicAddon', 'addons:']) assert.ok(access.includes(term));
   for (const term of [
-    'admissionPriceCents ?? x.amountTotal', 'addonSubtotalCents || 0',
+    'paymentRevenueSummary(payments)',
     'setBundledAddonStatus(', 'BUNDLE_REFUND_REVIEW'
   ]) assert.ok(admin.includes(term), 'Admin reporting/refund invariant missing: ' + term);
   for (const term of ['Selected add-ons:', 'Admission subtotal:', 'Add-on subtotal:', 'Total paid:'])
