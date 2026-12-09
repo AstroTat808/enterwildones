@@ -81,6 +81,7 @@ jobs:
           node scripts/rehearse-vip-upgrades.mjs
           node scripts/validate-vip-reporting.mjs
           node scripts/validate-aureva-insights.mjs
+          node scripts/validate-cycle-financials.mjs
 
   launch-readiness:
     name: Release · Launch Readiness

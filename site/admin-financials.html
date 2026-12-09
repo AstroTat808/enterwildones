@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#080808"><title>Four Realms · Financial Dashboard</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css"><link rel="stylesheet" href="/assets/css/admin-readiness.css"><link rel="stylesheet" href="/assets/css/admin-navigation.css"><link rel="stylesheet" href="/assets/css/admin-financials.css"><script src="/assets/js/branding.js" defer></script></head>
+<body data-realm="cycle" class="admin-cinematic"><a class="skip-link" href="#main">Skip to content</a><div class="ambient" aria-hidden="true"></div><header class="topbar"><a class="brand" href="/" aria-label="Enter Wild Ones home"><span class="brand-label">ENTER WILD ONES<span>FINANCE</span></span></a><!-- admin-navigation -->
+<nav class="desktop-nav" aria-label="Admin shortcuts">
+<a href="/admin/overview">Dashboard</a>
+<a href="/admin/operations">Operations</a>
+<a href="/admin/passport-identity">Identity Repair</a>
+</nav>
+<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
+<nav aria-label="Master admin pages">
+<div><strong>Guest management</strong>
+<a href="/admin/overview">Master Dashboard</a>
+<a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/operations">Guest Operations</a>
+<a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/email">Email Health</a>
+<a href="/admin/packages">Package Reporting</a>
+<a href="/admin/financials" aria-current="page">Four Realms Financials</a>
+<a href="/admin/wallet">Wallet Activity</a>
+</div>
+<div><strong>Event operations</strong>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/event-day">Event Day Readiness</a>
+<a href="/admin/live">Live Festival Dashboard</a>
+<a href="/admin/aureva-insights">AUREVA Sales &amp; VIP Roster</a>
+</div>
+<div><strong>Waivers &amp; incidents</strong>
+<a href="/admin/waivers">Waiver Center</a>
+<a href="/admin/waiver-archive">Waiver Archive</a>
+<a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
+<a href="/admin/incidents">Incident Register</a>
+</div>
+<div><strong>Staff &amp; site</strong>
+<a href="/check-in">Gate Check-In</a>
+<a href="/bar">Bartender Console</a>
+<a href="/">Public Site</a>
+</div>
+</nav></details>
+<!-- /admin-navigation --></header>
+<main id="main" class="admin-shell finance-shell"><section class="admin-hero"><p class="eyebrow">ENTER WILD ONES · CYCLE FINANCE</p><h1>Four Realms.<br>Financial Intelligence.</h1><p class="lede">Compare recorded receipts and entered-cost profitability across the 2027 cycle.</p><nav class="admin-links" aria-label="Finance shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/aureva-insights#profitability">AUREVA profitability</a><a href="/admin/operations">Payment reconciliation</a></nav></section>
+<div class="finance-refresh"><button class="button ghost" id="finance-refresh" type="button">Refresh receipts</button><label><input type="checkbox" id="finance-auto" checked> Refresh every 60 seconds while visible</label><p id="finance-status" role="status" aria-live="polite">Loading authenticated cycle receipts…</p></div>
+<div id="finance-data" hidden>
+<section class="finance-panel" aria-labelledby="receipts-heading"><p class="eyebrow">RECORDED PAYMENT ACTIVITY</p><h2 id="receipts-heading">Cycle receipts</h2><p class="muted">Canonical live USD payment records in Enter Wild Ones only, net of recorded settled refunds, before processor fees and taxes. VIP is a subset of receipts, never additional revenue. Sandbox, unresolved, incomplete and duplicate-refunded payments are excluded. These are not Stripe payout, bank or final accounting balances. NOCTURNE 2026 and external sales are outside this cycle.</p><div id="cycle-receipts" class="finance-metrics"></div><p id="finance-review" role="status"></p><h3>Recorded receipts by realm</h3><div id="realm-bars" class="finance-bars"></div></section>
+<section class="finance-panel" aria-labelledby="compare-heading"><h2 id="compare-heading">Realm financial comparison</h2><p class="muted">Entered-cost contribution is recorded receipts less your manually entered incurred costs. Projected profit includes future gross receipts and future costs; per-realm results exclude shared cycle overhead. No expense assumptions are verified or saved. Enter explicit zeros where appropriate and confirm your inputs before comparison.</p><div id="realm-comparison" class="finance-comparison"></div><div id="realm-budgets" class="finance-budgets"></div></section>
+<section class="finance-panel" aria-labelledby="shared-heading"><h2 id="shared-heading">Shared cycle costs</h2><p class="muted">Enter shared marketing, equipment or administration expenses once here; exclude them from individual realm budgets. Amounts are manual USD assumptions.</p><form id="shared-form" autocomplete="off"><div class="finance-input-grid"><label>Incurred shared costs<input id="shared-incurred" type="number" min="0" max="1000000" step="0.01" required inputmode="decimal"></label><label>Remaining shared costs<input id="shared-remaining" type="number" min="0" max="1000000" step="0.01" required inputmode="decimal"></label></div><label class="finance-confirm"><input id="shared-confirm" type="checkbox" required> Shared expenses are not already included in the realm budgets.</label><div class="finance-actions"><button class="button" type="submit">Apply shared costs</button><button id="clear-shared-costs" class="button ghost" type="button">Clear shared costs</button></div></form><p id="shared-status" role="status">Not entered.</p></section>
+<section class="finance-panel" aria-labelledby="profit-heading"><p class="eyebrow">PLANNING ONLY · NOT AN ACCOUNTING REPORT</p><h2 id="profit-heading">Consolidated cycle profitability</h2><p id="cycle-profit-status" role="status">Complete and confirm all four realm budgets and shared expenses.</p><div id="cycle-profit" class="finance-metrics"></div><p class="muted">Results exclude income taxes and unentered sales/costs. Projected fees are manually entered estimates. The dashboard does not allocate shared expenses to individual realms, save expenses, or predict sales for unpriced events.</p></section>
+</div><noscript><p>JavaScript is required for private cycle reporting.</p></noscript></main><script type="module" src="/assets/js/admin-financials.js"></script></body></html>

@@ -222,6 +222,8 @@ jobs:
         run: python scripts/verify_passport_purchase.py --browser ${{ matrix.browser }}
       - name: Verify AUREVA insights search, capacity, refunds and refresh
         run: python scripts/verify_aureva_insights.py --browser ${{ matrix.browser }}
+      - name: Verify Four Realms financial comparison and budget inputs
+        run: python scripts/verify_cycle_financials.py --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -231,6 +233,7 @@ jobs:
             visual-regression-results/masthead-geometry-${{ matrix.browser }}.json
             visual-regression-results/passport-purchase-${{ matrix.browser }}
             visual-regression-results/aureva-insights-${{ matrix.browser }}
+            visual-regression-results/cycle-financials-${{ matrix.browser }}
           retention-days: 14
           if-no-files-found: error
 

@@ -86,6 +86,11 @@
   status = 200
 
 [[redirects]]
+  from = "/admin/financials"
+  to = "/admin-financials.html"
+  status = 200
+
+[[redirects]]
   from = "/admin/overview"
   to = "/admin-overview.html"
   status = 200
