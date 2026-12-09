@@ -17,6 +17,5 @@ if (!info.isFile() || info.size < 10000) {
 
 console.log(`Prepared html5-qrcode browser bundle (${info.size} bytes).`);
 
-// Capture Netlify's build-provided commit, never a client-supplied SHA.
-const buildSha=process.env.NETLIFY==='true'&&process.env.CONTEXT==='production'&&/^[a-f0-9]{40}$/.test(process.env.COMMIT_REF||'')?process.env.COMMIT_REF:'';
-await writeFile(new URL('../netlify/functions/_published-build.mjs',import.meta.url),'export const PUBLISHED_BUILD_SHA = '+JSON.stringify(buildSha)+';\n');
+// Synthetic builds and all tests must start with an inactive production marker.
+await writeFile(new URL('../netlify/functions/_published-build.mjs',import.meta.url),"export const PUBLISHED_BUILD_SHA = '';\n");
