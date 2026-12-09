@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-import {cycleFinancials} from '../netlify/functions/_cycle-financials.mjs';
+registerHooks({resolve(specifier,context,next){if(specifier==='@netlify/blobs')return{url:'data:text/javascript,'+encodeURIComponent('export const getStore=()=>globalThis.__cycleBlob();export const getDeployStore=getStore;'),shortCircuit:true};return next(specifier,context);}});
+const {cycleFinancials}=await import('../netlify/functions/_cycle-financials.mjs');
 import {listEvents,CYCLE_ID} from '../netlify/functions/_events.mjs';
 import {BUDGET_FIELDS,readRealmBudget,readSharedBudget,realmResult,cycleResult,validFinanceSnapshot} from '../site/assets/js/cycle-finance.mjs';
 const ids=listEvents({includeHidden:true}).map(e=>e.eventId);
@@ -42,7 +43,6 @@ globalThis.__cycleBlob=()=>({
   list({prefix,paginate}){calls.push(['list',prefix]);assert.equal(paginate,true);const keys=[...map.keys()].filter(k=>k.startsWith(prefix));return(async function*(){for(let i=0;i<keys.length;i+=2)yield{blobs:keys.slice(i,i+2).map(key=>({key}))};})();},
   async get(key){calls.push(['get',key]);return key===missing?null:map.get(key)??null;}
 });
-registerHooks({resolve(specifier,context,next){if(specifier==='@netlify/blobs')return{url:'data:text/javascript,'+encodeURIComponent('export const getStore=()=>globalThis.__cycleBlob();export const getDeployStore=getStore;'),shortCircuit:true};return next(specifier,context);}});
 globalThis.Netlify={context:{deploy:{context:'production'}}};process.env.WILDONES_ADMIN_SESSION_SECRET='local-financials-rehearsal-not-a-production-secret';
 globalThis.fetch=async()=>{throw Error('No provider calls allowed');};
 const {createAdminSession}=await import('../netlify/functions/_admin-auth.mjs');const handler=(await import('../netlify/functions/admin-financials.mjs')).default;
