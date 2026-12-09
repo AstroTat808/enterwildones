@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#020203"><title>AUREVA · Sales &amp; VIP Roster</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css"><link rel="stylesheet" href="/assets/css/admin-readiness.css"><link rel="stylesheet" href="/assets/css/admin-navigation.css"><link rel="stylesheet" href="/assets/css/admin-aureva-insights.css"><script src="/assets/js/branding.js" defer></script></head>
+<body data-realm="cycle" class="admin-cinematic"><a class="skip-link" href="#main">Skip to content</a><div class="ambient" aria-hidden="true"></div><header class="topbar"><a class="brand" href="/" aria-label="Enter Wild Ones home"><span class="brand-label">ENTER WILD ONES<span>OPERATIONS</span></span></a><!-- admin-navigation -->
+<nav class="desktop-nav" aria-label="Admin shortcuts">
+<a href="/admin/overview">Dashboard</a>
+<a href="/admin/operations">Operations</a>
+<a href="/admin/passport-identity">Identity Repair</a>
+</nav>
+<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
+<nav aria-label="Master admin pages">
+<div><strong>Guest management</strong>
+<a href="/admin/overview">Master Dashboard</a>
+<a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/operations">Guest Operations</a>
+<a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/email">Email Health</a>
+<a href="/admin/packages">Package Reporting</a>
+<a href="/admin/wallet">Wallet Activity</a>
+</div>
+<div><strong>Event operations</strong>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/event-day">Event Day Readiness</a>
+<a href="/admin/live">Live Festival Dashboard</a>
+<a href="/admin/aureva-insights" aria-current="page">AUREVA Sales &amp; VIP Roster</a>
+</div>
+<div><strong>Waivers &amp; incidents</strong>
+<a href="/admin/waivers">Waiver Center</a>
+<a href="/admin/waiver-archive">Waiver Archive</a>
+<a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
+<a href="/admin/incidents">Incident Register</a>
+</div>
+<div><strong>Staff &amp; site</strong>
+<a href="/check-in">Gate Check-In</a>
+<a href="/bar">Bartender Console</a>
+<a href="/">Public Site</a>
+</div>
+</nav></details>
+<!-- /admin-navigation --></header>
+<main id="main" class="admin-shell">
+<section class="admin-hero"><p class="eyebrow">REALM I · COMMAND INTELLIGENCE</p><h1>AUREVA<br>Live Insights.</h1><p class="lede">Production sales, reconciled admission capacity and guest-level VIP benefits.</p><nav class="admin-links" aria-label="Insights shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/operations">Guest Operations &amp; Refunds</a><a href="/admin/launch">Launch Control</a><a href="#vip-roster">VIP Roster</a></nav></section>
+<div class="insights-refresh"><button id="refresh-insights" class="button ghost" type="button">Refresh now</button><label for="auto-refresh"><input id="auto-refresh" type="checkbox" checked> Refresh every 30 seconds while visible</label><p id="insights-status" role="status" aria-live="polite">Verifying production reporting…</p></div>
+<div id="insights-data" hidden>
+<section class="insight-panel" aria-labelledby="capacity-heading"><p class="eyebrow">Admission control</p><h2 id="capacity-heading">Capacity &amp; active release</h2><p id="inventory-note" class="muted"></p><div id="capacity-metrics" class="insight-grid"></div><div id="capacity-track" class="capacity-track" role="img" aria-label="Admission capacity" hidden><span id="issued-bar"></span><span id="held-bar"></span></div><p id="capacity-legend" class="muted"></p><p id="current-release"></p><p id="sales-state"></p></section>
+<section class="insight-panel" aria-labelledby="revenue-heading"><p class="eyebrow">Live payment records</p><h2 id="revenue-heading">Sales &amp; net revenue</h2><p class="muted">Recorded live USD Stripe payments only. Net of settled refunds, before processor fees and taxes; excludes disputed and ambiguous payments. VIP revenue is a subset, not extra revenue. Gross order counts include refunded orders.</p><div id="revenue-metrics" class="insight-grid"></div></section>
+<section class="insight-panel" aria-labelledby="tier-heading"><h2 id="tier-heading">Admission sales by release</h2><p class="muted">Original checkout snapshots determine the tier. No historical transaction is repriced. Separately purchased upgrades are reported above, not counted as admission orders.</p><div id="tier-cards" class="insight-grid tier-grid"></div><p id="tier-note" class="muted"></p></section>
+<section class="insight-panel" id="vip-roster" aria-labelledby="roster-heading"><p class="eyebrow">VIP operations</p><h2 id="roster-heading">VIP guest roster</h2><p class="muted">Search by guest name, email or ticket ID. Expand a guest to inspect verified Neon drink balances, late checkout and recorded refund history. Read-only; manage changes in Guest Operations.</p><div id="roster-metrics" class="insight-grid"></div><div class="roster-filters"><label for="vip-search">Search guests<input id="vip-search" type="search" placeholder="Name, email, ticket ID" autocomplete="off"></label><label for="vip-filter">VIP status<select id="vip-filter"><option value="all">All VIP history</option><option value="active">Active VIP</option><option value="inactive">Inactive / refunded</option><option value="review">Needs review</option><option value="ledger">Drink ledger needs review</option></select></label><button type="button" class="button ghost" id="clear-vip-filter">Clear filters</button></div><p id="roster-count" role="status"></p><div id="roster-list"></div></section>
+</div><noscript><p>JavaScript is required for authorized, live reporting.</p></noscript></main><script src="/assets/js/admin-aureva-insights.js" defer></script></body></html>

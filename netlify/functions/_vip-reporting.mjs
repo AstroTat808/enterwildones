@@ -7,7 +7,7 @@ export function isLivePayment(p){
   return /^cs_live_[A-Za-z0-9_]+$/.test(String(p?.paymentId||''))&&p.currency==='usd'&&
     /^pi_[A-Za-z0-9_]+$/.test(String(p.stripePaymentIntentId||''))&&confirmedStates.has(p.status);
 }
-function canonicalPayments(payments){
+export function canonicalPayments(payments){
   const byId=new Map();
   for(const p of payments||[]){
     if(!isLivePayment(p))continue;
@@ -25,7 +25,7 @@ export function settledItemRefundCents(payment){
   }
   return [...unique.values()].reduce((sum,n)=>sum+n,0);
 }
-function reviewRequired(p){
+export function reviewRequired(p){
   return ['disputed','refund_pending','refund_review'].includes(p.status)||
     Boolean(p.unallocatedRefund&&p.status!=='refunded')||
     Boolean(p.status==='paid'&&p.partialRefund&&!Number.isSafeInteger(p.settledRefundCents)&&!(p.partialRefunds||[]).length);

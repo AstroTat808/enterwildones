@@ -265,7 +265,7 @@ export async function commissionAdmissionInventory({ eventId, tickets, expiresAt
   });
 }
 
-export async function getAdmissionInventory(eventId) {
+export async function getAdmissionInventory(eventId, { initialize = true } = {}) {
   requireEvent(eventId);
   const configuredCapacity = admissionCapacity(eventId);
   const empty = {
@@ -278,7 +278,7 @@ export async function getAdmissionInventory(eventId) {
   try {
     // Initialize the capacity row only after migration 003 is installed.
     // This does not issue a ticket or open sales.
-    await withLockedEvent(eventId, true, async () => true);
+    if (initialize) await withLockedEvent(eventId, true, async () => true);
     pool = connection();
     const r = await pool.query(
       "SELECT c.capacity, c.commissioned, COUNT(r.invitation_id) FILTER (WHERE r.status='held')::integer AS held, COUNT(r.invitation_id) FILTER (WHERE r.status='issued')::integer AS issued FROM wildones_event_capacity c LEFT JOIN wildones_admission_reservations r ON r.event_id=c.event_id WHERE c.event_id=$1 GROUP BY c.event_id,c.capacity,c.commissioned",

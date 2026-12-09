@@ -81,6 +81,11 @@
   status = 200
 
 [[redirects]]
+  from = "/admin/aureva-insights"
+  to = "/admin-aureva-insights.html"
+  status = 200
+
+[[redirects]]
   from = "/admin/overview"
   to = "/admin-overview.html"
   status = 200
