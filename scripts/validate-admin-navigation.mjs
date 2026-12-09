@@ -45,6 +45,8 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
 assert.ok(expected.has('/admin/launch-history'));
+assert.ok(expected.has('/admin/commissioning'));
+assert.match(pages.get('/admin/commissioning'), /Operation First Light/);
 for (const [route, html] of pages) {
   const menu = html.match(/<nav aria-label="Master admin pages">([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(menu, 'Missing admin menu on ' + route);

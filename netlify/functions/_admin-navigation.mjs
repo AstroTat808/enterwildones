@@ -14,6 +14,7 @@ const groups = [
   ]],
   ['Event operations', [
     ['/admin/launch', 'Launch Control'],
+    ['/admin/commissioning', 'Commissioning Wizard'],
     ['/admin/launch-history', 'Launch History'],
     ['/admin/rehearsal', 'Rehearsal Checklist'],
     ['/admin/event-day', 'Event Day Readiness'],
