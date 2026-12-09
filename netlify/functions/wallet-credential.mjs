@@ -3,7 +3,7 @@ import { blobStore } from './_blob-store.mjs';
 import { STORES,eventKey } from './_stores.mjs';
 import { getEvent } from './_events.mjs';
 import { loadTicket } from './_payments.mjs';
-import { readPassportSession } from './_passport-auth.mjs';
+import { readVerifiedPassportSession } from './_passport-auth.mjs';
 import { sameOrigin } from './_security.mjs';
 import { json,readBody } from './_response.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
@@ -15,7 +15,7 @@ import { recordWalletActivity } from './_wallet-activity.mjs';
 export default async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
-  const session=readPassportSession(req);
+  const session=await readVerifiedPassportSession(req);
   if(!session)return json({error:'Sign in to your Passport first.'},401);
   let body;
   try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}

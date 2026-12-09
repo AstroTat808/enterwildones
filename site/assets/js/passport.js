@@ -5,7 +5,8 @@
   const realmClass=realm=>['light','balance','fire','night'].includes(realm)?'realm-'+realm:'realm-cycle';
   let widget=null,securityPromise=null,records=[],activeUserId='',pendingUnlockRealms=[],pendingMasterUnlock=false;
   const refreshInterval=5000,refreshWindow=120000,requestTimeout=15000;
-  let selectedRealm='cycle',renderedSnapshot='',filterSnapshot='';
+  let selectedRealm='cycle',renderedSnapshot='',filterSnapshot='',member=null;
+  const completedRealm=x=>x.cycleCompleted??x.checkedIn;
   let refreshTimer=null,refreshDeadline=0,loadPromise=null,loadController=null,loadSequence=0,lastLoadStarted=0;
   let pageActive=true,signingOut=false;
   const api=()=>window.turnstile&&typeof window.turnstile.render==='function'?window.turnstile:null;
@@ -14,6 +15,7 @@
     if(securityPromise)return securityPromise;
     securityPromise=(async()=>{
       const r=await fetch('/api/passport/config'),d=await r.json();
+      q('#passwordLoginControls').hidden=d.passwordEnabled!==true;
       if(!r.ok||!d.turnstileSiteKey)throw new Error('Passport sign-in is not configured yet.');
       if(!api())await new Promise((resolve,reject)=>{
         const s=document.createElement('script');
@@ -64,6 +66,7 @@
   }
 
   function stateInfo(x){
+    if(x.grandfathered)return {label:'REALM IV · FOUNDING CREDIT',kind:'complete'};
     if(x.checkedIn)return {label:'REALM COMPLETED',kind:'complete'};
     if(x.ticket?.status==='checked_in')return {label:'REALM COMPLETED',kind:'complete'};
     if(x.ticket?.status==='paid')return {label:'TICKET PURCHASED',kind:'active'};
@@ -86,26 +89,26 @@
     try{localStorage.setItem(completionStorageKey(userId),JSON.stringify(snapshot));}catch{}
   }
   function currentCompletionSnapshot(){
-    return Object.fromEntries(records.map(x=>[x.event.slug,Boolean(x.checkedIn)]));
+    return Object.fromEntries(records.map(x=>[x.event.slug,Boolean(completedRealm(x))]));
   }
   function detectCompletionTransitions(userId){
     const previous=readCompletionSnapshot(userId);
     const current=currentCompletionSnapshot();
     const hasPrevious=previous&&typeof previous==='object'&&!Array.isArray(previous);
-    pendingUnlockRealms=hasPrevious?records.filter(x=>x.checkedIn&&previous[x.event.slug]===false).map(x=>x.event.slug):[];
+    pendingUnlockRealms=hasPrevious?records.filter(x=>completedRealm(x)&&previous[x.event.slug]===false).map(x=>x.event.slug):[];
     const wasCycleComplete=Boolean(hasPrevious&&records.length&&records.every(x=>previous[x.event.slug]===true));
-    const cycleComplete=Boolean(records.length>=4&&records.every(x=>x.checkedIn));
+    const cycleComplete=Boolean(records.length>=4&&records.every(x=>completedRealm(x)));
     pendingMasterUnlock=Boolean(hasPrevious&&!wasCycleComplete&&cycleComplete);
     writeCompletionSnapshot(userId,current);
   }
 
   function masterCycleCard(){
-    const completeCount=records.filter(x=>x.checkedIn).length;
-    const unlocked=records.length>=4&&records.every(x=>x.checkedIn);
+    const completeCount=records.filter(x=>completedRealm(x)).length;
+    const unlocked=records.length>=4&&records.every(x=>completedRealm(x));
     const status=unlocked?'MASTER CYCLE UNLOCKED':'LOCKED · '+completeCount+' / '+Math.max(records.length,4)+' REALMS COMPLETED';
     const realmMarks=records.map(x=>{
       const meta=window.WildOnesBrand?.meta(x.event.realm);
-      return '<span class="tx-meta-label" data-brand-realm="'+esc(x.event.realm)+'" data-complete="'+String(Boolean(x.checkedIn))+'"><i>'+esc(meta?.roman||'•')+'</i>'+esc(x.event.name)+'</span>';
+      return '<span class="tx-meta-label" data-brand-realm="'+esc(x.event.realm)+'" data-complete="'+String(Boolean(completedRealm(x)))+'"><i>'+esc(meta?.roman||'•')+'</i>'+esc(x.event.name)+'</span>';
     }).join('');
     return '<article class="passport-card passport-master-card" data-brand-realm="cycle" data-passport-state="'+(unlocked?'complete':'locked')+'" data-master-cycle="'+(unlocked?'unlocked':'locked')+'"><div class="passport-card-topline"><span class="passport-roman">∞</span><span class="passport-credential-label tx-meta-label">MASTER CYCLE CREDENTIAL</span><span class="realm-chip realm-cycle tx-meta-label">REALM V · COMPLETION</span></div><img class="passport-card-logo passport-master-logo" src="'+esc(window.WildOnesBrand.asset('cycle'))+'" alt="Enter Wild Ones - The Four Realms" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title">MASTER CYCLE</h2><strong class="passport-state tx-meta-label">'+esc(status)+'</strong><p class="passport-card-tagline tx-body">'+(unlocked?'All four realms are complete. The cycle is whole, and this credential records the full journey.':'Complete all four realm credentials to awaken the Master Cycle.')+'</p><div class="passport-master-realms" aria-label="Master Cycle realm completion">'+realmMarks+'</div><div class="passport-master-seal"><strong>∞</strong><span class="tx-body">'+(unlocked?'Credential earned · The cycle remembers.':'Complete every realm to unlock this prestige credential.')+'</span></div></article>';
   }
@@ -193,7 +196,7 @@
     const event=x.event;
     const eventName=esc(event.name);
     const explore='<a class="button ghost passport-explore-cta" href="'+esc(event.routes.event)+'">Explore the Realm</a>';
-    const redeemed=x.invitation?.status==='redeemed'&&!x.ticket;
+    const redeemed=(x.invitation?.status==='redeemed'||x.memberAccess)&&!x.ticket;
     if(redeemed){
       const allowed=x.purchaseAvailable===true;
       const statusId='passport-purchase-help-'+esc(event.slug);
@@ -237,7 +240,7 @@
     });
     if(selected==='cycle'){
       const master=masterCycleCard();
-      const unlocked=records.length>=4&&records.every(x=>x.checkedIn);
+      const unlocked=records.length>=4&&records.every(x=>completedRealm(x));
       if(unlocked)realmCards.unshift(master);else realmCards.push(master);
     }
     q('#realms').innerHTML=realmCards.join('');
@@ -321,7 +324,7 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,cycle:d.cycle,realms:d.realms});
+    const snapshot=JSON.stringify({user:d.user,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;
@@ -330,7 +333,17 @@
     const focused=focusedCredentialAction();
     if(activeUserId&&userId!==activeUserId)selectedRealm='cycle';
     activeUserId=userId;
-    records=d.realms;
+    records=d.realms;member=d.membership||null;
+    q('#passwordEnroll').hidden=d.passwordEnrollmentAvailable!==true;
+    const endorsementForm=q('#endorsementForm'),endorsementEvent=q('#endorsementEvent');
+    const openEvents=d.realms.filter(r=>r.event.ticketSalesOpen&&Date.parse(r.event.startsAt)>Date.now());
+    const canEndorse=Boolean(member?.complete&&member.rewards?.endorsements?.some(r=>r.state==='available'||r.state==='reserved')&&openEvents.length);
+    endorsementForm.hidden=!canEndorse;
+    const selectedEndorsement=endorsementEvent.value;
+    endorsementEvent.replaceChildren(...openEvents.map(r=>{const option=document.createElement('option');option.value=r.event.eventId;option.textContent=r.event.name;return option;}));
+    if(openEvents.some(r=>r.event.eventId===selectedEndorsement))endorsementEvent.value=selectedEndorsement;
+    const membershipCard=q('#membershipCredential');
+    if(membershipCard){membershipCard.hidden=!member;membershipCard.dataset.tier=member?.tier||'';q('#membershipTier').textContent=member?.tier||'';q('#foundingCredential').hidden=!member?.founding;q('#membershipDetail').textContent=member?.complete?('Master Cycle completed · '+(member.rewards?.credits?.some(x=>x.state==='available')?'$20 admission credit available':'$20 reward '+(member.rewards?.credits?.[0]?.state||'pending'))+' · endorsement '+(member.rewards?.endorsements?.[0]?.state||'pending')):member?.grandfatheredNight?'Founding NOCTURNE 2026 attendance counts toward your first Master Cycle.':member?.trusted?'Verified member · direct purchase access when sales open.':'Attend your first event to unlock member access.';}
     renderedSnapshot=snapshot;
     detectCompletionTransitions(activeUserId);
     login.hidden=true;account.hidden=false;
@@ -349,6 +362,9 @@
 
   function clearAccount(){
     try{localStorage.removeItem('wildones-wallet-offline-v1');}catch{}
+    q('#endorsementForm').hidden=true;q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;
+    q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
+    member=null;if(q('#membershipCredential'))q('#membershipCredential').hidden=true;
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
     pendingUnlockRealms=[];pendingMasterUnlock=false;refreshDeadline=0;
     q('#realms').replaceChildren();q('#realmFilter').replaceChildren();
@@ -411,6 +427,22 @@
     finally{b.disabled=false;if(api()&&widget!==null)api().reset(widget);}
   });
 
+  q('#passwordSignIn').addEventListener('click',async e=>{
+    const button=e.currentTarget,email=q('#email'),password=q('#passportPassword');if(!email.reportValidity()||!password.value)return;button.disabled=true;q('#send').disabled=true;
+    try{await security();const token=widget!==null&&api()?api().getResponse(widget):'';if(!token)throw Error('Complete the security verification.');const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',email:email.value,password:password.value,turnstileToken:token})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed.');location.reload();}
+    catch(err){status.textContent=err.message||'Sign-in failed.';}finally{password.value='';button.disabled=false;q('#send').disabled=false;if(api()&&widget!==null)api().reset(widget);}
+  });
+  q('#passwordEnroll').addEventListener('submit',async e=>{
+    e.preventDefault();const form=e.currentTarget,button=form.querySelector('button'),a=q('#newPassportPassword'),b=q('#confirmPassportPassword'),msg=q('#passwordEnrollStatus');
+    if(a.value!==b.value){msg.textContent='Passwords do not match.';return;}button.disabled=true;
+    try{const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'enroll',password:a.value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Password could not be saved.');msg.textContent='Password saved. You can now sign in without an email link.';button.textContent='Password saved';}
+    catch(err){msg.textContent=err.message;button.disabled=false;}finally{a.value='';b.value='';}
+  });
+  q('#endorsementForm').addEventListener('submit',async e=>{
+    e.preventDefault();const b=e.currentTarget.querySelector('button'),msg=q('#endorsementStatus');b.disabled=true;
+    try{const r=await fetch('/api/passport/endorsement',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:q('#endorsementEvent').value,email:q('#endorsementEmail').value.trim(),permission:q('#endorsementPermission').checked})}),d=await r.json();if(!r.ok)throw Error(d.error||'Endorsement unavailable.');msg.textContent=d.message;if(d.deliveryAccepted){q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;}await load();}
+    catch(err){msg.textContent=err.message;}finally{b.disabled=false;}
+  });
   q('#logout').addEventListener('click',async e=>{
     e.currentTarget.disabled=true;
     signingOut=true;stopRefresh(true);

@@ -89,7 +89,7 @@ assert.ok(client.indexOf("if(x.invitation&&x.invitation.status==='redeemed')")
   'Redeemed invitation must take precedence over merely approved application status.');
 
 for(const invariant of [
-  'readPassportSession','findRedeemedInvitationForUser','checkoutAllowed',
+  'readVerifiedPassportSession','findRedeemedInvitationForUser','checkoutAllowed',
   'sameOrigin','createInvitationAccess','inviteAccessCookie','maxTickets','purchaseCount'
 ]) assert.ok(access.includes(invariant),'Auth-gated Passport checkout lost: '+invariant);
 assert.match(passport, /purchaseAvailable=Boolean\(!ticket&&invitation/);
