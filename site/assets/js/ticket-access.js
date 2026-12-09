@@ -62,15 +62,6 @@ function renderCountdown(offer) {
     countdown.hidden = true;
     return;
   }
-  const both = vipTypes.every(type => catalog.some(item => item.addonType === type));
-  const fullPrice = offerPrice === null ? null : offerPrice + catalog.filter(item => vipTypes.includes(item.addonType)).reduce((sum, item) => sum + item.priceCents, 0);
-  vipOffer = both && offerPrice !== null && vip?.priceCents === fullPrice && fullPrice > offerPrice ? vip : null;
-  passOptions.hidden = !vipOffer;
-  if (vipOffer) {
-    vipPrice.textContent = money(vipOffer.priceCents);
-    vipDescription.textContent = `Admission, ${vipOffer.drinkCredits} drink credits, and late checkout / car camping until ${vipOffer.departureTime}.`;
-    document.querySelector('#standard-price').textContent = money(offerPrice);
-  }
   const target = Date.parse(offer.endsAt);
   countdown.hidden = false;
   const tick = () => {
@@ -142,6 +133,15 @@ function renderOptions(items, offer, vip) {
     .slice(0, 2) : [];
   for (const type of [...chosen]) {
     if (!catalog.some(item => item.addonType === type)) chosen.delete(type);
+  }
+  const both = vipTypes.every(type => catalog.some(item => item.addonType === type));
+  const fullPrice = offerPrice === null ? null : offerPrice + catalog.filter(item => vipTypes.includes(item.addonType)).reduce((sum, item) => sum + item.priceCents, 0);
+  vipOffer = both && offerPrice !== null && vip?.priceCents === fullPrice && fullPrice > offerPrice ? vip : null;
+  passOptions.hidden = !vipOffer;
+  if (vipOffer) {
+    vipPrice.textContent = money(vipOffer.priceCents);
+    vipDescription.textContent = `Admission, ${vipOffer.drinkCredits} drink credits, and late checkout / car camping until ${vipOffer.departureTime}.`;
+    document.querySelector('#standard-price').textContent = money(offerPrice);
   }
   admissionLabel.textContent = `${offer?.name || 'General'} admission`;
   options.replaceChildren(...catalog.map(createOption));
