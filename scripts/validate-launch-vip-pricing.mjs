@@ -5,7 +5,7 @@ const event='aureva-2026',phases=[{phase:1,name:'FIRST LIGHT RELEASE',priceCents
 const catalog=[{addonType:'drink_package',enabled:true,priceCents:7500,credits:6},{addonType:'late_stay',enabled:true,priceCents:2500,departureTime:'10:00 AM'}];
 for(const phase of phases){
  const v=launchVipPricing(event,schedule,phase,catalog);
- assert.equal(v.configured,true);assert.equal(v.current.phase,phase.phase);assert.equal(v.current.priceCents,phase.priceCents+10000);assert.deepEqual(v.phases.map(p=>p.priceCents),[15500,16500,17500]);assert.equal(v.current.drinkCredits,6);assert.equal(v.current.departureTime,'10:00 AM');
+ assert.equal(v.configured,true);assert.equal(v.current.phase,phase.phase);assert.equal(v.current.priceCents,phase.priceCents+10000);assert.deepEqual(v.phases.map(p=>p.priceCents),[15500,16500,17500]);assert.deepEqual(v.phases.map(p=>p.releaseName),phases.map(p=>p.name));assert.equal(v.current.drinkCredits,6);assert.equal(v.current.departureTime,'10:00 AM');
 }
 for(const [s,o,c] of [[{...schedule,complete:false},phases[0],catalog],[schedule,null,catalog],[schedule,{...phases[0],priceCents:1},catalog],[schedule,phases[0],catalog.slice(0,1)],[schedule,phases[0],[{...catalog[0],priceCents:100},catalog[1]]],[schedule,phases[0],[{...catalog[0],credits:5},catalog[1]]],[schedule,phases[0],[catalog[0],{...catalog[1],departureTime:'9:00 AM'}]],[schedule,phases[0],[catalog[0],{...catalog[1],priceCents:3000}]]]){
  const v=launchVipPricing(event,s,o,c);assert.equal(v.configured,false);assert.equal(v.current,null);assert.deepEqual(v.phases,[]);

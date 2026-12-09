@@ -584,6 +584,18 @@ def state_checks(page,case,width=None,browser_name="chromium"):
    page.locator('[data-tab="'+t+'"]').click(); page.wait_for_timeout(40)
    if not page.locator("#view"+t[0].upper()+t[1:]).is_visible():f.append("tab failed "+t)
  elif case.state=="command" and page.locator("#indicatorGrid > *").count()<3:f.append("command indicators missing")
+ if case.name=="admin-launch":
+  vip=page.locator("#vipPricingGrid .vip-commercial-card")
+  if vip.count()!=3:f.append("VIP commercial release cards missing")
+  else:
+   expected=[("$155.00","FIRST LIGHT RELEASE"),("$165.00","FULL RADIANCE"),("$175.00","ZENITH")]
+   for i,(price,label) in enumerate(expected):
+    if vip.nth(i).locator("strong").inner_text()!=price or label not in vip.nth(i).locator("small").inner_text():f.append("VIP release price or label mismatch")
+   if page.locator('#vipPricingGrid [data-current="true"]').count()!=1 or "CURRENT VIP PRICE" not in vip.first.inner_text():f.append("Current VIP release missing")
+   note=page.locator("#vipPricingNote").inner_text()
+   if "6 prepaid drink credits" not in note or "10:00 AM HST" not in note:f.append("VIP benefit details missing")
+   if not vip.evaluate_all("(cards)=>cards.every(c=>c.scrollWidth<=c.clientWidth+1)"):f.append("VIP pricing cards overflow")
+
  elif case.state=="check-in" and not page.locator("#gate").is_visible():f.append("gate console missing")
  elif case.state=="bar" and not page.locator("#bar").is_visible():f.append("bar console missing")
  if case.name in ("passport-login","apply-aureva","public-tickets"):
