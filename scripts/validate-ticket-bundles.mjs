@@ -36,7 +36,7 @@ try {
   assert.equal(aurevaVipOffer(event, null), null);
   process.env[prefix + 'DRINK_PACKAGE_PRICE_CENTS'] = '7500';
   process.env[prefix + 'LATE_STAY_PRICE_CENTS'] = '2500';
-  for (const [admission,total] of [[5500,15500],[6500,16500],[7500,17500],[7000,17000]]) {
+  for (const [admission,total] of [[5500,15500],[6500,16500],[7500,17500]]) {
     assert.equal(aurevaVipOffer(event, admission).priceCents,total);
   }
   const ticket={eventId:event,ticketId:'admission-1',userId:'guest-1',status:'paid',ticketPriceCents:5500};

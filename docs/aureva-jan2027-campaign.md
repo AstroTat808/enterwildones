@@ -21,7 +21,7 @@
 
 Use the **original AUREVA logo** (do not stretch or redraw), intense white-gold portal light, obsidian/black atmospheric background, refined warm gold foil-style typography, cinematic tropical mist. No other realm logos except a small original Enter Wild Ones lockup if desired. Avoid false ticket-availability badges. Portrait 1080×1350 for feed, vertical 1080×1920 for Story, and 1200×630 or 1920×1080 for Facebook landscape.
 
-**Mandatory information hierarchy:** AUREVA / REALM I · LIGHT; JAN 23, 2027; 7 PM–3 AM HST; Hawaiʻi Island · 21+; First Light $55 through Jan 9; Full Radiance $65 from Jan 10; optional Late Checkout $25 / Jan 24 · 3–10 AM; REQUEST PASSAGE · ENTERWILDONES.COM.
+**Mandatory information hierarchy:** AUREVA / REALM I · LIGHT; JAN 23, 2027; 7 PM–3 AM HST; Hawaiʻi Island · 21+; First Light $55 through Jan 9; Full Radiance $65 Jan 10–16; Zenith $75 Jan 17–23; optional Late Checkout $25 / Jan 24 · 3–10 AM; REQUEST PASSAGE · ENTERWILDONES.COM.
 
 ## Pre-launch: application collection (safe while sales are closed)
 
@@ -34,7 +34,7 @@ The first realm opens **Saturday, January 23, 2027**, on Hawaiʻi Island.
 🌟 **7:00 PM – 3:00 AM HST**
 
 **FIRST LIGHT — $55** through January 9, 11:59 PM HST.  
-**FULL RADIANCE — $65** beginning January 10.
+**FULL RADIANCE — $65** January 10–16. **ZENITH — $75** beginning January 17.
 
 🌙 **STAY FOR THE AFTERGLOW:** Optional Late Checkout / Car Camping **$25 per person** lets you remain until **10:00 AM Sunday, January 24**.
 
@@ -104,7 +104,7 @@ Already approved? Redeem your personal invitation at https://enterwildones.com/i
 
 AUREVA opens the first realm of Enter Wild Ones on **Saturday, January 23, 2027, from 7 PM to 3 AM HST** on Hawaiʻi Island.
 
-Our planned admission releases are **First Light $55 through January 9** and **Full Radiance $65 beginning January 10**.
+Our planned admission releases are **First Light $55 through January 9**, **Full Radiance $65 January 10–16**, and **Zenith $75 January 17–23**.
 
 The optional **$25 Late Checkout / Car Camping** add-on extends your experience until **10 AM on Sunday, January 24**.
 
