@@ -1,0 +1,44 @@
+.topbar > .desktop-nav { margin-left: auto }
+.topbar > .admin-directory { display: block; position: static; flex: 0 0 auto }
+.topbar > .admin-directory summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.topbar > .admin-directory nav {
+  position: absolute;
+  inset: 100% 0 auto auto;
+  box-sizing: border-box;
+  width: min(100%, 60rem);
+  max-height: calc(100vh - 100%);
+  max-height: calc(100dvh - 100%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+  padding: 1rem clamp(1rem, 3vw, 2rem);
+  background: #100f10;
+  border: 1px solid #524734;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.topbar > .admin-directory nav strong {
+  display: block;
+  padding: .5rem .4rem;
+  font: 600 .75rem/1.4 system-ui, sans-serif;
+  color: #dfc493;
+}
+.topbar > .admin-directory nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .35rem .4rem;
+  font: 500 .875rem/1.35 system-ui, sans-serif;
+  text-align: left;
+}
+.topbar > .admin-directory a[aria-current="page"] { text-decoration: underline }
+.topbar > .admin-directory :focus-visible { outline: 2px solid #efd092; outline-offset: -2px }

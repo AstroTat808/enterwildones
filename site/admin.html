@@ -12,35 +12,51 @@
   <link rel="stylesheet" href="/assets/css/admin-readiness.css">
   <link rel="stylesheet" href="/assets/css/admin-console.css">
   <script src="/assets/js/branding.js" defer></script>
-</head>
+<link rel="stylesheet" href="/assets/css/admin-navigation.css"></head>
 <body data-realm="cycle" class="admin-console-body">
   <div class="ambient" aria-hidden="true"></div>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Enter Wild Ones home">
       <span class="brand-label">ENTER WILD ONES<span>OPERATIONS</span></span>
     </a>
-    <nav class="desktop-nav" aria-label="Admin navigation">
-      <a href="/admin/overview">Dashboard</a>
-      <a href="/admin/operations">Operations</a>
-      <a href="/admin/event-day">Event Day</a>
-      <a href="/admin/live">Live</a>
-      <a href="/admin/launch">Launch</a>
-      <a href="#" id="logoutLink">Sign Out</a>
-    </nav>
-    <details class="mobile-menu">
-      <summary>MENU</summary>
-      <nav aria-label="Mobile admin navigation">
-        <a href="/admin/overview">Master Dashboard</a>
-        <a href="/admin/operations">Operations</a>
-        <a href="/admin/packages">Packages</a>
-        <a href="/admin/event-day">Event Day Ready</a>
-        <a href="/admin/live">Live Festival Dashboard</a>
-        <a href="/admin/launch">Launch Readiness</a>
-        <a href="/admin/rehearsal">Rehearsal Checklist</a>
-        <a href="/">Public Site</a>
-      </nav>
-    </details>
-  </header>
+    <!-- admin-navigation -->
+<nav class="desktop-nav" aria-label="Admin shortcuts">
+<a href="/admin/overview">Dashboard</a>
+<a href="/admin/operations">Operations</a>
+<a href="/admin/passport-identity">Identity Repair</a>
+</nav>
+<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
+<nav aria-label="Master admin pages">
+<div><strong>Guest management</strong>
+<a href="/admin/overview">Master Dashboard</a>
+<a href="/admin" aria-current="page">Applications &amp; Invites</a>
+<a href="/admin/operations">Guest Operations</a>
+<a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/email">Email Health</a>
+<a href="/admin/packages">Package Reporting</a>
+<a href="/admin/wallet">Wallet Activity</a>
+</div>
+<div><strong>Event operations</strong>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/event-day">Event Day Readiness</a>
+<a href="/admin/live">Live Festival Dashboard</a>
+</div>
+<div><strong>Waivers &amp; incidents</strong>
+<a href="/admin/waivers">Waiver Center</a>
+<a href="/admin/waiver-archive">Waiver Archive</a>
+<a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
+<a href="/admin/incidents">Incident Register</a>
+</div>
+<div><strong>Staff &amp; site</strong>
+<a href="/check-in">Gate Check-In</a>
+<a href="/bar">Bartender Console</a>
+<a href="/">Public Site</a>
+<a href="#" id="logoutLink">Sign Out</a>
+</div>
+</nav></details>
+<!-- /admin-navigation -->
+</header>
 
   <main class="admin-console-shell">
     <section id="loginPanel" class="admin-login-card" aria-labelledby="admin-login-title">

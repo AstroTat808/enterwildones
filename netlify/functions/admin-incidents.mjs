@@ -1,3 +1,4 @@
+import { adminDirectory, adminDirectoryStyles } from './_admin-navigation.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './_admin-auth.mjs';
 import { sameOrigin } from './_security.mjs';
@@ -15,7 +16,7 @@ const ticketPattern=/^WLD-[A-Z]{3}-TKT-[A-F0-9]{16}$/;
 const categorySet=new Set(['injury','medical_assistance','property_damage','safety_hazard','security','weather','other']);
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow,noarchive','X-Content-Type-Options':'nosniff'};
 const style='body{background:#100d08;color:#fffaf0;font:16px/1.6 system-ui;margin:0}main{max-width:960px;margin:auto;padding:24px}a{color:#e8c78b}label{display:block;margin:14px 0}input,select,textarea,button{font:inherit;padding:10px;max-width:100%;box-sizing:border-box}textarea,input:not([type=hidden]){display:block;width:100%}textarea{min-height:100px}.card{padding:18px;border:1px solid #69563b;border-radius:10px;margin:18px 0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{cursor:pointer}.notice{border-left:3px solid #d9ad5b;padding:12px}';
-function page(title,body){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title><style>'+style+'</style></head><body><main><nav><a href="/admin/overview">Master Admin</a> · <a href="/admin/waivers">Waivers</a> · <a href="/admin/incidents">Incidents</a></nav><h1>'+esc(title)+'</h1>'+body+'</main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function page(title,body){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title><style>'+style+''+adminDirectoryStyles+'</style></head><body><main>'+adminDirectory('/admin/incidents')+'<h1>'+esc(title)+'</h1>'+body+'</main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 const scope=(eventId,incidentId)=>'incidents/'+eventId+'/'+incidentId;
 const baseKey=(eventId,incidentId)=>eventKey(eventId,incidentId);
 const urlFor=(eventId,incidentId,format='')=>'/admin/incidents?'+new URLSearchParams({eventId,incidentId,...(format?{format}:{})});

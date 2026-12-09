@@ -2,10 +2,46 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><title>Email Health · ENTER WILD ONES</title>
 <link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css">
-<link rel="stylesheet" href="/assets/css/admin-operations.css"></head>
+<link rel="stylesheet" href="/assets/css/admin-operations.css"><link rel="stylesheet" href="/assets/css/admin-navigation.css"></head>
 <body class="ops-page" data-realm="light"><div class="ambient"></div>
 <header class="topbar"><a class="brand" href="/admin/overview"><span class="brand-label">ENTER WILD ONES<span>EMAIL DELIVERY</span></span></a>
-<nav class="desktop-nav"><a href="/admin/overview">Dashboard</a><a href="/admin/operations">Operations</a><a href="/admin/launch">Launch Control</a></nav></header>
+<!-- admin-navigation -->
+<nav class="desktop-nav" aria-label="Admin shortcuts">
+<a href="/admin/overview">Dashboard</a>
+<a href="/admin/operations">Operations</a>
+<a href="/admin/passport-identity">Identity Repair</a>
+</nav>
+<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
+<nav aria-label="Master admin pages">
+<div><strong>Guest management</strong>
+<a href="/admin/overview">Master Dashboard</a>
+<a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/operations">Guest Operations</a>
+<a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/email" aria-current="page">Email Health</a>
+<a href="/admin/packages">Package Reporting</a>
+<a href="/admin/wallet">Wallet Activity</a>
+</div>
+<div><strong>Event operations</strong>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/event-day">Event Day Readiness</a>
+<a href="/admin/live">Live Festival Dashboard</a>
+</div>
+<div><strong>Waivers &amp; incidents</strong>
+<a href="/admin/waivers">Waiver Center</a>
+<a href="/admin/waiver-archive">Waiver Archive</a>
+<a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
+<a href="/admin/incidents">Incident Register</a>
+</div>
+<div><strong>Staff &amp; site</strong>
+<a href="/check-in">Gate Check-In</a>
+<a href="/bar">Bartender Console</a>
+<a href="/">Public Site</a>
+</div>
+</nav></details>
+<!-- /admin-navigation -->
+</header>
 <main class="ops-shell"><section class="ops-hero"><p class="eyebrow">WILD ONES · DELIVERY INTELLIGENCE</p>
 <h1>EMAIL<br><em>HEALTH.</em></h1><p>Provider-confirmed delivery, failures and pending retries. API acceptance alone is not delivery.</p></section>
 <section id="loginNote" class="panel"><h2>Administrator sign-in required</h2><p>Authenticate through the existing admin console to view protected email reports.</p><a class="button" href="/admin">Admin Sign-In</a></section>
