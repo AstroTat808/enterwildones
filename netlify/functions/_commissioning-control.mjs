@@ -1,0 +1,226 @@
+// Production-only read-only evidence collection and guarded sandbox void workflow.
+import { Pool } from '@neondatabase/serverless';
+import { createHash } from 'node:crypto';
+import { env } from './_env.mjs';
+import { blobStore } from './_blob-store.mjs';
+import { STORES,eventKey,emailIndexKey,normalizedEmail } from './_stores.mjs';
+import { admissionCapacity,releaseAdmission } from './_admission-inventory.mjs';
+import { historicalBlobKeys,auditHistoricalAdmission } from './_historical-ticket-audit.mjs';
+import { stripeGet,stripeMode } from './_stripe.mjs';
+import { getDrinkLedger } from './_drink-ledger.mjs';
+import { waiverGate } from './_waiver-evidence.mjs';
+import { commissioningCheckoutAllowed } from './_checkout-access.mjs';
+import { commissioningOrderEvidence } from './_launch-commissioning.mjs';
+import { writeAudit } from './_audit.mjs';
+import { AUREVA,TEST_SESSION,LIVE_SESSION,TICKET_ID,sandboxEligibility } from './_commissioning-policy.mjs';
+const JOURNAL='wildones-sandbox-reconciliation';
+const ACTIVE=new Set(['paid','checked_in','disputed','refund_pending']);
+const read=(store,key)=>blobStore(store).get(key,{type:'json',consistency:'strong'});
+const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const assertProduction=()=>{if(globalThis.Netlify?.context?.deploy?.context!=='production')throw Error('Published production required.');};
+const journalKey=(type,ticketId)=>eventKey(AUREVA,type+'/'+ticketId);
+const select=(rows,k,id)=>rows.find(x=>x[k]===id)||null;
+async function all(name){
+  const store=blobStore(name),keys=await historicalBlobKeys(store,AUREVA);
+  if(keys.length>5000)throw Error('Evidence listing exceeds the supported verification limit.');
+  const rows=[];
+  for(let i=0;i<keys.length;i+=8){
+    const group=await Promise.all(keys.slice(i,i+8).map(async key=>{
+      const record=await store.get(key,{type:'json',consistency:'strong'});
+      if(!record||record.eventId!==AUREVA)throw Error('Incomplete or wrong-realm evidence.');
+      return {key,record};
+    }));
+    rows.push(...group);
+  }
+  return rows;
+}
+async function readInventory(){
+  const configured=admissionCapacity(AUREVA);
+  const url=env('DATABASE_URL');
+  if(!url)throw Error('Production database not configured.');
+  const pool=new Pool({connectionString:url,connectionTimeoutMillis:5000});
+  let client;
+  try{
+    client=await pool.connect();
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const capacity=await client.query('SELECT capacity,commissioned FROM wildones_event_capacity WHERE event_id=$1',[AUREVA]);
+    const reservations=await client.query('SELECT event_id,invitation_id,user_id,session_id,status FROM wildones_admission_reservations WHERE event_id=$1 ORDER BY invitation_id',[AUREVA]);
+    await client.query('COMMIT');
+    const row=capacity.rows[0],held=reservations.rows.filter(x=>x.status==='held').length,issued=reservations.rows.filter(x=>x.status==='issued').length;
+    const count=row?Number(row.capacity):null;
+    return {reservations:reservations.rows,inventory:{configured:Boolean(configured),initialized:Boolean(row),commissioned:row?.commissioned===true,capacity:count,held,issued,remaining:count===null?null:count-held-issued,ready:Boolean(row&&row.commissioned===true&&count===configured&&held+issued<=count)}};
+  }catch(e){if(client)await client.query('ROLLBACK').catch(()=>{});throw e;}
+  finally{client?.release();await pool.end();}
+}
+async function liveStripeSessions(){
+  if(stripeMode()!=='live')throw Error('Production Stripe key is not live.');
+  const account=await stripeGet('account');
+  // This is the live Wild Ones LLC account confirmed during production commissioning.
+  if(account.id!=='acct_1UcyF6QbcNZEYiMA')throw Error('Production Stripe account does not match Wild Ones LLC.');
+  let cursor='',all=[];
+  for(let i=0;i<10;i++){
+    const q=new URLSearchParams({limit:'100'});
+    q.append('expand[]','data.payment_intent.latest_charge');
+    if(cursor)q.set('starting_after',cursor);
+    const page=await stripeGet('checkout/sessions?'+q.toString());
+    if(!Array.isArray(page.data)||typeof page.has_more!=='boolean')throw Error('Incomplete Stripe session listing.');
+    if(page.data.some(s=>s.livemode!==true||!LIVE_SESSION.test(s.id||'')))throw Error('Stripe returned a non-live session.');
+    all.push(...page.data);
+    if(!page.has_more){
+      if(new Set(all.map(s=>s.id)).size!==all.length)throw Error('Duplicate Stripe sessions returned.');
+      return all.filter(s=>s.metadata?.event_id===AUREVA);
+    }
+    const next=page.data.at(-1)?.id;
+    if(!next||next===cursor)throw Error('Stripe pagination could not be verified.');
+    cursor=next;
+  }
+  throw Error('Stripe listing exceeds the supported verification limit.');
+}
+async function collect(){
+  assertProduction();
+  const [tickets,payments,invitations,applications,entitlements,checkins,journals,neon,stripe]=await Promise.all([
+    ...[STORES.tickets,STORES.payments,STORES.invitations,STORES.applications,STORES.entitlements,STORES.checkins,JOURNAL].map(all),readInventory(),liveStripeSessions()
+  ]);
+  const records=rows=>rows.map(x=>x.record);
+  const canonicalPayments=payments.filter(x=>x.record.paymentId&&x.key===eventKey(AUREVA,x.record.paymentId));
+  const aliases=payments.filter(x=>!canonicalPayments.includes(x));
+  if(aliases.some(x=>!x.key.startsWith(AUREVA+'/checkout-latest/')&&!x.key.startsWith(AUREVA+'/addon-checkout-latest/')))throw Error('Unrecognized payment evidence key.');
+  return {tickets:records(tickets),payments:records(canonicalPayments),aliases,invites:records(invitations),apps:records(applications),entitlements:records(entitlements),checkins:records(checkins),journals:records(journals),...neon,stripe};
+}
+async function passportIdentity(ticket,app){
+  const user=await read(STORES.users,ticket.userId);
+  if(!user||user.status!=='active'||user.userId!==ticket.userId||!app||app.userId!==ticket.userId||
+    !user.email||normalizedEmail(user.email)!==normalizedEmail(app.email))return {user,verified:false};
+  const idx=await read(STORES.userIndexes,emailIndexKey(user.email));
+  return {user,verified:idx?.userId===ticket.userId};
+}
+const samePayment=(p,s)=>Boolean(p&&s&&p.paymentId===s.id&&p.eventId===AUREVA&&p.invitationId===s.metadata?.invitation_id&&p.userId===s.metadata?.user_id&&p.applicationId===s.metadata?.application_id&&Number(p.amountTotal)===s.amount_total&&String(p.currency).toLowerCase()===String(s.currency).toLowerCase());
+function settled(s){
+  const pi=s?.payment_intent,charge=pi?.latest_charge;
+  return s?.livemode===true&&s?.status==='complete'&&s?.payment_status==='paid'&&pi?.status==='succeeded'&&charge?.paid===true&&charge?.captured===true&&charge?.disputed===false&&charge?.refunded===false&&Number(charge?.amount_refunded)===0;
+}
+export async function commissioningReport(event){
+  if(event?.eventId!==AUREVA)throw Error('Select AUREVA.');
+  const d=await collect(),findings=[];
+  const issue=(code,ticketId=null)=>findings.push({code,...(ticketId?{ticketId}:{})});
+  const audit=auditHistoricalAdmission({eventId:AUREVA,capacity:admissionCapacity(AUREVA),tickets:d.tickets,payments:d.payments,invitations:d.invites,inventory:d.inventory});
+  if(!audit.ready)for(const e of audit.errors)issue(e.code,e.ticketId);
+  const active=d.tickets.filter(t=>ACTIVE.has(t.status)),sandbox=active.filter(t=>TEST_SESSION.test(t.paymentId||''));
+  for(const t of sandbox)issue('ACTIVE_SANDBOX_ADMISSION',t.ticketId);
+  const prepared=d.journals.filter(j=>j.status==='prepared'),completed=d.journals.filter(j=>j.status==='completed');
+  for(const j of prepared)if(!completed.some(x=>x.reconciliationId===j.reconciliationId))issue('SANDBOX_RECONCILIATION_INCOMPLETE',j.ticketId);
+  for(const r of d.reservations.filter(r=>r.status==='issued')){
+    if(!active.some(t=>t.invitationId===r.invitation_id&&t.userId===r.user_id&&(t.paymentId||null)===(r.session_id||null)))issue('NEON_ISSUED_SEAT_WITHOUT_MATCHING_TICKET');
+  }
+  const controlled=[];
+  for(const t of active){
+    const p=select(d.payments,'paymentId',t.paymentId),i=select(d.invites,'invitationId',t.invitationId),app=select(d.apps,'applicationId',t.applicationId);
+    if(!app||app.userId!==t.userId||i?.userId!==t.userId||i?.applicationId!==t.applicationId||i?.status!=='fulfilled'||Number(i?.purchaseCount)!==1)issue('APPLICATION_INVITATION_TICKET_MISMATCH',t.ticketId);
+    const identity=await passportIdentity(t,app);
+    if(!identity.verified)issue('PASSPORT_EMAIL_INDEX_OR_IDENTITY_MISMATCH',t.ticketId);
+    const [ticketUser,ticketInvite]=await Promise.all([read(STORES.ticketIndexes,eventKey(AUREVA,'user/'+t.userId)),read(STORES.ticketIndexes,eventKey(AUREVA,'invitation/'+t.invitationId))]);
+    if(ticketUser?.ticketId!==t.ticketId||ticketInvite?.ticketId!==t.ticketId)issue('TICKET_INDEX_MISMATCH',t.ticketId);
+    if(!d.reservations.some(r=>r.status==='issued'&&r.invitation_id===t.invitationId&&r.user_id===t.userId&&(r.session_id||null)===(t.paymentId||null)))issue('TICKET_WITHOUT_MATCHING_NEON_SEAT',t.ticketId);
+    if(t.ticketSource==='comp')continue;
+    if(TEST_SESSION.test(t.paymentId||''))continue;
+    const s=select(d.stripe,'id',t.paymentId);
+    if(!LIVE_SESSION.test(t.paymentId||'')||!samePayment(p,s)||p?.stripePaymentIntentId!==s?.payment_intent?.id||!settled(s))issue('LIVE_STRIPE_PAYMENT_NOT_VERIFIED',t.ticketId);
+    if(identity.verified&&commissioningCheckoutAllowed(event,null,app?.email)&&samePayment(p,s)&&p?.stripePaymentIntentId===s?.payment_intent?.id&&settled(s)){
+      const [ledger,waiver]=await Promise.all([getDrinkLedger(AUREVA,t.ticketId),waiverGate(t)]);
+      const evidence=commissioningOrderEvidence({ticket:t,payment:p,invitation:i,drink:d.entitlements.find(e=>e.ticketId===t.ticketId&&e.addonType==='drink_package'),late:d.entitlements.find(e=>e.ticketId===t.ticketId&&e.addonType==='late_stay'),ledger,waiver});
+      if(evidence.exactOrder&&evidence.paidRecorded&&evidence.drinkActive&&evidence.lateActive)controlled.push({...evidence,stripeVerified:true});
+    }
+  }
+  for(const s of d.stripe){
+    const p=select(d.payments,'paymentId',s.id);
+    if(s.status==='open'||s.payment_status==='unpaid'&&s.status==='complete')issue('UNRESOLVED_LIVE_CHECKOUT');
+    if(s.payment_status==='paid'){
+      if(!samePayment(p,s)||p.stripePaymentIntentId!==s.payment_intent?.id)issue('STRIPE_PAYMENT_WITHOUT_MATCHING_LOCAL_RECORD');
+      else if(p.status==='refunded'){
+        if(s.payment_intent?.latest_charge?.refunded!==true)issue('STRIPE_REFUND_NOT_SETTLED');
+      }else if(p.status!=='paid'||!settled(s))issue('STRIPE_PAYMENT_STATE_REQUIRES_REVIEW');
+    }
+  }
+  for(const p of d.payments.filter(p=>p.status==='paid')){
+    if(TEST_SESSION.test(p.paymentId||''))issue('UNRESOLVED_SANDBOX_PAYMENT',p.ticketId);
+    else if(!LIVE_SESSION.test(p.paymentId||'')||!d.stripe.some(s=>s.id===p.paymentId&&samePayment(p,s)&&settled(s)))issue('LOCAL_PAID_PAYMENT_WITHOUT_LIVE_STRIPE_EVIDENCE',p.ticketId);
+  }
+  const order=controlled.length===1?controlled[0]:null;
+  if(!order)issue(controlled.length?'MULTIPLE_CONTROLLED_ORDERS':'CONTROLLED_LIVE_ORDER_NOT_VERIFIED');
+  const operationalEvidence=Boolean(order?.participantVerified&&order?.lateWaiverVerified&&order?.admissionEligible&&order?.checkedIn&&order?.ledgerVerified&&order?.wristbandActivated&&order.creditsRemaining===0&&order.creditsRedeemed===6);
+  if(order&&!operationalEvidence)issue('CONTROLLED_ORDER_OPERATIONAL_EVIDENCE_INCOMPLETE',order.ticketId);
+  return {eventId:AUREVA,generatedAt:new Date().toISOString(),ready:audit.ready&&findings.length===0&&operationalEvidence,orderVerified:Boolean(order),controlledOrder:order,operationalEvidence,
+    inventory:d.inventory,counts:{tickets:d.tickets.length,payments:d.payments.length,invitations:d.invites.length,applications:d.apps.length,liveStripeSessions:d.stripe.length,activeSandboxAdmissions:sandbox.length,completedReconciliations:completed.length},sandboxTickets:sandbox.map(t=>t.ticketId),auditReady:audit.ready,findings:findings.slice(0,100),findingCount:findings.length};
+}
+async function inspect(event,ticketId){
+  if(event?.eventId!==AUREVA||event.ticketSalesOpen||!TICKET_ID.test(ticketId||''))throw Error('Closed AUREVA sales and an exact ticket ID are required.');
+  const d=await collect(),ticket=select(d.tickets,'ticketId',ticketId);
+  if(!ticket)throw Error('Ticket not found.');
+  const payment=select(d.payments,'paymentId',ticket.paymentId),invite=select(d.invites,'invitationId',ticket.invitationId),app=select(d.apps,'applicationId',ticket.applicationId);
+  const identity=await passportIdentity(ticket,app);
+  const [ledger,journal,completion]=await Promise.all([getDrinkLedger(AUREVA,ticketId),read(JOURNAL,journalKey('prepared',ticketId)),read(JOURNAL,journalKey('completed',ticketId))]);
+  const entitlements=d.entitlements.filter(e=>e.ticketId===ticketId);
+  const reservation=d.reservations.find(r=>r.invitation_id===ticket.invitationId);
+  const otherTickets=d.tickets.filter(t=>t.ticketId!==ticketId&&t.userId===ticket.userId&&ACTIVE.has(t.status));
+  const otherPayments=d.payments.filter(p=>p.paymentId!==ticket.paymentId&&(p.ticketId===ticketId||p.userId===ticket.userId&&p.invitationId===ticket.invitationId)&&!['expired','void','refunded'].includes(p.status));
+  const liveSessions=d.stripe.filter(s=>s.metadata?.invitation_id===ticket.invitationId||s.metadata?.user_id===ticket.userId);
+  const checkins=d.checkins.filter(c=>c.ticketId===ticketId);
+  const alias=d.aliases.find(x=>x.key===eventKey(AUREVA,'checkout-latest/'+ticket.invitationId));
+  const policy=sandboxEligibility({ticket,payment,invite,app,user:identity.user,reservation,entitlements,ledger,checkins,otherTickets,otherPayments,liveSessions,journal});
+  if(!identity.verified)policy.reasons.push('Passport email index must be healthy.');
+  if(alias&&alias.record.paymentId!==ticket.paymentId)policy.reasons.push('Latest checkout points to a different payment.');
+  if(completion)policy.reasons.push('Reconciliation already completed.');
+  if(!d.inventory.commissioned||d.inventory.capacity!==200||d.inventory.held!==0)policy.reasons.push('Commissioned 200-seat inventory with no outstanding holds is required.');
+  policy.eligible=policy.reasons.length===0;
+  const fingerprint=hash({ticket,payment,invite,app,entitlements,ledger,reservation,alias:alias?.record||null,journal,completion});
+  return {ticket,payment,invite,entitlements,alias,reservation,journal,completion,fingerprint,...policy};
+}
+export async function sandboxPlan(event,ticketId){
+  const p=await inspect(event,ticketId);
+  return {ticketId,eligible:p.eligible,alreadyCompleted:Boolean(p.completion),reasons:p.reasons,fingerprint:p.fingerprint,
+    paymentMode:TEST_SESSION.test(p.ticket.paymentId||'')?'sandbox':'unverified',ticketStatus:p.ticket.status,reservationStatus:p.reservation?.status||'missing',entitlementCount:p.entitlements.length,requiresResume:Boolean(p.journal&&!p.completion)};
+}
+async function transition(name,key,record,next,marker){
+  const store=blobStore(name),s=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
+  if(!s?.data||!s.etag)throw Error('Record changed or missing.');
+  if(s.data.sandboxReconciliationId===marker&&s.data.status===next)return;
+  if(hash(s.data)!==hash(record))throw Error('Record changed concurrently. Reinspect and resume.');
+  const updated={...s.data,status:next,originalSandboxStatus:s.data.status,sandboxReconciliationId:marker,sandboxReconciledAt:new Date().toISOString(),updatedAt:new Date().toISOString(),...(next==='revoked'?{revokedAt:new Date().toISOString()}:{})};
+  const write=await store.setJSON(key,updated,{onlyIfMatch:s.etag});
+  if(write?.modified!==true)throw Error('Record changed concurrently. Reinspect and resume.');
+}
+export async function reconcileSandbox(event,ticketId,fingerprint){
+  let p=await inspect(event,ticketId);
+  if(!p.eligible||p.fingerprint!==fingerprint)throw Error('Reconciliation preconditions changed. Inspect the ticket again.');
+  const journalStore=blobStore(JOURNAL),marker=p.journal?.reconciliationId||hash({eventId:AUREVA,ticketId,paymentId:p.ticket.paymentId});
+  if(!p.journal){
+    const journal={eventId:AUREVA,status:'prepared',reconciliationId:marker,ticketId,paymentId:p.ticket.paymentId,invitationId:p.ticket.invitationId,userId:p.ticket.userId,createdAt:new Date().toISOString(),original:{ticketStatus:p.ticket.status,paymentStatus:p.payment.status,invitationStatus:p.invite.status,reservationStatus:p.reservation.status,entitlements:p.entitlements.map(e=>({addonType:e.addonType,status:e.status})),originalEvidenceHash:p.fingerprint}};
+    // Durable create-only evidence exists before touching any business record.
+    const inserted=await journalStore.setJSON(journalKey('prepared',ticketId),journal,{onlyIfNew:true});
+    if(inserted?.modified!==true)throw Error('Another reconciliation has started. Reinspect before resuming.');
+    await writeAudit({eventId:AUREVA,action:'sandbox.reconciliation_prepared',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker},strict:true});
+    p=await inspect(event,ticketId);
+    if(!p.eligible||p.journal?.reconciliationId!==marker)throw Error('Prepared reconciliation requires review.');
+  }
+  // Void the QR-bearing ticket first using the same ETag protection as gate scans.
+  // A concurrent check-in fails the compare-and-set rather than releasing a used seat.
+  await transition(STORES.tickets,eventKey(AUREVA,ticketId),p.ticket,'void',marker);
+  await transition(STORES.invitations,eventKey(AUREVA,p.invite.invitationId),p.invite,'revoked',marker);
+  await transition(STORES.payments,eventKey(AUREVA,p.payment.paymentId),p.payment,'void',marker);
+  if(p.alias)await transition(STORES.payments,p.alias.key,p.alias.record,'void',marker);
+  for(const e of p.entitlements)await transition(STORES.entitlements,eventKey(AUREVA,ticketId+'/'+e.addonType),e,'void',marker);
+  // Re-read every precondition and all physical-use evidence before releasing the seat.
+  const verified=await inspect(event,ticketId);
+  if(!verified.eligible||verified.ticket.status!=='void'||verified.payment.status!=='void'||verified.invite.status!=='revoked'||verified.entitlements.some(e=>e.status!=='void'))throw Error('Reconciliation is incomplete. The seat has not been intentionally released.');
+  if(verified.reservation.status==='issued'){
+    const released=await releaseAdmission({eventId:AUREVA,invitationId:verified.invite.invitationId,sessionId:verified.payment.paymentId,issued:true});
+    if(!released)throw Error('Neon reservation changed. Reinspect before resuming.');
+  }
+  const final=await inspect(event,ticketId);
+  if(!final.eligible||final.reservation.status!=='released'||final.ticket.status!=='void')throw Error('Final reconciliation verification failed. Reinspect before resuming.');
+  await writeAudit({eventId:AUREVA,action:'sandbox.reconciliation_verified',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,seatReleased:true},strict:true});
+  const completion={eventId:AUREVA,status:'completed',reconciliationId:marker,ticketId,paymentId:verified.payment.paymentId,completedAt:new Date().toISOString(),seatReleased:true};
+  const result=await journalStore.setJSON(journalKey('completed',ticketId),completion,{onlyIfNew:true});
+  if(result?.modified!==true)throw Error('Reconciliation completion changed; recheck.');
+  return {ok:true,ticketId,reconciliationId:marker,seatReleased:true};
+}
