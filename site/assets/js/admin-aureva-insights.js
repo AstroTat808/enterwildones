@@ -9,7 +9,7 @@ const time=v=>{const d=new Date(v||'');return Number.isFinite(d.getTime())?new I
 function el(tag,content,klass){const n=document.createElement(tag);if(content!==undefined)n.textContent=content;if(klass)n.className=klass;return n;}
 function metrics(id,entries){q(id).replaceChildren(...entries.map(([label,value])=>{const card=el('div',undefined,'insight-metric');card.append(el('small',label),el('strong',val(value)));return card;}));}
 function definitions(entries){const dl=el('dl');for(const [label,value] of entries)dl.append(el('dt',label),el('dd',val(value)));return dl;}
-let snapshot=null,loading=false,receivedAt=null,budget=null,monitorOpen=false,nativeMonitor=false,wakeLock=null,monitorVersion=0;
+let snapshot=null,loading=false,receivedAt=null,budget=null,monitorOpen=false,nativeMonitor=false,wakeLock=null,monitorVersion=0,monitorSnapshot=null;
 function render(d){
   const c=d.capacity,r=d.revenue,v=d.vip;
   metrics('capacity-metrics',[['Approved capacity',c.capacity],['Database capacity',c.databaseCapacity],['Issued admissions',c.issued],['Checkout holds',c.held],['Available admissions',c.remaining],['Occupied ticket records',c.occupiedTicketRecords],['Complimentary occupied',c.complimentaryOccupied],['Sandbox occupied (review)',c.sandboxOccupied]]);
@@ -85,11 +85,11 @@ function renderMonitor(){
   if(!monitorOpen)return;
   q('monitor-clock').textContent=time(new Date().toISOString());
   const fresh=monitorFresh(snapshot,receivedAt,performance.now());
-  if(!fresh){q('monitor-metrics').replaceChildren();q('monitor-status').textContent='DATA UNAVAILABLE / STALE — waiting for a verified refresh.';q('monitor-status').classList.add('insight-stale');return;}
-  const fields=monitorFields(snapshot);
-  metrics('monitor-metrics',fields);
+  if(!fresh){if(monitorSnapshot!==null)q('monitor-metrics').replaceChildren();monitorSnapshot=null;q('monitor-status').textContent='DATA UNAVAILABLE / STALE — waiting for a verified refresh.';q('monitor-status').classList.add('insight-stale');return;}
+  if(monitorSnapshot!==snapshot){metrics('monitor-metrics',monitorFields(snapshot));monitorSnapshot=snapshot;}
   q('monitor-status').classList.remove('insight-stale');
-  q('monitor-status').textContent='LIVE SNAPSHOT · Updated '+time(snapshot.generatedAt)+' · refresh every 30 seconds while visible'+(snapshot.command.reviewTickets||snapshot.command.drinkLedgerReview?' · reconciliation review required':'');
+  const status='LIVE SNAPSHOT · Updated '+time(snapshot.generatedAt)+' · refresh every 30 seconds while visible'+(snapshot.command.reviewTickets||snapshot.command.drinkLedgerReview?' · reconciliation review required':'');
+  if(q('monitor-status').textContent!==status)q('monitor-status').textContent=status;
 }
 async function acquireWake(){
   if(!monitorOpen||document.hidden||wakeLock||!navigator.wakeLock?.request)return;
@@ -102,7 +102,7 @@ async function acquireWake(){
 function releaseWake(){const lock=wakeLock;wakeLock=null;if(lock)lock.release().catch(()=>{});q('monitor-wake').textContent='';}
 async function openMonitor(){
   if(monitorOpen)return;
-  monitorOpen=true;nativeMonitor=false;const version=++monitorVersion;
+  monitorOpen=true;nativeMonitor=false;monitorSnapshot=null;const version=++monitorVersion;
   const board=q('command-monitor');board.hidden=false;document.body.classList.add('monitor-mode');
   for(const node of document.querySelectorAll('body > header, body > main'))node.inert=true;
   q('close-monitor').focus();renderMonitor();refresh();
@@ -114,7 +114,7 @@ async function openMonitor(){
 function closeMonitor(){
   if(!monitorOpen)return;monitorOpen=false;monitorVersion++;nativeMonitor=false;releaseWake();
   const board=q('command-monitor');if(document.fullscreenElement===board)document.exitFullscreen?.().catch(()=>{});
-  board.hidden=true;document.body.classList.remove('monitor-mode');
+  board.hidden=true;monitorSnapshot=null;q('monitor-metrics').replaceChildren();document.body.classList.remove('monitor-mode');
   for(const node of document.querySelectorAll('body > header, body > main'))node.inert=false;
   q('open-monitor').focus({preventScroll:true});
 }
@@ -123,7 +123,7 @@ async function downloadExport(kind,button){
   button.disabled=true;q('export-status').textContent='Preparing fresh authorized snapshot…';
   try{
     const r=await fetch('/api/admin/aureva-insights?export='+encodeURIComponent(kind),{cache:'no-store',credentials:'same-origin'});
-    if(r.status===401){snapshot=null;q('insights-data').hidden=true;location.replace('/admin');return;}
+    if(r.status===401){snapshot=null;receivedAt=null;renderMonitor();q('insights-data').hidden=true;closeMonitor();location.replace('/admin');return;}
     if(!r.ok||!r.headers.get('content-type')?.includes('text/csv'))throw new Error('Export unavailable');
     const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='aureva-'+kind+'-'+new Date().toISOString().slice(0,10)+'.csv';

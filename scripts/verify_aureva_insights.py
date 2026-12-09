@@ -30,6 +30,9 @@ def main():
             state={"status":200,"data":fixture()}
             page.route("**/api/admin/aureva-insights",lambda route:route.fulfill(status=state["status"],content_type="application/json",body=json.dumps(state["data"])))
             page.route("**/api/admin/aureva-insights?export=*",lambda route:route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="ticket_id,status\r\nQA-VIP-1,active\r\n"))
+            # Exercise the fixed-screen fallback deterministically on both browsers.
+            # Real fullscreen and wake lock remain browser/permission-dependent.
+            page.add_init_script("Object.defineProperty(Element.prototype,'requestFullscreen',{configurable:true,value:()=>Promise.reject(new Error('QA fallback'))});")
             page.goto(base+"/admin/aureva-insights",wait_until="domcontentloaded")
             expect(page.locator("#insights-data")).to_be_visible()
             expect(page.locator("#capacity-legend")).to_contain_text("191 available")
@@ -42,6 +45,36 @@ def main():
             page.locator("#forecast-vip-share").press("End")
             expect(page.locator("#forecast-share-label")).to_have_text("100%")
             expect(page.locator("#forecast-cards .tier-card").first).to_contain_text("$29,605.00")
+            page.locator("#open-monitor").click()
+            expect(page.locator("#command-monitor")).to_be_visible()
+            expect(page.locator("#monitor-metrics .insight-metric")).to_have_count(12)
+            expect(page.locator("#command-monitor")).not_to_contain_text("QA Guest Alpha")
+            expect(page.locator("#command-monitor")).not_to_contain_text("QA-VIP-1")
+            expect(page.locator("#monitor-status")).to_contain_text("LIVE SNAPSHOT")
+            expect(page.locator("#main")).to_be_hidden()
+            if width==1440: page.screenshot(path=str(out/"monitor-1440.png"),animations="disabled",caret="hide")
+            state["status"]=503
+            page.locator("#monitor-refresh").click()
+            expect(page.locator("#monitor-status")).to_contain_text("DATA UNAVAILABLE")
+            expect(page.locator("#monitor-metrics .insight-metric")).to_have_count(0)
+            state["status"]=200
+            page.locator("#monitor-refresh").click()
+            expect(page.locator("#monitor-metrics .insight-metric")).to_have_count(12)
+            page.locator("#close-monitor").click()
+            expect(page.locator("#command-monitor")).to_be_hidden()
+            expect(page.locator("#insights-data")).to_be_visible()
+            for field,value in {"cost-talent":"10000","staff-count":"4","staff-hours":"8","staff-rate":"25","cost-existing":"300","cost-guest":"5","cost-vip":"20","fee-existing":"12","fee-percent":"2.90","fee-flat":"0.30"}.items():
+                page.locator("#"+field).fill(value)
+            page.locator("#profit-confirmed").check()
+            page.locator("#profit-calculate").click()
+            expect(page.locator("#profit-results")).to_be_visible()
+            expect(page.locator("#profit-cards .profit-card").first).to_contain_text("$13,011.20")
+            expect(page.locator("#profit-cards .profit-card").first).to_contain_text("88 additional paid admissions")
+            page.locator("#cost-talent").fill("10001")
+            expect(page.locator("#profit-results")).to_be_hidden()
+            page.locator("#profit-reset").click()
+            expect(page.locator("#profit-results")).to_be_hidden()
+
             for selector,kind in [("#export-vip","vip-roster"),("#export-finance","financial-reconciliation")]:
                 with page.expect_download() as download:
                     page.locator(selector).click()
