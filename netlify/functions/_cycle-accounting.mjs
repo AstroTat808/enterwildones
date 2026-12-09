@@ -104,7 +104,7 @@ export async function readBill(client,id){
 }
 export async function readDocument(client,id){
  const r=(await client.query('SELECT d.filename,d.media_type,d.sha256,d.contents FROM wildones_finance_documents d JOIN wildones_finance_bills b USING(bill_id) WHERE b.cycle_id=$1 AND d.document_id=$2',[CYCLE_ID,uuid(id)])).rows[0];if(!r)bad('Document not found.',404);
- const bytes=Buffer.isBuffer(r.contents)?r.contents:Buffer.from(r.contents);
+ const bytes=Buffer.isBuffer(r.contents)?r.contents:typeof r.contents==='string'&&r.contents.startsWith('\\x')?Buffer.from(r.contents.slice(2),'hex'):Buffer.from(r.contents);
  if(bytes.length>LIMIT||sha(bytes)!==r.sha256)bad('Document integrity check failed.',503);
  return {...r,contents:bytes};
 }

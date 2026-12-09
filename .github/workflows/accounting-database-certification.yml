@@ -1,0 +1,67 @@
+name: Accounting Database Certification
+on:
+  pull_request:
+    paths:
+      - 'netlify/database/migrations/004_cycle_accounting/**'
+      - 'netlify/functions/_cycle-accounting.mjs'
+      - 'netlify/functions/admin-accounting.mjs'
+      - 'scripts/rehearse-cycle-accounting.sql'
+      - '.github/workflows/accounting-database-certification.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'netlify/database/migrations/004_cycle_accounting/**'
+      - 'netlify/functions/_cycle-accounting.mjs'
+      - 'netlify/functions/admin-accounting.mjs'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    name: Accounting PostgreSQL migration and concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: accounting_qa
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: accounting_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U accounting_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: accounting_qa
+      PGPASSWORD: local_fixture_only
+      PGDATABASE: accounting_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply additive migration to disposable database
+        run: psql -v ON_ERROR_STOP=1 -f netlify/database/migrations/004_cycle_accounting/migration.sql
+      - name: Verify migration reapplication and protected history
+        run: |
+          psql -v ON_ERROR_STOP=1 -f netlify/database/migrations/004_cycle_accounting/migration.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/rehearse-cycle-accounting.sql
+      - name: Verify concurrent overpayment protection
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO wildones_finance_bills(bill_id,cycle_id,scope,vendor,invoice_ref,category,bill_date,description,amount_cents) VALUES('10000000-0000-4000-8000-000000000001','wild-ones-cycle-2026-2027','shared','Concurrency fixture','RACE-1','other','2027-01-01','synthetic',10000)"
+          set +e
+          psql -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO wildones_finance_entries(entry_id,bill_id,kind,amount_cents,effective_date,method,reference) VALUES('10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','payment',6000,'2027-01-02','ach','RACE-A'); SELECT pg_sleep(1); COMMIT;" > /tmp/accounting-a.log 2>&1 &
+          a=$!
+          psql -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO wildones_finance_entries(entry_id,bill_id,kind,amount_cents,effective_date,method,reference) VALUES('10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','payment',6000,'2027-01-02','ach','RACE-B'); SELECT pg_sleep(1); COMMIT;" > /tmp/accounting-b.log 2>&1 &
+          b=$!
+          wait "$a"; sa=$?
+          wait "$b"; sb=$?
+          set -e
+          if [ "$sa" -eq 0 ] && [ "$sb" -eq 0 ] || [ "$sa" -ne 0 ] && [ "$sb" -ne 0 ]; then cat /tmp/accounting-a.log /tmp/accounting-b.log; exit 1; fi
+          test "$(psql -Atc "SELECT paid_cents||':'||outstanding_cents FROM wildones_finance_balances WHERE bill_id='10000000-0000-4000-8000-000000000001'")" = '6000:4000'
+          echo 'PASS: exactly one concurrent payment committed.'

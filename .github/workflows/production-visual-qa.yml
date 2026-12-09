@@ -224,6 +224,8 @@ jobs:
         run: python scripts/verify_aureva_insights.py --browser ${{ matrix.browser }}
       - name: Verify Four Realms financial comparison and budget inputs
         run: python scripts/verify_cycle_financials.py --browser ${{ matrix.browser }}
+      - name: Verify accounting ledger forms and private records
+        run: python scripts/verify_cycle_accounting.py --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -234,6 +236,7 @@ jobs:
             visual-regression-results/passport-purchase-${{ matrix.browser }}
             visual-regression-results/aureva-insights-${{ matrix.browser }}
             visual-regression-results/cycle-financials-${{ matrix.browser }}
+            visual-regression-results/cycle-accounting-${{ matrix.browser }}
           retention-days: 14
           if-no-files-found: error
 

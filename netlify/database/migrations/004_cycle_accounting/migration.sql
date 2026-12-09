@@ -36,9 +36,9 @@ CREATE TABLE IF NOT EXISTS wildones_finance_entries (
   UNIQUE(bill_id,entry_id),
   FOREIGN KEY(bill_id,reverses_id) REFERENCES wildones_finance_entries(bill_id,entry_id),
   CHECK(
-    (kind='payment' AND amount_cents>0 AND method IN ('cash','check','ach','card','wire','other') AND length(trim(reference)) BETWEEN 1 AND 120 AND reverses_id IS NULL AND reason IS NULL)
-    OR (kind='reversal' AND amount_cents>0 AND reverses_id IS NOT NULL AND length(trim(reason)) BETWEEN 1 AND 500 AND method IS NULL AND reference IS NULL)
-    OR (kind='void' AND amount_cents=0 AND reverses_id IS NULL AND length(trim(reason)) BETWEEN 1 AND 500 AND method IS NULL AND reference IS NULL)
+    (kind='payment' AND amount_cents>0 AND method IS NOT NULL AND reference IS NOT NULL AND method IN ('cash','check','ach','card','wire','other') AND length(trim(reference)) BETWEEN 1 AND 120 AND reverses_id IS NULL AND reason IS NULL)
+    OR (kind='reversal' AND amount_cents>0 AND reverses_id IS NOT NULL AND reason IS NOT NULL AND length(trim(reason)) BETWEEN 1 AND 500 AND method IS NULL AND reference IS NULL)
+    OR (kind='void' AND amount_cents=0 AND reverses_id IS NULL AND reason IS NOT NULL AND length(trim(reason)) BETWEEN 1 AND 500 AND method IS NULL AND reference IS NULL)
   )
 );
 CREATE UNIQUE INDEX IF NOT EXISTS wildones_finance_one_reversal ON wildones_finance_entries(reverses_id) WHERE kind='reversal';

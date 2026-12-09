@@ -117,6 +117,7 @@ ROUTES={
  "/admin/overview":"admin-overview.html",
  "/admin/aureva-insights":"admin-aureva-insights.html",
  "/admin/financials":"admin-financials.html",
+ "/admin/accounting":"admin-accounting.html",
  "/admin/packages":"admin-packages.html",
  "/admin/operations":"admin-operations.html",
  "/admin/event-day":"admin-event-day.html",

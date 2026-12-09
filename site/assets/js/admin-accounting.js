@@ -4,7 +4,7 @@ const categories=['talent','production','venue','staffing','security','marketing
 const human=v=>String(v??'—').replaceAll('_',' ');
 const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'—';
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
-const today=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Pacific/Honolulu'}).format(new Date());
+const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Pacific/Honolulu'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
 const newId=()=>crypto.randomUUID();
 function option(select,value,label){const o=node('option',label);o.value=value;select.append(o);}
 for(const [k,v] of Object.entries(scopes))option(q('bill-form').elements.scope,k,v);
@@ -12,7 +12,7 @@ option(q('filter-form').elements.scope,'all','All realms');for(const [k,v] of Ob
 for(const c of categories)option(q('bill-form').elements.category,c,human(c));
 q('bill-form').elements.billDate.value=today();
 let page=1,selected=null,loading=false,detailVersion=0,mutating=false;
-const pending=new WeakMap();
+let uncertain=null;
 function lockForms(locked){for(const form of [q('bill-form'),...q('detail-content').querySelectorAll('form')])for(const el of form.elements)el.disabled=locked;}
 async function request(url,options){
  const r=await fetch(url,{cache:'no-store',credentials:'same-origin',...options});
@@ -53,16 +53,16 @@ function renderDetail(d){
  actionForm(root,'Attach invoice or receipt','attach_document',b.billId,form=>{selectInput(form,'kind','Document type',['invoice','receipt','payment_proof','other']);textInput(form,'file','PDF, JPEG or PNG (max 1 MiB)','file',{accept:'.pdf,.jpg,.jpeg,.png'});});
 }
 async function openBill(id){
- if(mutating)return;const v=++detailVersion;selected=id;q('ledger-detail').hidden=false;q('detail-content').replaceChildren();q('detail-status').textContent='Loading bill…';
+ if(mutating||uncertain){q('ledger-status').textContent='Resolve the uncertain write by retrying its original form before opening another bill.';return;}const v=++detailVersion;selected=id;q('ledger-detail').hidden=false;q('detail-content').replaceChildren();q('detail-status').textContent='Loading bill…';
  try{const d=await request(api+'?billId='+encodeURIComponent(id));if(v!==detailVersion)return;renderDetail(d);q('detail-status').textContent='Bill loaded.';}catch(e){if(v===detailVersion)q('detail-status').textContent=e.message;}
 }
 async function save(form,fields,status){
- if(mutating)return;const payload=JSON.stringify(fields);let prior=pending.get(form);
- if(prior&&prior.payload!==payload){status.textContent='An earlier result is uncertain. Restore the same inputs and retry, or reconcile the ledger before another operation.';return;}
- if(!prior){prior={payload,requestId:newId()};pending.set(form,prior);}
+ if(mutating)return;const payload=JSON.stringify(fields);let prior=uncertain;
+ if(prior&&(prior.form!==form||prior.payload!==payload)){status.textContent='An earlier result is uncertain. Restore the original inputs and retry the same form before another mutation.';return;}
+ if(!prior){prior={form,payload,requestId:newId()};uncertain=prior;}
  mutating=true;lockForms(true);status.textContent='Recording…';
- try{const result=await request(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,requestId:prior.requestId})});pending.delete(form);status.textContent='Recorded successfully.';if(form===q('bill-form')){form.reset();form.elements.billDate.value=today();}mutating=false;lockForms(false);await load();await openBill(result.billId);}
- catch(e){if(e.status&&e.status<500)pending.delete(form);status.textContent=e.message+(pending.has(form)?' Retry with the same inputs; do not create another payment.':'');}
+ try{const result=await request(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,requestId:prior.requestId})});uncertain=null;status.textContent='Recorded successfully.';if(form===q('bill-form')){form.reset();form.elements.billDate.value=today();}mutating=false;lockForms(false);await load();await openBill(result.billId);}
+ catch(e){if(e.status&&e.status<500)uncertain=null;status.textContent=e.message+(uncertain?' Retry with the same inputs; do not create another payment.':'');}
  finally{mutating=false;lockForms(false);}
 }
 q('bill-form').addEventListener('submit',ev=>{ev.preventDefault();save(q('bill-form'),{action:'create_bill',...Object.fromEntries(new FormData(q('bill-form')))},q('bill-status'));});
