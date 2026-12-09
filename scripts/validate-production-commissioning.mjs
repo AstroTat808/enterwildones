@@ -53,3 +53,62 @@ for(const required of ["safeFixRunning","location.origin!=='https://enterwildone
 for(const prohibited of ["action:'commission_inventory'","action:'set_rehearsal'","action:'refund'","ticketSalesOpen=true","/api/create-checkout"])assert.ok(!bulk.includes(prohibited),'Forbidden bulk action: '+prohibited);
 assert.equal((bulk.match(/method:'POST'/g)||[]).length,1,'Only protected synthetic archive recovery may write');
 console.log('Safe bulk remediation: production only, explicit consent, event scoping, skip healthy archive, no payment/admission/manual approval mutation.');
+
+import {AUREVA,REQUIRED_WORKFLOWS,REQUIRED_RELEASE_JOBS,HOSTED_JOBS,releaseResult,exactCommercialTerms,launchGateReasons,sandboxEligibility} from '../netlify/functions/_commissioning-policy.mjs';
+const releaseSha='a'.repeat(40);
+const runs=REQUIRED_WORKFLOWS.map((name,i)=>({name,id:i+1,run_number:i+1,head_sha:releaseSha,event:'push',head_branch:'main',status:'completed',conclusion:'success'}));
+const jobs=REQUIRED_RELEASE_JOBS.map((name,i)=>({name,id:i+1,status:'completed',conclusion:'success'}));
+const checks=HOSTED_JOBS.map((name,i)=>({name,id:i+1,app:{slug:'github-actions'},head_sha:releaseSha,status:'completed',conclusion:'success'}));
+const cert=releaseResult({sha:releaseSha,runs,jobs,checks});
+assert.equal(cert.ready,true);
+assert.equal(releaseResult({sha:releaseSha,runs:runs.slice(1),jobs,checks}).ready,false);
+assert.equal(releaseResult({sha:releaseSha,runs,jobs:jobs.map((j,i)=>i?j:{...j,conclusion:'skipped'}),checks}).ready,false);
+assert.equal(releaseResult({sha:releaseSha,runs,jobs,checks:checks.map((j,i)=>i?j:{...j,conclusion:'failure'})}).ready,false);
+assert.equal(releaseResult({sha:'b'.repeat(40),runs,jobs,checks}).ready,false);
+assert.equal(releaseResult({sha:releaseSha,runs:[...runs,{...runs[0],id:999,run_number:999,status:'queued',conclusion:null}],jobs,checks}).ready,false);
+const salesTerms={ready:true,approved:true,ticketScheduleComplete:true,ticketPhases:[{priceCents:5500},{priceCents:6500},{priceCents:7500}],ticketOffer:{name:'FIRST LIGHT RELEASE',priceCents:5500},drinkPackagePriceCents:7500,drinkPackageCredits:6,lateStayPriceCents:2500,lateStayDepartureTime:'10:00 AM'};
+const approvedInventory={ready:true,capacity:200};
+assert.equal(exactCommercialTerms(salesTerms,approvedInventory),true);
+assert.equal(exactCommercialTerms({...salesTerms,ticketPhases:[{priceCents:5500},{priceCents:7000}]},approvedInventory),false);
+assert.equal(exactCommercialTerms(salesTerms,{...approvedInventory,capacity:201}),false);
+const launchInput={event:{eventId:AUREVA,startsAt:'2027-01-23T19:00:00-10:00',ticketSalesOpen:false},now:Date.parse('2026-12-09T00:00:00Z'),ready:{launchReady:true,rehearsalReady:true,archive:{healthy:true},config:{stripeMode:'live'},pricing:salesTerms,inventory:approvedInventory},report:{ready:true,orderVerified:true},release:cert};
+assert.deepEqual(launchGateReasons(launchInput),[]);
+assert.ok(launchGateReasons({...launchInput,report:{ready:false,orderVerified:true}}).length);
+assert.ok(launchGateReasons({...launchInput,ready:{...launchInput.ready,archive:{healthy:false}}}).length);
+assert.ok(launchGateReasons({...launchInput,release:{ready:false}}).length);
+assert.ok(launchGateReasons({...launchInput,event:{...launchInput.event,ticketSalesOpen:true}}).length);
+const sid='cs_test_fixture',tid='WLD-AUR-TKT-1234567890ABCDEF',uid='usr_fixture',iid='inv_fixture',aid='app_fixture';
+const identity={eventId:AUREVA,userId:uid,applicationId:aid};
+const sandboxFixture={
+  ticket:{...identity,ticketId:tid,invitationId:iid,paymentId:sid,ticketSource:'stripe',status:'paid'},
+  payment:{...identity,ticketId:tid,invitationId:iid,paymentId:sid,status:'paid',purchaseType:'admission'},
+  invite:{...identity,invitationId:iid,status:'fulfilled',purchaseCount:1},app:{...identity},
+  user:{userId:uid,status:'active'},reservation:{invitation_id:iid,user_id:uid,session_id:sid,status:'issued'},
+  entitlements:[{...identity,ticketId:tid,paymentId:sid,addonType:'drink_package',status:'active'}]
+};
+assert.equal(sandboxEligibility(sandboxFixture).eligible,true);
+for(const bad of [
+  {...sandboxFixture,ticket:{...sandboxFixture.ticket,paymentId:'cs_live_fixture'}},
+  {...sandboxFixture,ticket:{...sandboxFixture.ticket,status:'checked_in'}},
+  {...sandboxFixture,ledger:{creditsRedeemed:1}},
+  {...sandboxFixture,liveSessions:[{id:'cs_live_other'}]},
+  {...sandboxFixture,reservation:{...sandboxFixture.reservation,user_id:'other'}},
+  {...sandboxFixture,payment:{...sandboxFixture.payment,livemode:true}},
+  {...sandboxFixture,checkins:[{ticketId:tid}]},
+  {...sandboxFixture,entitlements:[{...sandboxFixture.entitlements[0],paymentId:'different'}]}
+])assert.equal(sandboxEligibility(bad).eligible,false);
+const marker='fixture-journal';
+const resumed={...sandboxFixture,journal:{status:'prepared',reconciliationId:marker,ticketId:tid,paymentId:sid,invitationId:iid,userId:uid},ticket:{...sandboxFixture.ticket,status:'void',sandboxReconciliationId:marker},payment:{...sandboxFixture.payment,status:'void',sandboxReconciliationId:marker},invite:{...sandboxFixture.invite,status:'revoked',sandboxReconciliationId:marker},entitlements:[{...sandboxFixture.entitlements[0],status:'void',sandboxReconciliationId:marker}],reservation:{...sandboxFixture.reservation,status:'released'}};
+assert.equal(sandboxEligibility(resumed).eligible,true);
+assert.equal(sandboxEligibility({...resumed,journal:{...resumed.journal,reconciliationId:'other'}}).eligible,false);
+const protectedClient=await readFile(new URL('../site/assets/js/admin-commissioning.js',import.meta.url),'utf8');
+const protectedServer=await readFile(new URL('../netlify/functions/admin-readiness.mjs',import.meta.url),'utf8');
+const protectedRecon=await readFile(new URL('../netlify/functions/_commissioning-control.mjs',import.meta.url),'utf8');
+const protectedSales=await readFile(new URL('../netlify/functions/_sales-control.mjs',import.meta.url),'utf8');
+for(const boundary of ["confirm", "fingerprint", "report?.canOpen===true","OPEN AUREVA FIRST LIGHT","CLOSE AUREVA SALES"])assert.ok(protectedClient.includes(boundary),boundary);
+for(const boundary of ["!browserAdmin","req.headers.get('origin')!==url.origin","launchGateReasons({event,ready,report,release})","if(!state.canOpen)","persistSalesAuthorization"])assert.ok(protectedServer.includes(boundary),boundary);
+for(const boundary of ["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY","onlyIfMatch:s.etag","onlyIfNew:true","SANDBOX_RECONCILIATION_INCOMPLETE","await releaseAdmission","await inspect(event,ticketId)","stripeGet('refunds/","historicalBlobKeys"])assert.ok(protectedRecon.includes(boundary),boundary);
+assert.ok(!protectedRecon.includes('stripePost('));
+assert.ok(!protectedRecon.includes('.delete('));
+for(const boundary of ["state.buildSha===PUBLISHED_BUILD_SHA","archive.healthy===true","rehearsal.updatedAt===state.rehearsalUpdatedAt","onlyIfMatch:before.etag"])assert.ok(protectedSales.includes(boundary),boundary);
+console.log('Protected sandbox reconciliation, exact release and production launch gates: policy and source boundary tests passed.');
