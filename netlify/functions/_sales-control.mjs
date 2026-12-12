@@ -5,6 +5,7 @@ import { blobStore } from './_blob-store.mjs';
 import { writeAudit } from './_audit.mjs';
 import { AUREVA, releaseResult, REQUIRED_WORKFLOWS } from './_commissioning-policy.mjs';
 import { PUBLISHED_BUILD_SHA } from './_published-build.mjs';
+import { completeGithubListing } from './_commissioning-evidence.mjs';
 import { stripeMode } from './_stripe.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
 import { archiveHealth } from './_worm-archive.mjs';
@@ -45,13 +46,14 @@ export async function deployedReleaseCertification(){
   const sha=PUBLISHED_BUILD_SHA;
   if(!publishedProduction()||!validBuild())return {sha,ready:false,reason:'Exact published build SHA unavailable.'};
   try{
-    const [r,c]=await Promise.all([github('actions/runs?event=push&head_sha='+sha+'&per_page=100'),github('commits/'+sha+'/check-runs?filter=latest&per_page=100')]);
-    if(!Array.isArray(r.workflow_runs)||!Array.isArray(c.check_runs)||r.total_count>100||c.total_count>100)throw Error('Incomplete release results.');
-    const certification=r.workflow_runs.filter(x=>x.name==='Release Certification').sort((a,b)=>b.run_number-a.run_number)[0];
-    if(!certification||!REQUIRED_WORKFLOWS.every(n=>r.workflow_runs.some(x=>x.name===n)))return {sha,ready:false,reason:'Required release workflows are missing.'};
-    const j=await github('actions/runs/'+certification.id+'/jobs?filter=latest&per_page=100');
-    if(!Array.isArray(j.jobs)||j.total_count>100)throw Error('Incomplete release job results.');
-    return releaseResult({sha,runs:r.workflow_runs,jobs:j.jobs,checks:c.check_runs});
+    const [runs,checks]=await Promise.all([
+      completeGithubListing(github,'actions/runs?event=push&head_sha='+sha,'workflow_runs'),
+      completeGithubListing(github,'commits/'+sha+'/check-runs?filter=latest','check_runs')
+    ]);
+    const certification=runs.filter(x=>x.name==='Release Certification').sort((a,b)=>b.run_number-a.run_number)[0];
+    if(!certification||!REQUIRED_WORKFLOWS.every(n=>runs.some(x=>x.name===n)))return {sha,ready:false,reason:'Required release workflows are missing.'};
+    const jobs=await completeGithubListing(github,'actions/runs/'+certification.id+'/jobs?filter=latest','jobs');
+    return releaseResult({sha,runs,jobs,checks});
   }catch{return {sha,ready:false,reason:'GitHub release evidence could not be verified.'};}
 }
 export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt,certificate}){

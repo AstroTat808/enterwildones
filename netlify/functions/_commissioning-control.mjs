@@ -2,6 +2,7 @@ import { appendLaunchHistory } from './_launch-history.mjs';
 import { archiveEvidence, verifyEvidence } from './_worm-archive.mjs';
 // Production-only read-only evidence collection and guarded sandbox void workflow.
 import { Pool } from '@neondatabase/serverless';
+import { CommissioningSourceError,completeCommissioningSources,incompleteCommissioningReport } from './_commissioning-evidence.mjs';
 import { createHash } from 'node:crypto';
 import { env } from './_env.mjs';
 import { blobStore } from './_blob-store.mjs';
@@ -81,13 +82,15 @@ async function liveStripeSessions(){
 }
 async function collect(){
   assertProduction();
-  const [tickets,payments,invitations,applications,entitlements,checkins,journals,neon,stripe]=await Promise.all([
-    ...[STORES.tickets,STORES.payments,STORES.invitations,STORES.applications,STORES.entitlements,STORES.checkins,JOURNAL].map(all),readInventory(),liveStripeSessions()
-  ]);
+  const {tickets,payments,invitations,applications,entitlements,checkins,journals,neon,stripe}=await completeCommissioningSources({
+    tickets:()=>all(STORES.tickets),payments:()=>all(STORES.payments),invitations:()=>all(STORES.invitations),
+    applications:()=>all(STORES.applications),entitlements:()=>all(STORES.entitlements),checkins:()=>all(STORES.checkins),
+    journals:()=>all(JOURNAL),neon:readInventory,stripe:liveStripeSessions
+  });
   const records=rows=>rows.map(x=>x.record);
   const canonicalPayments=payments.filter(x=>x.record.paymentId&&x.key===eventKey(AUREVA,x.record.paymentId));
   const aliases=payments.filter(x=>!canonicalPayments.includes(x));
-  if(aliases.some(x=>!x.key.startsWith(AUREVA+'/checkout-latest/')&&!x.key.startsWith(AUREVA+'/addon-latest/')))throw Error('Unrecognized payment evidence key.');
+  if(aliases.some(x=>!x.key.startsWith(AUREVA+'/checkout-latest/')&&!x.key.startsWith(AUREVA+'/addon-latest/')))throw new CommissioningSourceError(['SOURCE_PAYMENT_RECORD_KEYS_INVALID'],neon.inventory);
   return {tickets:records(tickets),payments:records(canonicalPayments),aliases,invites:records(invitations),apps:records(applications),entitlements:records(entitlements),checkins:records(checkins),journals:records(journals),...neon,stripe};
 }
 async function passportIdentity(ticket,app){
@@ -131,7 +134,7 @@ function settled(s){
 export async function commissioningReport(event){
   if(event?.eventId!==AUREVA)throw Error('Select AUREVA.');
   let d;
-  try{d=await collect();}catch{return {eventId:AUREVA,generatedAt:new Date().toISOString(),ready:false,orderVerified:false,operationalEvidence:false,auditReady:false,counts:{},inventory:{ready:false},sandboxTickets:[],findings:[{code:'SOURCE_VERIFICATION_UNAVAILABLE'}],findingCount:1};}
+  try{d=await collect();}catch(error){return incompleteCommissioningReport(AUREVA,error);}
   const findings=[];
   const issue=(code,ticketId=null)=>findings.push({code,...(ticketId?{ticketId}:{})});
   const audit=auditHistoricalAdmission({eventId:AUREVA,capacity:admissionCapacity(AUREVA),tickets:d.tickets,payments:d.payments,invitations:d.invites,inventory:d.inventory});

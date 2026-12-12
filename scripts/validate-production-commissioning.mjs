@@ -136,3 +136,32 @@ console.log('Used rehearsal classification: archive-only, exact identity, preser
 // Preserve visible labels and provide explicit accessible names, including inside closed diagnostic details.
 for(const label of ["recheck.setAttribute('aria-label',`Recheck status: ${label}`)","run.setAttribute('aria-label',`Run read-only audit: ${label}`)","run.setAttribute('aria-label',`Verify archive recovery: ${label}`)","save.setAttribute('aria-label',`Save: ${item.label}`)"])assert.ok(client.includes(label),'Accessible diagnostic name missing: '+label);
 console.log('Diagnostic and rehearsal buttons: explicit context-specific accessible names verified.');
+
+// Regression for the published build with 123 check runs. All pages must be
+// read, and a failed second page must never grant release authorization.
+import {completeGithubListing,completeCommissioningSources,incompleteCommissioningReport,CommissioningSourceError} from '../netlify/functions/_commissioning-evidence.mjs';
+const manyChecks=[...Array.from({length:104},(_,i)=>({name:'unrelated '+i,id:10000+i})),...checks];
+assert.equal(manyChecks.length,123);
+const seenPages=[];
+const listChecks=async path=>{const p=Number(new URL('https://fixture.invalid/'+path).searchParams.get('page'));seenPages.push(p);return {total_count:manyChecks.length,check_runs:manyChecks.slice((p-1)*100,p*100)};};
+const paged=await completeGithubListing(listChecks,'commits/'+releaseSha+'/check-runs?filter=latest','check_runs');
+assert.deepEqual(seenPages,[1,2]);assert.equal(paged.length,123);
+assert.equal(releaseResult({sha:releaseSha,runs,jobs,checks:paged}).ready,true);
+for(const transform of [r=>({...r,check_runs:r.check_runs.slice(1)}),r=>({...r,total_count:r.total_count+1}),r=>({...r,check_runs:[manyChecks[0],...r.check_runs.slice(1)]})]){
+ await assert.rejects(completeGithubListing(async path=>{const r=await listChecks(path);return path.endsWith('page=2')?transform(r):r;},'commits/'+releaseSha+'/check-runs?filter=latest','check_runs'));
+}
+await assert.rejects(completeGithubListing(async()=>({total_count:1001,check_runs:[]}),'checks','check_runs'));
+await assert.rejects(completeGithubListing(async path=>{if(path.endsWith('page=2'))throw Error('network');return listChecks(path);},'checks','check_runs'));
+const partialInventory={configured:true,initialized:true,commissioned:true,capacity:200,issued:1,held:0,remaining:199,ready:true};
+const readers={tickets:async()=>[],payments:async()=>[],invitations:async()=>[],applications:async()=>[],entitlements:async()=>[],checkins:async()=>[],journals:async()=>[],neon:async()=>({inventory:partialInventory,reservations:[]}),stripe:async()=>[]};
+assert.equal((await completeCommissioningSources(readers)).neon.inventory.ready,true);
+let incomplete;
+try{await completeCommissioningSources({...readers,stripe:async()=>{throw Error('private provider error');},payments:async()=>{throw Error('private record error');}});assert.fail('Missing sources accepted');}
+catch(error){assert.ok(error instanceof CommissioningSourceError);incomplete=incompleteCommissioningReport(AUREVA,error);}
+assert.deepEqual(incomplete.sourceFailures,['SOURCE_PAYMENTS_UNAVAILABLE','SOURCE_STRIPE_LIVE_SESSIONS_UNAVAILABLE']);
+assert.equal(incomplete.inventory.capacity,200);assert.equal(incomplete.inventory.issued,1);assert.equal(incomplete.inventory.ready,false);assert.equal(incomplete.ready,false);assert.equal(incomplete.orderVerified,false);assert.equal(incomplete.auditReady,false);assert.ok(!JSON.stringify(incomplete).includes('private'));
+assert.ok(launchGateReasons({...launchInput,report:incomplete}).length);
+const blockedRows=operationFirstLightGates({event:launchInput.event,ready:{...launchInput.ready,config:{inventory:false}},runbook:{items:[]},report:incomplete,release:{ready:false,reason:'GitHub release evidence could not be verified.'}});
+assert.match(blockedRows.find(g=>g.id==='config-inventory').detail,/SOURCE_STRIPE_LIVE_SESSIONS_UNAVAILABLE/);assert.equal(blockedRows.find(g=>g.id==='config-inventory').status,'blocked');
+assert.match(blockedRows.find(g=>g.id==='release').detail,/GitHub release evidence/);
+console.log('Complete exact-SHA pagination and fail-closed source diagnostics passed.');
