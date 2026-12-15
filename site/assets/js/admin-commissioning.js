@@ -5,7 +5,7 @@
   const q=id=>document.getElementById(id);
   const select=q('eventSelect'),run=q('runProtectedReport'),download=q('downloadProtectedReport'),inspect=q('inspectSandboxTicket'),reconcile=q('reconcileSandboxTicket'),open=q('openFirstLight'),close=q('closeFirstLight'),input=q('sandboxTicketId');
   const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult'),gatesOutput=q('operationFirstLightGates'),refreshGates=q('refreshLaunchGates');
-  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com',classify=q('classifyUsedRehearsal'),defer=q('approvePurchaseDeferral'),deferralOutput=q('purchaseDeferralResult');
+  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com',classify=q('classifyUsedRehearsal'),defer=q('approvePurchaseDeferral'),deferralOutput=q('purchaseDeferralResult'),deferralPanel=q('purchaseDeferralPanel');
   let busy=false,plan=null,report=null,reportTimer=null,planTimer=null;
   const eligible=()=>location.origin===PRODUCTION&&select?.value===AUREVA;
   function row(target,label,state,detail){
@@ -13,7 +13,7 @@
     const b=document.createElement('b');b.textContent=label+' — '+state.toUpperCase()+': ';
     p.append(b,document.createTextNode(String(detail??'')));target.append(p);
   }
-  function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;gatesOutput.replaceChildren();row(gatesOutput,'Gate evidence','skipped','Refresh to verify current production status.');}
+  function resetReport(){report=null;clearTimeout(reportTimer);open.disabled=true;close.disabled=true;download.disabled=true;if(defer)defer.disabled=true;if(deferralPanel)deferralPanel.hidden=true;if(deferralOutput)deferralOutput.replaceChildren();gatesOutput.replaceChildren();row(gatesOutput,'Gate evidence','skipped','Refresh to verify current production status and purchase-deferral eligibility.');}
   function resetPlan(){plan=null;clearTimeout(planTimer);reconcile.disabled=true;classify.disabled=true;}
   function controls(){
     const allowed=eligible()&&!busy;
@@ -62,7 +62,7 @@
     row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??'unknown')+' ticket records · '+String(c.payments??'unknown')+' payments · '+String(c.invitations??'unknown')+' invitations · '+String(c.applications??'unknown')+' applications.');
     row(reportOutput,'Neon inventory',i.ready?'passed':'blocked',String(i.issued??'unknown')+' issued / '+String(i.capacity??'unknown')+' · '+String(i.held??'unknown')+' held · '+String(i.remaining??'unknown')+' remaining.');
     row(reportOutput,'Live Stripe',r.orderVerified?'passed':'blocked',String(c.liveStripeSessions??'unknown')+' live sessions for AUREVA · controlled $155 order '+(r.orderVerified?'verified':'not verified')+'.');
-    if(deferralOutput){deferralOutput.replaceChildren();const f=r.deferral;row(deferralOutput,'Purchase deferral',f?.approved?'checked':'skipped',f?.approved?'Owner-approved until '+f.expiresAt+' · ID '+f.id+' · payment is not verified.':'No current approval.');if(f?.watch)row(deferralOutput,'First customer order',f.watch.status==='verified'?'passed':f.watch.status==='blocked'?'blocked':'checked',f.watch.status+' · '+(f.watch.code||f.watch.checkedAt));}
+    if(deferralPanel&&deferralOutput){const f=r.deferral;deferralPanel.hidden=!f;deferralOutput.replaceChildren();if(f){row(deferralOutput,'Purchase deferral',f.approved?'checked':f.eligible?'checked':'blocked',f.approved?'Owner-approved until '+f.expiresAt+' · ID '+f.id+' · payment is not verified.':f.eligible?'Eligible for a recorded owner decision. No current approval.':'Not eligible on this report. Review the release and cross-system findings.');if(f.watch)row(deferralOutput,'First customer order',f.watch.status==='verified'?'passed':f.watch.status==='blocked'?'blocked':'checked',f.watch.status+' · '+(f.watch.code||f.watch.checkedAt));}}
     row(reportOutput,'Sandbox admissions',c.activeSandboxAdmissions===0?'passed':'blocked',String(c.activeSandboxAdmissions??'unknown')+' active · '+String(c.completedReconciliations??0)+' reconciled.');
     if(r.sandboxTickets?.length===1&&!input.value){input.value=r.sandboxTickets[0];resetPlan();}
     if(r.sandboxTickets?.length)row(reportOutput,'Sandbox ticket IDs','checked',r.sandboxTickets.join(', '));
@@ -84,7 +84,7 @@
     if(!eligible()||report?.report?.deferral?.eligible!==true||report.report.deferral.approved)return;
     const confirmation='DEFER AUREVA LIVE ORDER';
     if(prompt('Record that the dedicated paid rehearsal is deferred, not passed. All manual safety and operational evidence and exact release gates remain mandatory. First real paid order monitoring may hold further sales. No sale or payment is created. Type exactly: '+confirmation)!==confirmation)return;
-    resetReport();await operation(deferralOutput,async()=>renderReport(await request({},{action:'approve_purchase_deferral',confirmation})));
+    resetReport();await operation(reportOutput,async()=>renderReport(await request({},{action:'approve_purchase_deferral',confirmation})));
   });
   refreshGates.addEventListener('click',async()=>{resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));});
   download.addEventListener('click',()=>{

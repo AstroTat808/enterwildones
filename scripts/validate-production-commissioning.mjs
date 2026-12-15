@@ -244,3 +244,80 @@ assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[]),false
 assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[{...entitlement,creditsPurchased:5}]),false);
 assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[{...entitlement,ticketId:'wrong'}]),false);
 console.log('Owner deferral: only dedicated purchase evidence deferred, no false payment passes; exact build, time-bound monitor, independent rehearsal gates, actual first-order cart reconciliation.');
+
+// Contextual deferral appears only with a fresh server-derived report. Exercise
+// the real client event handlers against isolated DOM/HTTP fixtures, never production.
+import {runInNewContext} from 'node:vm';
+const commissioningClient=await readFile(new URL('../site/assets/js/admin-commissioning.js',import.meta.url),'utf8');
+assert.match(launchHtml, /id="purchaseDeferralPanel" hidden/);
+class FixtureElement {
+  constructor(){this.children=[];this.dataset={};this.listeners={};this.disabled=false;this.hidden=false;this.value='';this.ownText='';}
+  set textContent(v){this.ownText=String(v);this.children=[];}
+  get textContent(){return this.ownText+this.children.map(c=>typeof c==='string'?c:c.textContent).join('');}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.ownText='';this.children=nodes;}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  async dispatch(name){await this.listeners[name]?.();}
+}
+function clientHarness(origin='https://enterwildones.com'){
+  const nodes=new Map(),requests=[],timers=new Map();
+  const get=id=>{if(!nodes.has(id))nodes.set(id,new FixtureElement());return nodes.get(id);};
+  get('eventSelect').value=AUREVA;get('purchaseDeferralPanel').hidden=true;
+  let response=null,promptValue=null,timerId=0;
+  const state={get,requests,timers,setResponse(d){response=d;},setPrompt(v){promptValue=v;}};
+  runInNewContext(commissioningClient,{
+    document:{querySelector:()=>get('protectedCommissioning'),getElementById:get,createElement:()=>new FixtureElement(),createTextNode:String},
+    location:{origin},URLSearchParams,MutationObserver:class{observe(){}},
+    fetch:async(url,opts)=>{requests.push({url,body:opts.body?JSON.parse(opts.body):null});assert.ok(response,'Missing fixture response');return {ok:!response.error,json:async()=>response};},
+    prompt:()=>promptValue,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)
+  });
+  return state;
+}
+function fixtureReport(deferral){return {report:{...noOrder,deferral,generatedAt:iso(at)},canOpen:false,salesOpen:false,gates:[],release:{ready:true,sha:releaseSha}};}
+const context=clientHarness(),panelFixture=context.get('purchaseDeferralPanel'),buttonFixture=context.get('approvePurchaseDeferral'),reportButton=context.get('refreshLaunchGates');
+assert.equal(panelFixture.hidden,true,'No stale approval panel before a fresh report');
+assert.equal(buttonFixture.disabled,true);
+await buttonFixture.dispatch('click');
+assert.equal(context.requests.length,0);
+context.setResponse(fixtureReport({eligible:false,approved:false}));
+await reportButton.dispatch('click');
+assert.equal(panelFixture.hidden,false);
+assert.equal(buttonFixture.disabled,true);
+assert.match(context.get('purchaseDeferralResult').textContent,/Not eligible/);
+context.setResponse(fixtureReport({eligible:true,approved:false}));
+await reportButton.dispatch('click');
+assert.equal(panelFixture.hidden,false);
+assert.equal(buttonFixture.disabled,false);
+assert.equal(context.get('openFirstLight').disabled,true);
+const beforeCancel=context.requests.length;
+await buttonFixture.dispatch('click');
+assert.equal(context.requests.length,beforeCancel,'No request without typed confirmation');
+context.setPrompt('DEFER AUREVA LIVE ORDER');
+context.setResponse(fixtureReport({eligible:true,approved:true,id:'fixture',expiresAt:iso(at+MAX_DEFERRAL_MS)}));
+await buttonFixture.dispatch('click');
+assert.deepEqual(context.requests.at(-1).body,{eventId:AUREVA,action:'approve_purchase_deferral',confirmation:'DEFER AUREVA LIVE ORDER'});
+assert.equal(context.get('openFirstLight').disabled,true,'Approval must not open sales');
+assert.equal(panelFixture.hidden,false);
+assert.equal(buttonFixture.disabled,true);
+assert.match(context.get('purchaseDeferralResult').textContent,/payment is not verified/);
+for(const expire of [...context.timers.values()])expire();
+assert.equal(panelFixture.hidden,true,'Report expiry clears deferral UI');
+assert.equal(buttonFixture.disabled,true);
+context.setResponse(fixtureReport({eligible:true,approved:false}));
+await reportButton.dispatch('click');
+context.setResponse({error:'Server refused fixture approval'});
+await buttonFixture.dispatch('click');
+assert.equal(panelFixture.hidden,true,'Failed approval invalidates the prior report');
+assert.equal(buttonFixture.disabled,true);
+assert.match(context.get('protectedReport').textContent,/Server refused fixture approval/);
+context.setResponse(fixtureReport({eligible:true,approved:false}));
+await reportButton.dispatch('click');
+context.get('eventSelect').value='halora-2027';
+await context.get('eventSelect').dispatch('change');
+assert.equal(panelFixture.hidden,true);
+assert.equal(buttonFixture.disabled,true);
+const previewContext=clientHarness('https://preview.invalid');
+await previewContext.get('refreshLaunchGates').dispatch('click');
+assert.equal(previewContext.get('purchaseDeferralPanel').hidden,true);
+assert.equal(previewContext.requests.length,0);
+console.log('Contextual purchase-deferral UI: fresh report visibility, eligibility, explicit confirmation, independent sales authorization, errors, expiry, realm change, and preview isolation passed.');

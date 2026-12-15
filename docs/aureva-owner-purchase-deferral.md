@@ -28,8 +28,9 @@ This is a prospective launch-policy alternative, not a manual payment override.
   If the owner closes sales or changes the deployment, normal protected
   authorization is required again.
 - Before deployment, review all source and workflow checks. After deployment,
-  the protected controls must be used to grant the owner decision for the
-  new SHA; development or deploy previews cannot record it. No sales are
+  refresh the Operation First Light production report to expose the contextual
+  deferral control and eligibility. The protected controls must be used to grant
+  the owner decision for the new SHA; development or deploy previews cannot record it. No sales are
   opened merely by deploying this change.
 
 ## Reusing rehearsal evidence
