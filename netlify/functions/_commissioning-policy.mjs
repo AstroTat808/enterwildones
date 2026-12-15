@@ -1,3 +1,4 @@
+import {deferralSatisfies,orderRequirementSatisfied} from './_purchase-deferral-policy.mjs';
 // AUREVA commissioning policy. All functions here are deterministic and fail closed.
 export const AUREVA='aureva-2026';
 export const APPROVED_CAPACITY=200;
@@ -29,7 +30,7 @@ export function launchGateReasons({event,ready,report,release,now=Date.now()}){
   if(event?.ticketSalesOpen===true)reasons.push('Sales are already open.');
   if(ready?.launchReady!==true||ready?.rehearsalReady!==true||ready?.archive?.healthy!==true||ready?.config?.stripeMode!=='live')reasons.push('Mandatory infrastructure, rehearsal or evidence-archive gates are incomplete.');
   if(!exactCommercialTerms(ready?.pricing,ready?.inventory))reasons.push('Approved commercial terms or First Light pricing are not verified.');
-  if(report?.ready!==true||report?.orderVerified!==true)reasons.push('Cross-system commissioning evidence is incomplete.');
+  if(!orderRequirementSatisfied(report))reasons.push('Cross-system commissioning evidence is incomplete.');
   if(release?.ready!==true)reasons.push('Exact deployed commit is not release certified.');
   return reasons;
 }
@@ -66,9 +67,10 @@ export function operationFirstLightGates({event,ready,runbook,report,release,arc
   add('terms','Exact commercial terms',exactCommercialTerms(ready?.pricing,ready?.inventory),'Verify approved $55/$65/$75 tiers, $75 for six credits, $25 late stay, 10 AM departure and 200 admissions.');
   add('archive','Evidence archive recovery',archive?.healthy===true,archive?.healthy?'Configured recovery verification is current.':'Run and verify the protected archive recovery drill.');
   add('historical','Historical reconciliation',report?.auditReady===true&&report?.counts?.activeSandboxAdmissions===0,'Resolve every historical exception, including active sandbox rehearsal admissions.');
-  add('order','Controlled $155 live order',report?.orderVerified===true,'Verify one exact settled production order and fulfillment.');
-  add('operational','Live order operational evidence',report?.operationalEvidence===true,'Verify both waivers, gate, wristband and all six drink redemptions.','/admin/rehearsal');
-  add('cross-system','Cross-system report',report?.ready===true,failedSources?'Unavailable evidence sources: '+failedSources:'Resolve Stripe, Neon, Passport, invitation, ticket and entitlement findings.');
+  const deferred=deferralSatisfies(report);
+  add('order','Controlled $155 live order',report?.orderVerified===true,deferred?'Owner-approved deferral; real payment not yet verified. First real admission will be reconciled.':'Verify one exact settled production order and fulfillment, or record an explicit owner deferral.', '/admin/launch',false,deferred?'deferred':undefined);
+  add('operational','Live order operational evidence',report?.operationalEvidence===true,deferred?'Dedicated live rehearsal deferred; all required manual operational and safety evidence must still pass.':'Verify both waivers, gate, wristband and all six drink redemptions.','/admin/rehearsal',false,deferred?'deferred':undefined);
+  add('cross-system','Cross-system report',report?.ready===true,failedSources?'Unavailable evidence sources: '+failedSources:deferred?'Only the explicitly deferred order is missing; no other cross-system findings.':'Resolve Stripe, Neon, Passport, invitation, ticket and entitlement findings.','/admin/launch',false,deferred?'deferred':undefined);
   add('release','Exact deployed release',release?.ready===true,release?.reason||'Every mandatory workflow and hosted check must certify the published SHA.');
   for(const [group,checks] of [['workflow',release?.workflows],['release-job',release?.releaseJobs],['hosted',release?.hosted]])for(const [index,c] of (checks||[]).entries())add(group+'-'+index,String(c.name||group),c.ok===true,c.ok===true?'Exact-SHA check passed.':'Exact-SHA check missing or failed.');
   for(const item of runbook?.items||[])add('manual-'+item.id,item.label,item.status==='passed',item.detail,'/admin/rehearsal',item.optional===true,item.status==='passed'?'passed':item.optional?'optional':item.status==='failed'?'failed':'pending');

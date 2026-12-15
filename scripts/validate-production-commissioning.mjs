@@ -71,7 +71,7 @@ const approvedInventory={ready:true,capacity:200};
 assert.equal(exactCommercialTerms(salesTerms,approvedInventory),true);
 assert.equal(exactCommercialTerms({...salesTerms,ticketPhases:[{priceCents:5500},{priceCents:7000}]},approvedInventory),false);
 assert.equal(exactCommercialTerms(salesTerms,{...approvedInventory,capacity:201}),false);
-const launchInput={event:{eventId:AUREVA,startsAt:'2027-01-23T19:00:00-10:00',ticketSalesOpen:false},now:Date.parse('2026-12-09T00:00:00Z'),ready:{launchReady:true,rehearsalReady:true,archive:{healthy:true},config:{stripeMode:'live'},pricing:salesTerms,inventory:approvedInventory},report:{ready:true,orderVerified:true},release:cert};
+const launchInput={event:{eventId:AUREVA,startsAt:'2027-01-23T19:00:00-10:00',ticketSalesOpen:false},now:Date.parse('2026-12-09T00:00:00Z'),ready:{launchReady:true,rehearsalReady:true,archive:{healthy:true},config:{stripeMode:'live'},pricing:salesTerms,inventory:approvedInventory},report:{ready:true,orderVerified:true,operationalEvidence:true},release:cert};
 assert.deepEqual(launchGateReasons(launchInput),[]);
 assert.ok(launchGateReasons({...launchInput,report:{ready:false,orderVerified:true}}).length);
 assert.ok(launchGateReasons({...launchInput,ready:{...launchInput.ready,archive:{healthy:false}}}).length);
@@ -190,3 +190,57 @@ assert.equal(usedSandboxRetirementPlan({...retiredState,ticket:{...retiredState.
 assert.ok(protectedServer.includes("RETIRE USED SANDBOX "));
 assert.ok(protectedClient.includes("retire_used_sandbox"));
 console.log('PASS: owner-confirmed used sandbox retirement, separately purchased add-ons, exact record matching, no live payments, immutable journal resume, preservation of physical evidence and release only after record retirement.');
+
+// Explicit deferral is *not* payment evidence. No unrelated source, identity,
+// inventory, rehearsal, archive, or exact-release gate is waived.
+import {eligibleForDeferral,orderRequirementSatisfied,currentApproval,watchAllowsSales,customerBundleMatches,MAX_WATCH_AGE_MS,MAX_DEFERRAL_MS} from '../netlify/functions/_purchase-deferral-policy.mjs';
+const noOrder={eventId:AUREVA,auditReady:true,ready:false,inventory:{ready:true,issued:0,held:0,capacity:200},counts:{activeSandboxAdmissions:0,liveStripeSessions:0},orderVerified:false,operationalEvidence:false,findingCount:1,findings:[{code:'CONTROLLED_LIVE_ORDER_NOT_VERIFIED'}]};
+const deferred={...noOrder,deferral:{approved:true,id:'fixture',eligible:true}};
+assert.equal(eligibleForDeferral(noOrder),true);
+assert.equal(orderRequirementSatisfied(noOrder),false);
+assert.equal(orderRequirementSatisfied(deferred),true);
+assert.equal(deferred.orderVerified,false);
+assert.deepEqual(launchGateReasons({...launchInput,report:deferred}),[]);
+for(const bad of [
+  {...deferred,sourceFailures:['SOURCE_STRIPE_LIVE_SESSIONS_UNAVAILABLE']},
+  {...deferred,inventory:{...deferred.inventory,issued:1}},
+  {...deferred,inventory:{...deferred.inventory,held:1}},
+  {...deferred,counts:{...deferred.counts,liveStripeSessions:1}},
+  {...deferred,counts:{...deferred.counts,activeSandboxAdmissions:1}},
+  {...deferred,findings:[...deferred.findings,{code:'LOCAL_PAID_PAYMENT_WITHOUT_LIVE_STRIPE_EVIDENCE'}],findingCount:2},
+  {...deferred,deferral:{approved:false}}
+])assert.ok(launchGateReasons({...launchInput,report:bad}).length);
+assert.ok(launchGateReasons({...launchInput,report:deferred,ready:{...launchInput.ready,rehearsalReady:false}}).length);
+assert.ok(launchGateReasons({...launchInput,report:deferred,ready:{...launchInput.ready,archive:{healthy:false}}}).length);
+assert.ok(launchGateReasons({...launchInput,report:deferred,release:{ready:false}}).length);
+const dr=operationFirstLightGates({event:launchInput.event,ready:launchInput.ready,report:deferred,release:cert,archive:{healthy:true},runbook:{ready:false,items:[{id:'refund',label:'Refund',status:'pending'}]}});
+assert.equal(dr.find(x=>x.id==='order').status,'deferred');
+assert.equal(dr.find(x=>x.id==='manual-refund').status,'pending');
+const at=Date.parse('2026-12-15T21:00:00Z'),iso=x=>new Date(x).toISOString();
+const a={eventId:AUREVA,buildSha:releaseSha,id:'2c0c496f-c9f5-47f1-b3cf-b54de2495be5',policy:'first-real-order-v1',actor:'authenticated_admin',reason:'Owner elects not to perform a dedicated paid rehearsal.',approvedAt:iso(at),expiresAt:iso(at+MAX_DEFERRAL_MS)};
+const auth={buildSha:releaseSha,purchaseDeferralId:a.id,operationId:'auth-fixture',openedAt:iso(at+1)};
+assert.equal(currentApproval(a,releaseSha,at+2),true);
+assert.equal(currentApproval(a,'f'.repeat(40),at+2),false);
+assert.equal(currentApproval(a,releaseSha,at+MAX_DEFERRAL_MS),false);
+assert.equal(watchAllowsSales(auth,a,null,at+2),true);
+assert.equal(watchAllowsSales(auth,a,null,at+MAX_WATCH_AGE_MS+1),false);
+const w={authorizationId:auth.operationId,deferralId:a.id,buildSha:a.buildSha,status:'awaiting_first_order',checkedAt:iso(at+1000)};
+assert.equal(watchAllowsSales(auth,a,w,at+1001),true);
+assert.equal(watchAllowsSales(auth,a,{...w,status:'blocked'},at+1001),false);
+assert.equal(watchAllowsSales(auth,a,{...w,authorizationId:'another'},at+1001),false);
+assert.equal(watchAllowsSales(auth,a,w,at+MAX_DEFERRAL_MS),false);
+assert.equal(watchAllowsSales(auth,a,{...w,status:'verified',evidenceDigest:'f'.repeat(64)},at+MAX_DEFERRAL_MS+1),true);
+assert.equal(watchAllowsSales(auth,a,{...w,status:'verified'},at+MAX_DEFERRAL_MS+1),false);
+const firstTicket={eventId:AUREVA,ticketId:tid,userId:uid,ticketPriceCents:5500};
+const firstPay={paymentId:'cs_live_first',admissionPriceCents:5500,amountTotal:5500,currency:'usd',selectedAddons:[]};
+const firstSession={amount_total:5500,metadata:{expected_amount:'5500',expected_currency:'usd'}};
+assert.equal(customerBundleMatches(firstTicket,firstPay,firstSession,[]),true);
+assert.equal(customerBundleMatches(firstTicket,{...firstPay,amountTotal:15500},firstSession,[]),false);
+const bundlePay={...firstPay,amountTotal:13000,selectedAddons:[{addonType:'drink_package',priceCents:7500,credits:6}]};
+const bundleSession={...firstSession,amount_total:13000,metadata:{...firstSession.metadata,expected_amount:'13000'}};
+const entitlement={...firstTicket,paymentId:bundlePay.paymentId,addonType:'drink_package',priceCents:7500,creditsPurchased:6,status:'active',purchaseSource:'admission_bundle'};
+assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[entitlement]),true);
+assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[]),false);
+assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[{...entitlement,creditsPurchased:5}]),false);
+assert.equal(customerBundleMatches(firstTicket,bundlePay,bundleSession,[{...entitlement,ticketId:'wrong'}]),false);
+console.log('Owner deferral: only dedicated purchase evidence deferred, no false payment passes; exact build, time-bound monitor, independent rehearsal gates, actual first-order cart reconciliation.');

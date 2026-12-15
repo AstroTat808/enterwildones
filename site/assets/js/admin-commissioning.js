@@ -5,7 +5,7 @@
   const q=id=>document.getElementById(id);
   const select=q('eventSelect'),run=q('runProtectedReport'),download=q('downloadProtectedReport'),inspect=q('inspectSandboxTicket'),reconcile=q('reconcileSandboxTicket'),open=q('openFirstLight'),close=q('closeFirstLight'),input=q('sandboxTicketId');
   const reportOutput=q('protectedReport'),planOutput=q('sandboxPlanResult'),launchOutput=q('protectedLaunchResult'),gatesOutput=q('operationFirstLightGates'),refreshGates=q('refreshLaunchGates');
-  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com',classify=q('classifyUsedRehearsal');
+  const AUREVA='aureva-2026',PRODUCTION='https://enterwildones.com',classify=q('classifyUsedRehearsal'),defer=q('approvePurchaseDeferral'),deferralOutput=q('purchaseDeferralResult');
   let busy=false,plan=null,report=null,reportTimer=null,planTimer=null;
   const eligible=()=>location.origin===PRODUCTION&&select?.value===AUREVA;
   function row(target,label,state,detail){
@@ -25,6 +25,7 @@
     open.disabled=!(allowed&&report?.canOpen===true);
     close.disabled=!allowed; // Emergency close does not depend on external report availability.
     download.disabled=!(allowed&&report);
+    if(defer)defer.disabled=!(allowed&&report?.report?.deferral?.eligible===true&&report.report.deferral.approved!==true);
   }
   async function request(query={},body=null){
     if(!eligible())throw Error('Select AUREVA on the published production site.');
@@ -46,11 +47,11 @@
     if(d.report?.eventId!==AUREVA||typeof d.canOpen!=='boolean'||typeof d.salesOpen!=='boolean')throw Error('Invalid commissioning report.');
     report=d;reportOutput.replaceChildren();gatesOutput.replaceChildren();
     const gates=Array.isArray(d.gates)?d.gates:[];
-    const required=gates.filter(g=>g.required===true),passed=required.filter(g=>g.status==='passed').length;
-    row(gatesOutput,'Mandatory gate observations',required.length>0&&passed===required.length?'passed':'blocked',passed+' / '+required.length+' passed; '+(required.length-passed)+' unresolved. These include individual and summary checks; only the server authorizes sales.');
+    const required=gates.filter(g=>g.required===true),passed=required.filter(g=>g.status==='passed').length,deferred=required.filter(g=>g.status==='deferred').length;
+    row(gatesOutput,'Mandatory gate observations',required.length>0&&passed===required.length?'passed':passed+deferred===required.length?'checked':'blocked',passed+' / '+required.length+' passed; '+deferred+' owner-deferred; '+(required.length-passed-deferred)+' unresolved. These include individual and summary checks; only the server authorizes sales.');
     for(const g of gates){
-      const status=['passed','blocked','failed','pending','optional'].includes(g.status)?g.status:'blocked';
-      const card=document.createElement('details');card.className='safe-fix-result';card.dataset.state=status==='passed'?'passed':status==='optional'?'skipped':'blocked';
+      const status=['passed','blocked','failed','pending','optional','deferred'].includes(g.status)?g.status:'blocked';
+      const card=document.createElement('details');card.className='safe-fix-result';card.dataset.state=status==='passed'?'passed':status==='optional'?'skipped':status==='deferred'?'checked':'blocked';
       const summary=document.createElement('summary');summary.textContent=g.label+' — '+status.toUpperCase();
       const detail=document.createElement('p');detail.textContent=g.detail;card.append(summary,detail);
       if(['/admin/launch','/admin/rehearsal','/admin','/admin/passport-identity','/admin/email','/check-in','/bar'].includes(g.href)){const link=document.createElement('a');link.href=g.href+'?eventId='+AUREVA;link.textContent='Open resolution';card.append(link);}
@@ -61,16 +62,17 @@
     row(reportOutput,'Historical reconciliation',r.auditReady?'passed':'blocked',String(c.tickets??'unknown')+' ticket records · '+String(c.payments??'unknown')+' payments · '+String(c.invitations??'unknown')+' invitations · '+String(c.applications??'unknown')+' applications.');
     row(reportOutput,'Neon inventory',i.ready?'passed':'blocked',String(i.issued??'unknown')+' issued / '+String(i.capacity??'unknown')+' · '+String(i.held??'unknown')+' held · '+String(i.remaining??'unknown')+' remaining.');
     row(reportOutput,'Live Stripe',r.orderVerified?'passed':'blocked',String(c.liveStripeSessions??'unknown')+' live sessions for AUREVA · controlled $155 order '+(r.orderVerified?'verified':'not verified')+'.');
+    if(deferralOutput){deferralOutput.replaceChildren();const f=r.deferral;row(deferralOutput,'Purchase deferral',f?.approved?'checked':'skipped',f?.approved?'Owner-approved until '+f.expiresAt+' · ID '+f.id+' · payment is not verified.':'No current approval.');if(f?.watch)row(deferralOutput,'First customer order',f.watch.status==='verified'?'passed':f.watch.status==='blocked'?'blocked':'checked',f.watch.status+' · '+(f.watch.code||f.watch.checkedAt));}
     row(reportOutput,'Sandbox admissions',c.activeSandboxAdmissions===0?'passed':'blocked',String(c.activeSandboxAdmissions??'unknown')+' active · '+String(c.completedReconciliations??0)+' reconciled.');
     if(r.sandboxTickets?.length===1&&!input.value){input.value=r.sandboxTickets[0];resetPlan();}
     if(r.sandboxTickets?.length)row(reportOutput,'Sandbox ticket IDs','checked',r.sandboxTickets.join(', '));
     if(r.controlledOrder)row(reportOutput,'Controlled order',r.operationalEvidence?'passed':'blocked',r.controlledOrder.ticketId+' · live payment verified · gate '+(r.controlledOrder.checkedIn?'verified':'not verified')+' · credits '+String(r.controlledOrder.creditsRedeemed??'unknown')+' redeemed.');
     row(reportOutput,'Exact production release',d.release?.ready?'passed':'blocked',d.release?.sha||d.release?.reason||'Release SHA unavailable.');
     for(const check of [...(d.release?.workflows||[]),...(d.release?.releaseJobs||[]),...(d.release?.hosted||[])])if(!check.ok)row(reportOutput,check.name,'blocked','Missing or not certified.');
-    for(const f of r.findings||[])row(reportOutput,'Evidence finding','blocked',f.code+(f.ticketId?' · '+f.ticketId:''));
+    for(const f of r.findings||[])row(reportOutput,'Evidence finding',f.code==='CONTROLLED_LIVE_ORDER_NOT_VERIFIED'&&r.deferral?.approved&&r.deferral?.eligible?'checked':'blocked',f.code+(f.ticketId?' · '+f.ticketId:''));
     if(r.findingCount>(r.findings||[]).length)row(reportOutput,'Additional findings','blocked',String(r.findingCount-r.findings.length)+' further findings require review.');
     for(const reason of d.reasons||[])row(reportOutput,'Launch gate','blocked',reason);
-    row(reportOutput,'First Light decision',d.salesOpen?'passed':d.canOpen?'passed':'blocked',d.salesOpen?'Sales authorized and currently open.':d.canOpen?'All mandatory gates passed. Explicit authorization is required.':'Sales closed. Resolve the remaining gates.');
+    row(reportOutput,'First Light decision',d.salesOpen?'passed':d.canOpen?'passed':'blocked',d.salesOpen?'Sales authorized and currently open.':d.canOpen?'All mandatory gates satisfied under the current policy. Explicit authorization is required.':'Sales closed. Resolve the remaining gates.');
     row(reportOutput,'Evidence time','checked',r.generatedAt);
     if(d.certificate)row(reportOutput,'Archived certificate','passed',d.certificate.id+' · SHA-256 '+d.certificate.digest);
     clearTimeout(reportTimer);reportTimer=setTimeout(()=>{resetReport();controls();row(reportOutput,'Report expired','skipped','Run a fresh report before opening sales. Emergency close remains available.');},300000);
@@ -78,6 +80,12 @@
   }
   async function refreshReport(){resetReport();await operation(reportOutput,async()=>renderReport(await request({},{action:'record_commissioning_report'})));}
   run.addEventListener('click',refreshReport);
+  defer?.addEventListener('click',async()=>{
+    if(!eligible()||report?.report?.deferral?.eligible!==true||report.report.deferral.approved)return;
+    const confirmation='DEFER AUREVA LIVE ORDER';
+    if(prompt('Record that the dedicated paid rehearsal is deferred, not passed. All manual safety and operational evidence and exact release gates remain mandatory. First real paid order monitoring may hold further sales. No sale or payment is created. Type exactly: '+confirmation)!==confirmation)return;
+    resetReport();await operation(deferralOutput,async()=>renderReport(await request({},{action:'approve_purchase_deferral',confirmation})));
+  });
   refreshGates.addEventListener('click',async()=>{resetReport();await operation(reportOutput,async()=>renderReport(await request({commissioningReport:'1'})));});
   download.addEventListener('click',()=>{
     if(!report||!eligible())return;
