@@ -18,7 +18,9 @@
   function controls(){
     const allowed=eligible()&&!busy;
     run.disabled=!allowed;refreshGates.disabled=!allowed;inspect.disabled=!allowed;input.disabled=!allowed;
-    reconcile.disabled=!(allowed&&plan?.eligible===true&&plan.ticketId===input.value.trim());
+    const usedRetirement=plan?.retirement?.eligible===true&&plan?.eligible!==true;
+    reconcile.textContent=usedRetirement?'Retire used practice admission & release seat':'Void unused sandbox admission & release seat';
+    reconcile.disabled=!(allowed&&(plan?.eligible===true||usedRetirement)&&plan.ticketId===input.value.trim());
     classify.disabled=!(allowed&&plan?.usedRehearsal?.eligible===true&&!plan.usedRehearsal.archived&&plan.ticketId===input.value.trim());
     open.disabled=!(allowed&&report?.canOpen===true);
     close.disabled=!allowed; // Emergency close does not depend on external report availability.
@@ -97,16 +99,20 @@
       for(const reason of plan.reasons||[])row(planOutput,'Precondition','blocked',reason);
       const used=plan.usedRehearsal;
       if(used){row(planOutput,'Used rehearsal evidence',used.archived?'checked':used.eligible?'checked':'blocked',used.archived?'Classification archived; seat retained.':used.eligible?'Eligible for archive-only classification; '+String(used.creditsRedeemed)+' redeemed credits.':'Separate review required.');for(const reason of used.reasons||[])row(planOutput,'Used rehearsal precondition','blocked',reason);}
+      if(plan.retirement){
+        row(planOutput,'Used practice retirement',plan.retirement.eligible?'checked':'blocked',plan.retirement.eligible?String(plan.retirement.paymentCount)+' linked sandbox payment records · historical usage preserved · '+(plan.retirement.requiresResume?'resume prepared retirement':'eligible after owner confirmation'):'Retirement requires exact sandbox evidence.');
+        for(const reason of plan.retirement.reasons||[])row(planOutput,'Retirement precondition','blocked',reason);
+      }
       clearTimeout(planTimer);planTimer=setTimeout(()=>{resetPlan();controls();row(planOutput,'Inspection expired','skipped','Inspect the ticket again.');},300000);
     });
   });
   reconcile.addEventListener('click',async()=>{
-    if(!plan?.eligible||!eligible()||plan.ticketId!==input.value.trim())return;
-    const current=plan,confirmation='VOID SANDBOX ADMISSION '+current.ticketId;
-    if(prompt('Confirm staff are not scanning or using this sandbox admission. This preserves historical records and sends no refund. Type exactly: '+confirmation)!==confirmation)return;
+    if(!(plan?.eligible||plan?.retirement?.eligible)||!eligible()||plan.ticketId!==input.value.trim())return;
+    const current=plan,usedRetirement=current.eligible!==true&&current.retirement.eligible===true,confirmation=(usedRetirement?'RETIRE USED SANDBOX ':'VOID SANDBOX ADMISSION ')+current.ticketId;
+    if(prompt((usedRetirement?'Confirm this exact ticket was a practice run, all staff scanning and bar activity for it has stopped, and its sandbox records and remaining benefits may be retired. No real payment or refund will be made. ':'Confirm staff are not scanning or using this sandbox admission. This preserves historical records and sends no refund. ')+'Type exactly: '+confirmation)!==confirmation)return;
     resetPlan();resetReport();
     await operation(planOutput,async()=>{
-      const d=await request({},{action:'reconcile_sandbox',ticketId:current.ticketId,fingerprint:current.fingerprint,confirmation});
+      const d=await request({},{action:usedRetirement?'retire_used_sandbox':'reconcile_sandbox',ticketId:current.ticketId,fingerprint:usedRetirement?current.retirement.fingerprint:current.fingerprint,confirmation});
       if(d.ok!==true||d.seatReleased!==true)throw Error('Seat release not verified.');
       planOutput.replaceChildren();row(planOutput,'Sandbox admission','passed','Reconciled; exact seat released. Historical records retained. Run a fresh commissioning report.');
     });

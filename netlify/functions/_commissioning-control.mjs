@@ -16,6 +16,7 @@ import { commissioningCheckoutAllowed } from './_checkout-access.mjs';
 import { commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { writeAudit } from './_audit.mjs';
 import { AUREVA,TEST_SESSION,LIVE_SESSION,TICKET_ID,sandboxEligibility,usedRehearsalEligibility } from './_commissioning-policy.mjs';
+import {usedSandboxRetirementPlan,USED_RETIREMENT_KIND} from './_used-sandbox-retirement.mjs';
 const JOURNAL='wildones-sandbox-reconciliation';
 const USED_REHEARSAL='wildones-used-rehearsal-evidence';
 const ACTIVE=new Set(['paid','checked_in','disputed','refund_pending']);
@@ -211,14 +212,15 @@ async function inspect(event,ticketId){
   if(!d.inventory.commissioned||d.inventory.capacity!==200||d.inventory.held!==0)policy.reasons.push('Commissioned 200-seat inventory with no outstanding holds is required.');
   policy.eligible=policy.reasons.length===0;
   const fingerprint=hash({ticket,payment,invite,app,entitlements,ledger,reservation,alias:alias?.record||null,journal,completion});
-  return {ticket,payment,invite,entitlements,alias,reservation,journal,completion,fingerprint,used,ledger,checkins,...policy};
+  const retirement=usedSandboxRetirementPlan({ticket,payment,invite,app,user:identity.user,identityVerified:identity.verified,reservation,inventory:d.inventory,entitlements,ledger,checkins,payments:d.payments,aliases:d.aliases,otherTickets,liveSessions:d.stripe.filter(s=>s.metadata?.invitation_id===ticket.invitationId||s.metadata?.user_id===ticket.userId||s.metadata?.ticket_id===ticketId),journal,completion});
+  return {ticket,payment,invite,entitlements,alias,reservation,journal,completion,fingerprint,used,ledger,checkins,retirement,...policy};
 }
 export async function sandboxPlan(event,ticketId){
   const p=await inspect(event,ticketId);
   const historical=await read(USED_REHEARSAL,journalKey('classified',ticketId));
   const archived=Boolean(historical?.eventId===AUREVA&&historical?.ticketId===ticketId&&historical?.fingerprint===p.fingerprint&&historical?.archiveDigest&&await verifyEvidence('used-rehearsal/'+AUREVA+'/'+ticketId,historical.archiveDigest));
   return {ticketId,eligible:p.eligible,alreadyCompleted:Boolean(p.completion),reasons:p.reasons,fingerprint:p.fingerprint,
-    paymentMode:TEST_SESSION.test(p.ticket.paymentId||'')?'sandbox':'unverified',ticketStatus:p.ticket.status,reservationStatus:p.reservation?.status||'missing',entitlementCount:p.entitlements.length,requiresResume:Boolean(p.journal&&!p.completion),usedRehearsal:{eligible:p.used.eligible,reasons:p.used.reasons,archived,creditsRedeemed:p.ledger?.creditsRedeemed??null,seatRetained:p.reservation?.status==='issued'}};
+    paymentMode:TEST_SESSION.test(p.ticket.paymentId||'')?'sandbox':'unverified',ticketStatus:p.ticket.status,reservationStatus:p.reservation?.status||'missing',entitlementCount:p.entitlements.length,requiresResume:Boolean(p.journal&&!p.completion),usedRehearsal:{eligible:p.used.eligible,reasons:p.used.reasons,archived,creditsRedeemed:p.ledger?.creditsRedeemed??null,seatRetained:p.reservation?.status==='issued'},retirement:{eligible:p.retirement.eligible,reasons:p.retirement.reasons,fingerprint:p.retirement.fingerprint,paymentCount:p.retirement.paymentCount,creditsRedeemed:p.retirement.creditsRedeemed,requiresResume:p.retirement.resumed===true}};
 }
 async function transition(name,key,record,next,marker){
   const store=blobStore(name),s=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
@@ -265,6 +267,42 @@ export async function reconcileSandbox(event,ticketId,fingerprint){
   const result=await journalStore.setJSON(journalKey('completed',ticketId),completion,{onlyIfNew:true});
   if(result?.modified!==true)throw Error('Reconciliation completion changed; recheck.');
   return {ok:true,ticketId,reconciliationId:marker,seatReleased:true};
+}
+
+/** Retire only the exact reviewed historical used sandbox records; retain usage
+ * evidence and release the matching seat only after read-back. */
+export async function retireUsedSandbox(event,ticketId,fingerprint){
+  let p=await inspect(event,ticketId),r=p.retirement;
+  if(!r.eligible||r.fingerprint!==fingerprint)throw Error('Used sandbox retirement preconditions changed.');
+  const store=blobStore(JOURNAL),scope='used-sandbox-retirement/'+AUREVA+'/'+ticketId;
+  const marker=p.journal?.reconciliationId||hash({kind:USED_RETIREMENT_KIND,eventId:AUREVA,ticketId,paymentId:p.ticket.paymentId});
+  if(!p.journal){
+    const receipt=await archiveEvidence(scope,r.evidence);
+    if(!receipt?.digest||!await verifyEvidence(scope,receipt.digest))throw Error('Retirement archive read-back failed.');
+    const current=await inspect(event,ticketId);
+    if(!current.retirement.eligible||current.retirement.fingerprint!==fingerprint)throw Error('Sandbox evidence changed during archive.');
+    const j={eventId:AUREVA,status:'prepared',kind:USED_RETIREMENT_KIND,reconciliationId:marker,ticketId,paymentId:p.ticket.paymentId,invitationId:p.ticket.invitationId,userId:p.ticket.userId,createdAt:new Date().toISOString(),archiveDigest:receipt.digest,evidence:r.evidence,original:{kind:USED_RETIREMENT_KIND,archiveDigest:receipt.digest,seatRetained:true,creditsRedeemed:r.creditsRedeemed,paymentCount:r.paymentCount}};
+    const inserted=await store.setJSON(journalKey('prepared',ticketId),j,{onlyIfNew:true});
+    if(inserted?.modified!==true)throw Error('Another reconciliation has started; reinspect.');
+    await writeAudit({eventId:AUREVA,action:'sandbox.used_retirement_prepared',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,archiveDigest:receipt.digest},strict:true});
+  }
+  p=await inspect(event,ticketId);r=p.retirement;
+  if(!r.eligible||p.journal?.reconciliationId!==marker||!p.journal?.archiveDigest||!await verifyEvidence(scope,p.journal.archiveDigest))throw Error('Prepared historical retirement requires review.');
+  await appendLaunchHistory('sandbox_prepared',{ticketId,reconciliationId:marker,original:p.journal.original},{id:marker});
+  for(const t of r.targets)await transition(t.store,t.key,t.record,t.next,marker);
+  const verified=await inspect(event,ticketId);
+  if(!verified.retirement.eligible||!verified.retirement.allRetired)throw Error('Record retirement read-back incomplete. Seat not intentionally released.');
+  if(verified.reservation.status==='issued'){
+    const released=await releaseAdmission({eventId:AUREVA,invitationId:verified.invite.invitationId,sessionId:verified.payment.paymentId,issued:true});
+    if(!released)throw Error('Reservation changed. Reinspect before resuming.');
+  }
+  const final=await inspect(event,ticketId);
+  if(!final.retirement.eligible||!final.retirement.allRetired||final.reservation.status!=='released')throw Error('Final sandbox retirement verification incomplete. Reinspect before resuming.');
+  await writeAudit({eventId:AUREVA,action:'sandbox.used_retirement_verified',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,archiveDigest:p.journal.archiveDigest,seatReleased:true},strict:true});
+  await appendLaunchHistory('sandbox_verified',{ticketId,reconciliationId:marker,seatReleased:true,finalTicketStatus:final.ticket.status,finalReservationStatus:final.reservation.status,archiveDigest:p.journal.archiveDigest,kind:USED_RETIREMENT_KIND},{id:marker});
+  const result=await store.setJSON(journalKey('completed',ticketId),{eventId:AUREVA,status:'completed',kind:USED_RETIREMENT_KIND,reconciliationId:marker,ticketId,paymentId:verified.payment.paymentId,completedAt:new Date().toISOString(),seatReleased:true,archiveDigest:p.journal.archiveDigest},{onlyIfNew:true});
+  if(result?.modified!==true)throw Error('Completion changed; recheck.');
+  return {ok:true,ticketId,reconciliationId:marker,seatReleased:true,archived:true};
 }
 
 /** Archive a classification receipt only. Never release a used seat or clear launch blockers. */
