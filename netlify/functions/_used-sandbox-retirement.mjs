@@ -9,7 +9,6 @@ const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fro
 const digest=v=>hash(stable(v));
 const KIND='used_sandbox_retirement';
 const TYPES=['drink_package','late_stay'];
-const ACTIVE=['paid','checked_in','disputed','refund_pending'];
 const TERMINAL=['expired','refunded','duplicate_refunded','void','checkout_rejected','cancelled','canceled'];
 const PENDING=['checkout_created','checkout_preparing'];
 const cents=v=>Number.isSafeInteger(v)&&v>0;
@@ -53,7 +52,7 @@ export function usedSandboxRetirementPlan({ticket,payment,invite,app,user,identi
     if(!same(e)||!TYPES.includes(e.addonType)||!isSandbox(p)||!same(p)||!['active','refunded','void'].includes(state)||e.sandboxReconciliationId&&!marked(e,'void')){reasons.push('Add-on identity or historical status does not reconcile.');continue;}
     if(state!=='active'){if(!TERMINAL.includes(pstate)&&p.paymentId!==pid)reasons.push('Inactive add-on payment requires review.');continue;}
     if(pstate!=='paid'||!cents(e.priceCents)){reasons.push('Active add-on does not match a paid sandbox record.');continue;}
-    const item=p.paymentId===pid?p.selectedAddons?.find(x=>x.addonType===e.addonType):p.purchaseType==='addon'&&p.addonType===e.addonType?{priceCents:p.amountTotal,credits:p.credits,departureTime:p.departureTime}:null;
+    const item=p.paymentId===pid?(Array.isArray(p.selectedAddons)?p.selectedAddons.find(x=>x.addonType===e.addonType):null):p.purchaseType==='addon'&&p.addonType===e.addonType?{priceCents:p.amountTotal,credits:p.credits,departureTime:p.departureTime}:null;
     if(!item||item.priceCents!==e.priceCents||(e.addonType==='drink_package'?item.credits!==e.creditsPurchased:item.departureTime!==e.departureTime))reasons.push('Original add-on price or benefit snapshot does not reconcile.');
     target(STORES.entitlements,eventKey(AUREVA,tid+'/'+e.addonType),e,'void');
   }

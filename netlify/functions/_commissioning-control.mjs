@@ -287,7 +287,7 @@ export async function retireUsedSandbox(event,ticketId,fingerprint){
     await writeAudit({eventId:AUREVA,action:'sandbox.used_retirement_prepared',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,archiveDigest:receipt.digest},strict:true});
   }
   p=await inspect(event,ticketId);r=p.retirement;
-  if(!r.eligible||p.journal?.reconciliationId!==marker||!p.journal?.archiveDigest||!await verifyEvidence(scope,p.journal.archiveDigest))throw Error('Prepared historical retirement requires review.');
+  if(!r.eligible||p.journal?.reconciliationId!==marker||!p.journal?.archiveDigest||hash(p.journal.evidence)!==p.journal.archiveDigest||!await verifyEvidence(scope,p.journal.archiveDigest))throw Error('Prepared historical retirement requires review.');
   await appendLaunchHistory('sandbox_prepared',{ticketId,reconciliationId:marker,original:p.journal.original},{id:marker});
   for(const t of r.targets)await transition(t.store,t.key,t.record,t.next,marker);
   const verified=await inspect(event,ticketId);
@@ -301,7 +301,8 @@ export async function retireUsedSandbox(event,ticketId,fingerprint){
   await writeAudit({eventId:AUREVA,action:'sandbox.used_retirement_verified',actor:'admin',targetType:'ticket',targetId:ticketId,detail:{reconciliationId:marker,archiveDigest:p.journal.archiveDigest,seatReleased:true},strict:true});
   await appendLaunchHistory('sandbox_verified',{ticketId,reconciliationId:marker,seatReleased:true,finalTicketStatus:final.ticket.status,finalReservationStatus:final.reservation.status,archiveDigest:p.journal.archiveDigest,kind:USED_RETIREMENT_KIND},{id:marker});
   const result=await store.setJSON(journalKey('completed',ticketId),{eventId:AUREVA,status:'completed',kind:USED_RETIREMENT_KIND,reconciliationId:marker,ticketId,paymentId:verified.payment.paymentId,completedAt:new Date().toISOString(),seatReleased:true,archiveDigest:p.journal.archiveDigest},{onlyIfNew:true});
-  if(result?.modified!==true)throw Error('Completion changed; recheck.');
+  const saved=await read(JOURNAL,journalKey('completed',ticketId));
+  if(result?.modified!==true||saved?.kind!==USED_RETIREMENT_KIND||saved.reconciliationId!==marker||saved.seatReleased!==true||saved.archiveDigest!==p.journal.archiveDigest)throw Error('Completion read-back failed; recheck.');
   return {ok:true,ticketId,reconciliationId:marker,seatReleased:true,archived:true};
 }
 
