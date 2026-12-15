@@ -165,3 +165,28 @@ const blockedRows=operationFirstLightGates({event:launchInput.event,ready:{...la
 assert.match(blockedRows.find(g=>g.id==='config-inventory').detail,/SOURCE_STRIPE_LIVE_SESSIONS_UNAVAILABLE/);assert.equal(blockedRows.find(g=>g.id==='config-inventory').status,'blocked');
 assert.match(blockedRows.find(g=>g.id==='release').detail,/GitHub release evidence/);
 console.log('Complete exact-SHA pagination and fail-closed source diagnostics passed.');
+
+import {usedSandboxRetirementPlan,USED_RETIREMENT_KIND} from '../netlify/functions/_used-sandbox-retirement.mjs';
+const originalAdmission={...sandboxFixture.payment,amountTotal:100,currency:'usd'};
+const oldDrinkPayment={...sandboxIdentity,ticketId:tid,paymentId:'cs_test_drink',purchaseType:'addon',addonType:'drink_package',amountTotal:100,credits:6,status:'paid'};
+const oldLatePayment={...sandboxIdentity,ticketId:tid,paymentId:'cs_test_late',purchaseType:'addon',addonType:'late_stay',amountTotal:100,departureTime:'10:00 AM',status:'paid'};
+const oldAttempt={...sandboxIdentity,paymentId:'cs_test_attempt',invitationId:iid,purchaseType:'admission',amountTotal:100,status:'checkout_created'};
+const retiredFixture={...usedFixture,ticket:{...usedFixture.ticket,checkedInAt:'2026-09-12T19:00:00Z'},payment:originalAdmission,payments:[originalAdmission,oldDrinkPayment,oldLatePayment,oldAttempt],entitlements:[{...usedFixture.entitlements[0],paymentId:oldDrinkPayment.paymentId,priceCents:100},{...sandboxIdentity,ticketId:tid,paymentId:oldLatePayment.paymentId,addonType:'late_stay',status:'active',priceCents:100,departureTime:'10:00 AM'}],inventory:{...usedFixture.inventory,ready:true},aliases:[],allowlisted:false};
+const retiredPlan=usedSandboxRetirementPlan(retiredFixture);
+assert.equal(retiredPlan.eligible,true,JSON.stringify(retiredPlan.reasons));
+assert.equal(retiredPlan.paymentCount,4);assert.equal(retiredPlan.targets.length,8);
+assert.equal(retiredPlan.targets[0].record.ticketId,tid);
+assert.equal(retiredPlan.targets[0].next,'void');
+for(const bad of [{...retiredFixture,identityVerified:false},{...retiredFixture,liveSessions:[{id:'cs_live_fixture'}]},{...retiredFixture,otherTickets:[{status:'paid'}]},{...retiredFixture,payments:[...retiredFixture.payments,{...oldAttempt,paymentId:'cs_live_attempt'}]},{...retiredFixture,entitlements:retiredFixture.entitlements.map((e,i)=>i?e:{...e,priceCents:200})},{...retiredFixture,inventory:{...retiredFixture.inventory,held:1}},{...retiredFixture,ledger:{...retiredFixture.ledger,creditsRemaining:1}},{...retiredFixture,reservation:{...retiredFixture.reservation,status:'released'}}])assert.equal(usedSandboxRetirementPlan(bad).eligible,false);
+const retirementJournal={kind:USED_RETIREMENT_KIND,status:'prepared',reconciliationId:'retirement-marker',ticketId:tid,paymentId:sid,invitationId:iid,userId:uid,evidence:retiredPlan.evidence};
+const markRetired=(record,next)=>({...record,status:next,originalSandboxStatus:record.status,sandboxReconciliationId:retirementJournal.reconciliationId,sandboxReconciledAt:'2026-12-14T00:00:00Z',updatedAt:'2026-12-14T00:00:00Z',...(next==='revoked'?{revokedAt:'2026-12-14T00:00:00Z'}:{})});
+const retiredPay=markRetired(originalAdmission,'void'),retiredState={...retiredFixture,journal:retirementJournal,ticket:markRetired(retiredFixture.ticket,'void'),invite:markRetired(retiredFixture.invite,'revoked'),payment:retiredPay,payments:[retiredPay,...retiredFixture.payments.slice(1).map(p=>markRetired(p,'void'))],entitlements:retiredFixture.entitlements.map(e=>markRetired(e,'void'))};
+assert.equal(usedSandboxRetirementPlan({...retiredFixture,journal:retirementJournal}).eligible,true);
+assert.equal(usedSandboxRetirementPlan(retiredState).allRetired,true);
+assert.equal(usedSandboxRetirementPlan(retiredState).eligible,true,JSON.stringify(usedSandboxRetirementPlan(retiredState).reasons));
+assert.equal(usedSandboxRetirementPlan({...retiredState,reservation:{...retiredState.reservation,status:'released'}}).eligible,true);
+assert.equal(usedSandboxRetirementPlan({...retiredState,ledger:{...retiredState.ledger,updatedAt:'changed'}}).eligible,false);
+assert.equal(usedSandboxRetirementPlan({...retiredState,ticket:{...retiredState.ticket,userId:'different'}}).eligible,false);
+assert.ok(protectedServer.includes("RETIRE USED SANDBOX "));
+assert.ok(protectedClient.includes("retire_used_sandbox"));
+console.log('PASS: owner-confirmed used sandbox retirement, separately purchased add-ons, exact record matching, no live payments, immutable journal resume, preservation of physical evidence and release only after record retirement.');
