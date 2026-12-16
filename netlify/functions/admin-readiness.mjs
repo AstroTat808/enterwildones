@@ -1,5 +1,7 @@
+import {approvePurchaseDeferral,readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
+import {currentApproval,DEFERRAL_CONFIRMATION,eligibleForDeferral} from './_purchase-deferral-policy.mjs';
 import { saveCommissioningCertificate } from './_launch-history.mjs';
-import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization } from './_sales-control.mjs';
+import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization, salesAuthorization } from './_sales-control.mjs';
 import { commissioningReport, sandboxPlan, reconcileSandbox, classifyUsedRehearsal, retireUsedSandbox } from './_commissioning-control.mjs';
 import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from './_commissioning-policy.mjs';
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
@@ -305,6 +307,10 @@ async function protectedLaunchState(event){
   ready.archive=archive;
   ready.rehearsalReady=runbook.ready===true;
   if(!archive.healthy)ready.launchReady=false;
+  const approval=await readPurchaseDeferral();
+  const authorization=await salesAuthorization();
+  const watch=authorization?.purchaseDeferralId?await readPurchaseWatch(authorization):null;
+  report.deferral={approved:currentApproval(approval,release.sha),eligible:eligibleForDeferral(report)&&!event.ticketSalesOpen&&release.ready===true,...(approval?{id:approval.id,approvedAt:approval.approvedAt,expiresAt:approval.expiresAt}:{}),watch:watch?{status:watch.status,code:watch.code,checkedAt:watch.checkedAt,ticketId:watch.ticketId}:null};
   const reasons=launchGateReasons({event,ready,report,release});
   return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,gates:operationFirstLightGates({event,ready,runbook,report,release,archive})};
 }
@@ -370,12 +376,17 @@ export default async (req) => {
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
-  if(['record_commissioning_report','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
+  if(['record_commissioning_report','approve_purchase_deferral','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
     if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
       return json({error:'Explicit same-origin authenticated production admin required.'},403);
     if(body.action==='record_commissioning_report'){
       try{const state=await protectedLaunchState(event);const certificate=await saveCommissioningCertificate(state);return json({...state,certificate:{id:certificate.id,digest:certificate.digest,createdAt:certificate.createdAt}});}
       catch{return json({error:'Commissioning certificate could not be verified and archived. Sales remain unchanged.'},503);}
+    }
+    if(body.action==='approve_purchase_deferral'){
+      if(body.confirmation!==DEFERRAL_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner confirmation required.'},403);
+      try{const state=await protectedLaunchState(event);await approvePurchaseDeferral({event,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
+      catch{return json({error:'Purchase deferral not recorded. Recheck the exact release, historical reconciliation and absence of live sessions.'},409);}
     }
     if(body.action==='reconcile_sandbox'){
       const ticketId=String(body.ticketId||'');

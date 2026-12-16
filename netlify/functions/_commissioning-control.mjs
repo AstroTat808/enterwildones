@@ -1,3 +1,4 @@
+import {customerBundleMatches} from './_purchase-deferral-policy.mjs';
 import { appendLaunchHistory } from './_launch-history.mjs';
 import { archiveEvidence, verifyEvidence } from './_worm-archive.mjs';
 // Production-only read-only evidence collection and guarded sandbox void workflow.
@@ -328,4 +329,37 @@ export async function classifyUsedRehearsal(event,ticketId,fingerprint){
   if(!saved||saved.fingerprint!==fingerprint||saved.archiveDigest!==receipt.digest||saved.seatRetained!==true||saved.releaseAuthorized!==false)throw Error('Classification read-back failed.');
   await appendLaunchHistory('used_rehearsal_classified',{ticketId,fingerprint,archiveDigest:receipt.digest,seatRetained:true,creditsRedeemed:evidence.creditsRedeemed,releaseAuthorized:false},{id:hash({ticketId,fingerprint}),archive:true});
   return {ok:true,classified:true,seatRetained:true,releaseAuthorized:false,archiveDigest:receipt.digest};
+}
+
+// The first observed paid customer admission is verified against authoritative
+// live Stripe and the complete fresh Neon/Blob evidence, not a fixed $155 cart.
+// Only selected add-ons are expected; this does not certify unbought benefits,
+// physical use or a customer signature. It never changes fulfillment.
+export async function firstCustomerOrderVerification(auth,event){
+  const blocked=(code)=>({status:'blocked',code});
+  if(event?.eventId!==AUREVA||!auth?.open||!auth.purchaseDeferralId)return blocked('AUTHORIZATION_MISSING');
+  let d;
+  try{d=await collect();}catch{return blocked('FIRST_ORDER_SOURCE_UNAVAILABLE');}
+  const since=Date.parse(auth.openedAt);
+  if(!Number.isFinite(since))return blocked('AUTHORIZATION_TIME_INVALID');
+  const paid=d.stripe.filter(s=>s.metadata?.purchase_type==='admission'&&s.payment_status==='paid');
+  if(paid.some(s=>!Number.isSafeInteger(s.created)||s.created*1000<since-1000))return blocked('UNEXPECTED_PREAUTHORIZATION_ORDER');
+  paid.sort((a,b)=>a.created-b.created||a.id.localeCompare(b.id));
+  if(!paid.length)return d.stripe.some(s=>s.payment_status==='paid')?blocked('LIVE_ADDON_WITHOUT_ADMISSION'):{status:'awaiting_first_order'};
+  const s=paid[0],p=select(d.payments,'paymentId',s.id),t=select(d.tickets,'ticketId',p?.ticketId);
+  if(!t||!p||!settled(s)||!samePayment(p,s)||!await paidState(p,s,d.entitlements)||p.paymentStatus!=='paid'||
+    t.eventId!==AUREVA||t.ticketSource!=='stripe'||t.paymentId!==s.id||!['paid','checked_in'].includes(t.status)||
+    t.userId!==p.userId||t.applicationId!==p.applicationId||t.invitationId!==p.invitationId)return blocked('FIRST_ORDER_SETTLEMENT_OR_TICKET_MISMATCH');
+  const app=select(d.apps,'applicationId',t.applicationId),invite=select(d.invites,'invitationId',t.invitationId);
+  if(app?.userId!==t.userId||invite?.userId!==t.userId||invite?.applicationId!==t.applicationId||invite?.status!=='fulfilled'||Number(invite.purchaseCount)!==1||
+    commissioningCheckoutAllowed(event,invite,app?.email)||!(await passportIdentity(t,app)).verified)return blocked('FIRST_ORDER_IDENTITY_OR_INVITATION_MISMATCH');
+  const indexes=await Promise.all(['user/'+t.userId,'invitation/'+t.invitationId,'payment/'+s.id].map(k=>read(STORES.ticketIndexes,eventKey(AUREVA,k))));
+  if(indexes.some(x=>x?.ticketId!==t.ticketId)||!d.inventory.ready||!d.reservations.some(r=>r.status==='issued'&&r.invitation_id===t.invitationId&&r.user_id===t.userId&&r.session_id===s.id))return blocked('FIRST_ORDER_INDEX_OR_INVENTORY_MISMATCH');
+  const selected=p.selectedAddons||[],granted=d.entitlements.filter(e=>e.ticketId===t.ticketId&&e.paymentId===s.id);
+  if(!customerBundleMatches(t,p,s,granted))return blocked('FIRST_ORDER_PRICE_OR_ENTITLEMENT_MISMATCH');
+  if(selected.some(x=>x.addonType==='drink_package')){
+    const ledger=await getDrinkLedger(AUREVA,t.ticketId),expected=selected.find(x=>x.addonType==='drink_package').credits;
+    if(ledger?.eventId!==AUREVA||ledger?.ticketId!==t.ticketId||ledger?.userId!==t.userId||ledger?.creditsPurchased!==expected||!Number.isInteger(ledger.creditsRedeemed)||ledger.creditsRedeemed<0||!Number.isInteger(ledger.creditsRemaining)||ledger.creditsRemaining<0||ledger.creditsRedeemed+ledger.creditsRemaining!==expected)return blocked('FIRST_ORDER_DRINK_LEDGER_MISMATCH');
+  }
+  return {status:'verified',ticketId:t.ticketId,amountCents:p.amountTotal,selectedAddons:selected.map(x=>x.addonType)};
 }
