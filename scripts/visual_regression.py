@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import argparse, json, sys, threading, shutil
+from math import ceil, floor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -432,7 +433,53 @@ def normalize(src:Path,width=360):
         im=im.resize((width,h),Image.Resampling.LANCZOS)
     return im
 
-def capture(base_url:str,dest:Path,cases=None):
+def capture_passport_credential(page, card, raw:Path, evidence:Path):
+    """Keep the reviewed masthead-relative frame and verify the entire card.
+
+    The original locator screenshot measured the document with the expanded
+    masthead, then painted after the shell had lost the compacted bar's inset.
+    Timing determined which layout won. The shell now reserves that inset.
+    Measure both states explicitly, with the fixed bar well above the card.
+    Never search for a match in the reference or transform screenshot pixels.
+    """
+    evidence.mkdir(parents=True, exist_ok=True)
+    measure = """card => {
+      const r = card.getBoundingClientRect();
+      return {x:r.left+scrollX, y:r.top+scrollY, width:r.width, height:r.height,
+              inset:parseFloat(getComputedStyle(document.body).getPropertyValue('--bar-height')),
+              clear:r.top > document.querySelector('.topbar').getBoundingClientRect().bottom};
+    }"""
+    page.wait_for_function("scrollY === 0 && !document.body.classList.contains('masthead-scrolled')")
+    expanded = card.evaluate(measure)
+    x, y = floor(expanded["x"]), floor(expanded["y"])
+    bounds = dict(x=x, y=y, width=ceil(expanded["x"] + expanded["width"]) - x,
+                  height=ceil(expanded["y"] + expanded["height"]) - y)
+    options = dict(full_page=True, animations="disabled", caret="hide")
+    first = evidence / "expanded.png"
+    second = evidence / "compact.png"
+    page.screenshot(path=str(first), clip=bounds, **options)
+    page.evaluate("window.scrollTo({top:240,behavior:'instant'})")
+    page.wait_for_function("document.body.classList.contains('masthead-scrolled')")
+    compact = card.evaluate(measure)
+    (evidence / "geometry.json").write_text(json.dumps(
+        {"expanded":expanded,"compact":compact}, indent=2), encoding="utf-8")
+    if not expanded["clear"] or not compact["clear"] or any(
+            expanded[k] != compact[k] for k in ("x", "y", "width", "height")):
+        raise AssertionError(f"{raw.stem}: credential moved or was obscured during compaction")
+    page.screenshot(path=str(second), clip=bounds, **options)
+    with Image.open(first) as before, Image.open(second) as after:
+        if before.size != after.size or ImageChops.difference(
+                before.convert("RGB"), after.convert("RGB")).getbbox():
+            raise AssertionError(f"{raw.stem}: full credential pixels changed during compaction")
+
+    # The reviewed image starts one collapsed inset below the full card's top.
+    # Preserve its dimensions and origin relative to the contracting header.
+    inset = expanded["inset"] - compact["inset"]
+    if not 0 < inset < compact["inset"]:
+        raise AssertionError(f"{raw.stem}: expected a compact masthead")
+    page.screenshot(path=str(raw), clip={**bounds, "y": y + inset}, **options)
+
+def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
     dest.mkdir(parents=True,exist_ok=True)
     results=[]
     with sync_playwright() as p:
@@ -476,6 +523,9 @@ def capture(base_url:str,dest:Path,cases=None):
         final=dest/(case["name"]+".png")
         if case["name"].startswith("masthead-"):
           page.locator(".topbar").screenshot(path=str(raw),animations="disabled",caret="hide")
+        elif verify_passport and case in PASSPORT_PURCHASE_CASES:
+          capture_passport_credential(page, page.locator(case["target"]), raw,
+                                      OUT / "passport-full" / case["name"])
         elif case.get("target"):
           page.locator(case["target"]).screenshot(path=str(raw),animations="disabled",caret="hide")
         else:
@@ -610,7 +660,7 @@ def main():
       return 1
     current=OUT/"current"
     try:
-      capture(base_url,current)
+      capture(base_url,current,verify_passport=True)
     finally:
       server.shutdown();server.server_close()
     results=compare(current,baseline)
