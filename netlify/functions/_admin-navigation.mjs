@@ -17,6 +17,7 @@ const groups = [
     ['/admin/commissioning', 'Commissioning Wizard'],
     ['/admin/launch-history', 'Launch History'],
     ['/admin/rehearsal', 'Rehearsal Checklist'],
+    ['/admin/rehearsal-lab', 'No-Charge Rehearsal Lab'],
     ['/admin/event-day', 'Event Day Readiness'],
     ['/admin/live', 'Live Festival Dashboard'],
   ]],
