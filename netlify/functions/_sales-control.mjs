@@ -1,3 +1,5 @@
+import {runtimeSalesExceptionMatches,readSalesException} from './_sales-exception.mjs';
+import {exceptionMatches,storedRehearsalItems} from './_sales-exception-policy.mjs';
 import {readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
 import {currentApproval,deferralSatisfies,orderRequirementSatisfied,watchAllowsSales} from './_purchase-deferral-policy.mjs';
 import { randomUUID } from 'node:crypto';
@@ -30,6 +32,7 @@ export async function runtimeEvent(event){
     const state=await salesAuthorization();
     if(state?.open!==true)return {...event,ticketSalesOpen:false};
     const [rehearsal,archive]=await Promise.all([blobStore('wildones-rehearsal').get(AUREVA,{type:'json',consistency:'strong'}),archiveHealth()]);
+    if(!await runtimeSalesExceptionMatches(state,rehearsal,event))return {...event,ticketSalesOpen:false};
     const offer=currentTicketOffer(AUREVA),schedule=ticketPricingSchedule(AUREVA);
     const configured=['DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','WILDONES_ADMIN_KEY','WILDONES_ADMIN_SESSION_SECRET','WILDONES_PASSPORT_SESSION_SECRET','WILDONES_TICKET_QR_SECRET','WILDONES_TICKET_ACCESS_SECRET','WILDONES_CHECKIN_KEY','WILDONES_CHECKIN_SESSION_SECRET','WILDONES_BAR_KEY','WILDONES_BAR_SESSION_SECRET','WILDONES_TURNSTILE_SITE_KEY','WILDONES_TURNSTILE_SECRET_KEY','RESEND_API_KEY','WILDONES_EMAIL_FROM','WILDONES_AUREVA_2026_VENUE_NAME','WILDONES_AUREVA_2026_VENUE_ADDRESS','WILDONES_INVITE_ACCESS_SECRET'].every(k=>Boolean(env(k)));
     if(state.purchaseDeferralId){
@@ -62,7 +65,7 @@ export async function deployedReleaseCertification(){
     return releaseResult({sha,runs,jobs,checks});
   }catch{return {sha,ready:false,reason:'GitHub release evidence could not be verified.'};}
 }
-export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt,certificate}){
+export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt,certificate,event,salesException}){
   if(!publishedProduction()||!validBuild())throw Error('Published production build required.');
   if(open&&(!certificate?.id||!certificate?.digest||certificate.details?.decision!=='GO'||!rehearsalUpdatedAt||!orderRequirementSatisfied(report)||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
   let approved;
@@ -70,14 +73,20 @@ export async function persistSalesAuthorization({open,report,release,rehearsalUp
     approved=await readPurchaseDeferral();
     if(!currentApproval(approved,PUBLISHED_BUILD_SHA)||approved.id!==report.deferral.id||certificate.details.report?.deferral?.id!==approved.id)throw Error('Deferral approval changed.');
   }
+  let exception;
+  if(open&&salesException?.approved===true){
+    exception=await readSalesException();
+    const rehearsal=await blobStore('wildones-rehearsal').get(AUREVA,{type:'json',consistency:'strong'});
+    if(!exceptionMatches(exception,{sha:PUBLISHED_BUILD_SHA,runbook:{updatedAt:rehearsal?.updatedAt,items:storedRehearsalItems(rehearsal)},event})||exception.id!==salesException.id||certificate.details.salesException?.id!==exception.id||certificate.details.salesScope!=='sales-only'||rehearsalUpdatedAt!==exception.rehearsalUpdatedAt)throw Error('Sales-only approval changed.');
+  } else if(open&&certificate.details.salesScope==='sales-only')throw Error('Sales-only certificate lacks current approval.');
   const store=db(),before=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
   if(before&&(!before.etag||before.data?.eventId!==AUREVA))throw Error('Sales authorization record is invalid.');
   const now=new Date().toISOString(),operationId=randomUUID();
   const next={eventId:AUREVA,open,buildSha:PUBLISHED_BUILD_SHA,releaseVerified:open===true,updatedAt:now,operationId,
-    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId||null,...(approved?{purchaseDeferralId:approved.id}:{}),reportGeneratedAt:report.generatedAt,rehearsalUpdatedAt,certificateId:certificate.id,certificateDigest:certificate.digest}:{closedAt:now})};
+    ...(open?{openedAt:now,commissioningTicketId:report.controlledOrder?.ticketId||null,...(approved?{purchaseDeferralId:approved.id}:{}),...(exception?{salesExceptionId:exception.id,salesScope:'sales-only'}:{}),reportGeneratedAt:report.generatedAt,rehearsalUpdatedAt,certificateId:certificate.id,certificateDigest:certificate.digest}:{closedAt:now})};
   // The audit is durable before a state change; no silent overwrites.
-  await writeAudit({eventId:AUREVA,action:open?'sales.first_light_open_requested':'sales.first_light_close_requested',actor:'admin',targetType:'event',targetId:AUREVA,detail:{buildSha:PUBLISHED_BUILD_SHA,reportGeneratedAt:next.reportGeneratedAt||null,purchaseDeferralId:next.purchaseDeferralId||null},strict:true});
-  const requested=await appendLaunchHistory(open?'sales_open_requested':'sales_close_requested',{operationId,previousOpen:before?.data?.open===true,certificateId:certificate?.id||null,certificateDigest:certificate?.digest||null},{id:operationId});
+  await writeAudit({eventId:AUREVA,action:open?'sales.first_light_open_requested':'sales.first_light_close_requested',actor:'admin',targetType:'event',targetId:AUREVA,detail:{buildSha:PUBLISHED_BUILD_SHA,reportGeneratedAt:next.reportGeneratedAt||null,purchaseDeferralId:next.purchaseDeferralId||null,salesExceptionId:next.salesExceptionId||null,salesScope:next.salesScope||null},strict:true});
+  const requested=await appendLaunchHistory(open?'sales_open_requested':'sales_close_requested',{operationId,previousOpen:before?.data?.open===true,certificateId:certificate?.id||null,certificateDigest:certificate?.digest||null,salesExceptionId:next.salesExceptionId||null,salesScope:next.salesScope||null},{id:operationId});
   const result=await store.setJSON(key,next,before?{onlyIfMatch:before.etag}:{onlyIfNew:true});
   if(result?.modified!==true)throw Error('Sales authorization changed concurrently. Recheck before retrying.');
   const actual=await salesAuthorization();

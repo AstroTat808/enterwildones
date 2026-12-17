@@ -14,12 +14,20 @@ export const STEPS=[
 const OPTIONAL=new Set(manual('wallet-install','google-wallet-install'));
 const states=new Set(['passed','blocked','failed','pending','optional','deferred']);
 const deferrable=new Set(['order','operational','cross-system']);
+const salesOnlyIds=new Set(['waiver-qr','gate-scan','refund','failed-payment','waiver-legal-approval','insurance-confirmed','safety-briefing','late-stay-verify','offline-fallback']);
+function salesOnlyDeferral(data,g,now){
+ const x=data.salesException;
+ return x?.approved===true&&x.scope==='sales-only'&&x.eventAdmissionCertified===false&&data.release?.ready===true&&x.buildSha===data.release.sha&&
+  x.rehearsalUpdatedAt===data.rehearsalUpdatedAt&&Date.parse(x.expiresAt)>now&&Array.isArray(x.gateIds)&&x.gateIds.length>0&&new Set(x.gateIds).size===x.gateIds.length&&x.gateIds.every(id=>salesOnlyIds.has(id))&&
+  (g.id==='rehearsal'||x.gateIds.some(id=>g.id==='manual-'+id));
+}
+
 export function derive(data,now=Date.now()){
  const time=Date.parse(data?.report?.generatedAt||'');
  if(data?.report?.eventId!==EVENT||typeof data.canOpen!=='boolean'||typeof data.salesOpen!=='boolean'||!Array.isArray(data.gates)||!data.gates.length||!Number.isFinite(time)||time>now+30000||now-time>=MAX_AGE)throw Error('Missing or stale authenticated production evidence.');
  const rows=new Map();
  for(const g of data.gates){
-  if(typeof g?.id!=='string'||!g.id||rows.has(g.id)||typeof g.label!=='string'||typeof g.detail!=='string'||typeof g.required!=='boolean'||!states.has(g.status)||g.required===OPTIONAL.has(g.id)||g.required&&g.status==='optional'||g.status==='deferred'&&(!deferrable.has(g.id)||data.report?.deferral?.approved!==true||data.report?.deferral?.eligible!==true))throw Error('Invalid or incomplete gate evidence.');
+  if(typeof g?.id!=='string'||!g.id||rows.has(g.id)||typeof g.label!=='string'||typeof g.detail!=='string'||typeof g.required!=='boolean'||!states.has(g.status)||g.required===OPTIONAL.has(g.id)||g.required&&g.status==='optional'||g.status==='deferred'&&!(deferrable.has(g.id)&&data.report?.deferral?.approved===true&&(data.report?.deferral?.eligible===true||data.salesOpen)||salesOnlyDeferral(data,g,now)))throw Error('Invalid or incomplete gate evidence.');
   rows.set(g.id,g);
  }
  const assigned=new Set(),missing=id=>({id,label:id,detail:'Required server observation unavailable. Refresh or inspect Launch Control.',required:!OPTIONAL.has(id),status:OPTIONAL.has(id)?'optional':'blocked'});
@@ -28,5 +36,6 @@ export function derive(data,now=Date.now()){
  if(!data.canOpen&&!data.salesOpen)steps.at(-1).gates.push({id:'server-decision',label:'Server launch authorization',detail:'The protected server has not permitted opening sales.',required:true,status:'blocked'});
  for(const s of steps){s.remaining=s.gates.filter(g=>g.required&&!['passed','deferred'].includes(g.status)).length;s.complete=s.remaining===0&&s.gates.some(g=>g.required)}
  const first=steps.findIndex(s=>!s.complete);
- return {steps,first:first<0?steps.length-1:first,completed:steps.filter(s=>s.complete).length,decision:data.salesOpen?'OPEN':data.canOpen&&first<0?'READY FOR EXPLICIT AUTHORIZATION':'NO-GO',time,reasons:Array.isArray(data.reasons)?data.reasons.filter(x=>typeof x==='string').slice(0,100):[]};
+ const salesOnly=[...rows.values()].some(g=>g.status==='deferred'&&salesOnlyDeferral(data,g,now));
+ return {steps,salesOnly,first:first<0?steps.length-1:first,completed:steps.filter(s=>s.complete).length,decision:data.salesOpen?(salesOnly?'SALES ONLY OPEN':'OPEN'):data.canOpen&&first<0?(salesOnly?'SALES ONLY READY FOR AUTHORIZATION':'READY FOR EXPLICIT AUTHORIZATION'):'NO-GO',time,reasons:Array.isArray(data.reasons)?data.reasons.filter(x=>typeof x==='string').slice(0,100):[]};
 }
