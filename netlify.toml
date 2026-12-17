@@ -157,6 +157,12 @@
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
 
 [[headers]]
+  for = "/admin/rehearsal-lab"
+  [headers.values]
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+
+[[headers]]
   for = "/api/admin/*"
   [headers.values]
     Cache-Control = "no-store, private, max-age=0"

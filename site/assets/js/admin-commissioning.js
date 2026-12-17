@@ -147,6 +147,16 @@
       const d=await request({},{action:'open_first_light',confirmation});
       if(d.ok!==true||d.authorization?.open!==true)throw Error('Open authorization not verified.');
       launchOutput.replaceChildren();row(launchOutput,'First Light authorization','passed','Authorized exact build '+d.authorization.buildSha+'. Recheck current sales state.');
+      const finalLink=document.createElement('a');finalLink.href='/admin/launch-history?format=final';finalLink.textContent='Download final launch certification report (JSON)';launchOutput.append(finalLink);
+      // A failed report export must never be represented as a failed or closed
+      // sales authorization. Both outcomes are independently verified.
+      try{
+        const response=await fetch(finalLink.href,{credentials:'same-origin',cache:'no-store'});
+        const finalReport=await response.json();
+        if(!response.ok||finalReport.status!=='SALES_OPEN_VERIFIED'||finalReport.buildSha!==d.authorization.buildSha||!/^[a-f0-9]{64}$/.test(finalReport.reportDigest||''))throw Error('Final report not verified.');
+        row(launchOutput,'Final launch certification report','passed','Certificate '+finalReport.certificateId+' · SHA-256 '+finalReport.reportDigest);
+      }catch{row(launchOutput,'Final launch certification report','blocked','Authorization succeeded; final report export not verified. Recheck the link in Launch History.');}
+
     });
     q('commandRefresh')?.click();await refreshReport();
   });

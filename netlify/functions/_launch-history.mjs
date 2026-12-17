@@ -58,6 +58,12 @@ export function certificateSnapshot(state){
 export async function saveCommissioningCertificate(state){
   return appendLaunchHistory('commissioning_certificate',certificateSnapshot(state),{archive:true});
 }
+export async function readLaunchHistoryRecord(type,id){
+  if(!production()||!HISTORY_TYPES.includes(type)||!validId(id))throw Error('Invalid launch-history lookup.');
+  const key=keyFor(type,id),record=await store().get(key,{type:'json',consistency:'strong'});
+  if(!historyValid(record,key))throw Error('Launch-history record missing or invalid.');
+  return record;
+}
 export async function listLaunchHistory({type='',page=1,pageSize=30}={}){
   if(!production())throw Error('Launch history is available only on production.');
   if(type&&!HISTORY_TYPES.includes(type))throw Error('Unknown history filter.');
