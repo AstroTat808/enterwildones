@@ -38,3 +38,23 @@ export function eligible(row,user,activation,tickets,apps){
   !apps.some(a=>(a.userId===user.userId||normalizedEmail(a.email)===normalizedEmail(user.email)) &&
    (a.marketingOptIn===false||a.unsubscribedAt||['declined','rejected','revoked'].includes(a.status)));
 }
+
+export function identityApproval(user){
+ const id='usr_'+sha256(normalizedEmail(user.email)).slice(0,32);
+ const phone=normalizedPhone(user.phone);
+ if(!/^\d{10}$/.test(phone)||user.userId!==id||!user.fullName?.trim())return null;
+ return sha256(JSON.stringify(['passport-recovery-v1',id,phone,user.fullName.trim()]));
+}
+export async function pilotStep(user,step){
+ if(user.source!=='verified_history_recovery')return;
+ try{
+  const s=cohort(),pilot=await get(s,'pilot');
+  if(pilot?.id!==user.userId||pilot.proof!==identityApproval(user))return;
+  if(step==='loaded'&&!await get(s,'pilot-login'))return;
+  await claim(s,'pilot-'+step,{id:user.userId,at:new Date().toISOString()});
+ }catch{console.warn('Pilot verification unavailable');}
+}
+export function pilotReady(pilot,login,loaded){
+ return Boolean(pilot?.id&&pilot.id===login?.id&&pilot.id===loaded?.id&&
+  Date.parse(pilot.at)<=Date.parse(login.at)&&Date.parse(login.at)<=Date.parse(loaded.at));
+}

@@ -28,3 +28,18 @@ test('unique conversions require live payment after login',()=>{
  for(const change of [{ticketSource:'comp'},{paymentId:'cs_test_x'},{status:'refunded'},{paidAt:'2026-11-01'},{userId:'v'}])
  assert.equal(metrics([{...base,tickets:[{...ticket,...change}]}]).converted,0);
 });
+
+test('historical recovery must match the original ID and both pilot steps',async()=>{
+ const {identityApproval,pilotReady}=await import('../netlify/functions/_passport-cohort.mjs');
+ const {sha256}=await import('../netlify/functions/_stores.mjs');
+ const id='usr_'+sha256(user.email).slice(0,32);
+ const row={...user,userId:id,fullName:'Sample Guest'};
+ assert.ok(identityApproval(row));
+ assert.equal(identityApproval({...row,userId:'other'}),null);
+ assert.notEqual(identityApproval({...row,phone:'8085550123'}),identityApproval(row));
+ const p={id,at:'2026-01-01'},l={id,at:'2026-01-02'},v={id,at:'2026-01-03'};
+ assert.ok(pilotReady(p,l,v));
+ assert.ok(!pilotReady(p,l,null));
+ assert.ok(!pilotReady(p,v,l));
+ assert.ok(!pilotReady(p,l,{...v,id:'unknown'}));
+});
