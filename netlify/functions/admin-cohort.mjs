@@ -1,3 +1,4 @@
+import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
 import {parseCookies,sameOrigin} from './_security.mjs';
 import {env} from './_env.mjs';
@@ -16,16 +17,16 @@ import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible} from '.
 const origin='https://enterwildones.com';
 const now=()=>new Date().toISOString();
 const production=()=>globalThis.Netlify?.context?.deploy?.context==='production';
-const certified=()=>production()&&!!env('COMMIT_REF')&&env('COMMIT_REF')===env('WILDONES_COMMUNITY_CERTIFIED_SHA');
+const certified=()=>production()&&/^[a-f0-9]{40}$/.test(PUBLISHED_BUILD_SHA)&&(!env('COMMIT_REF')||env('COMMIT_REF')===PUBLISHED_BUILD_SHA)&&PUBLISHED_BUILD_SHA===env('WILDONES_COMMUNITY_CERTIFIED_SHA');
 const audit=(action,targetId,detail)=>writeAudit({eventId,action:'cohort.'+action,actor:'admin',targetType:'request',targetId,detail,strict:true});
 async function list(store,prefix){
  const s=blobStore(store),out=[];
  for await(const page of s.list({prefix,paginate:true})){
-  for(const {key} of page.blobs){
+  for(let i=0;i<page.blobs.length;i+=12)await Promise.all(page.blobs.slice(i,i+12).map(async ({key})=>{
    const item=await get(s,key);
    if(!item)throw Error('Missing record');
    out.push(item);
-  }
+  }));
  }
  return out;
 }
@@ -69,7 +70,7 @@ async function send(user,kind){
 export async function invitations(){
  if(importEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
  const s=cohort(),cert=await get(s,'certificate'),event=getEvent(eventId);
- if(!cert||cert.sha!==env("COMMIT_REF")||!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
+ if(!cert||cert.sha!==PUBLISHED_BUILD_SHA||!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
  const a=await snapshot();
  if(a.digest!==cert.digest)return;
 
@@ -96,15 +97,16 @@ export default async req=>{
   const certificate=await get(s,'certificate');
   if(b.action==='report'){
    const tickets=await list(STORES.tickets,eventId+'/'),rows=[],review=[];
-   for(const {id} of members)rows.push({id,tickets,activation:await get(s,'activated/'+id),
-    delivery:await get(blobStore(STORES.emailDeliveries),eventId+'/send/'+sha256(mailKey('activation',id)))});
+   for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(async ({id})=>rows.push({id,tickets,activation:await get(s,'activated/'+id),
+    delivery:await get(blobStore(STORES.emailDeliveries),eventId+'/send/'+sha256(mailKey('activation',id)))})));
    for(const r of a.records.filter(r=>r.status!=='approved')){
     const id=sha256(r.sourceId),decision=await get(s,'decision/'+id);
     review.push({id,name:r.fullName,status:r.status,decision:decision?.action,linked:!!await get(s,'linked/'+id)});
    }
    return json({digest,metrics:metrics(rows),review,certificate});
   }
-  if(!certified()||b.digest!==digest)return json({error:'Check production certification and snapshot'},409);
+  if(b.digest!==digest)return json({error:'Refresh the request snapshot'},409);
+  if(!certified())return json({error:!PUBLISHED_BUILD_SHA?'Missing production build marker':'Check certified release against published build '+PUBLISHED_BUILD_SHA},409);
   if(b.action==='provision'){
    if(!importEnabled()||!Number.isInteger(b.offset)||b.offset<0||b.offset>=118)return json({error:'Check migration settings and batch'},409);
    await audit(b.action,digest,{offset:b.offset});
@@ -113,7 +115,7 @@ export default async req=>{
    if(importEnabled()||members.length!==118||new Set(members.map(m=>m.source)).size!==118||new Set(members.map(m=>m.id)).size!==118)
     return json({error:'Disable import and reconcile all 118 identities first'},409);
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(m=>check(a,m)));
-   const cert={digest,ids:members.map(m=>m.id).sort(),at:now(),sha:env('COMMIT_REF'),requests:150,approved:118,remaining:32,importEnabled:false};
+   const cert={digest,ids:members.map(m=>m.id).sort(),at:now(),sha:PUBLISHED_BUILD_SHA,requests:150,approved:118,remaining:32,importEnabled:false};
    await audit('certify',digest,{checksum:sha256(JSON.stringify(cert))});
    await claim(s,'certificate',cert);
   }else if(b.action==='activation'&&certificate?.digest===digest&&!importEnabled()){
