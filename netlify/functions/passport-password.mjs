@@ -1,3 +1,4 @@
+import {activated} from './_passport-cohort.mjs';
 import { passwordsEnabled,passwordRecord,ratePassword,enrollPassword,loginHistory } from './_password-store.mjs';
 import { hashPassword,verifyPassword,validPassword } from './_password-crypto.mjs';
 import { findUserByEmail,readVerifiedPassportSession,createPassportSession,passportCookie } from './_passport-auth.mjs';
@@ -21,7 +22,7 @@ export default async req=>{
       const user=await findUserByEmail(email),record=user?.status==='active'?await passwordRecord(user.userId):null;
       const valid=await verifyPassword(password,record?.password_hash);
       if(!valid||!user||!record||record.suspended){if(user)await loginHistory(user.userId,'password_login','denied');return json({error:generic},401);}
-      await loginHistory(user.userId,'password_login','success');
+      await loginHistory(user.userId,'password_login','success');await activated(user);
       const token=createPassportSession(user,{amr:'password',credentialVersion:Number(record.version)});
       return json({ok:true},200,{'Set-Cookie':passportCookie(token)});
     }

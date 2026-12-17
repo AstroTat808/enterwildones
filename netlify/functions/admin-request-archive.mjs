@@ -84,7 +84,7 @@ async function review(records,offset) {
   }
   return report;
 }
-async function readArchive(store) {
+export async function readArchive(store) {
   const archive=await store.get(event,{type:'json',consistency:'strong'});
   if (archive===null) return null;
   validate(archive.records);
