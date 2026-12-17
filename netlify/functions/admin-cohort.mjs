@@ -5,7 +5,8 @@ import {env} from './_env.mjs';
 import {json} from './_response.mjs';
 import {writeAudit} from './_audit.mjs';
 import {blobStore} from './_blob-store.mjs';
-import {STORES,sha256,normalizedEmail} from './_stores.mjs';
+import {inspectPassportIdentity} from './_passport-identity-repair.mjs';
+import {STORES,sha256,normalizedEmail,normalizedPhone,phoneIndexKey} from './_stores.mjs';
 import {readArchive} from './admin-request-archive.mjs';
 import {importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
 import {accountAllowed} from './_password-store.mjs';
@@ -13,7 +14,7 @@ import {createMagicLink} from './_passport-auth.mjs';
 import {getEvent} from './_events.mjs';
 import {renderBrandedNoticeEmail} from './_mail-templates.mjs';
 import {trackedEmail} from './_email-service.mjs';
-import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible} from './_passport-cohort.mjs';
+import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible,identityApproval,pilotReady} from './_passport-cohort.mjs';
 const origin='https://enterwildones.com';
 const now=()=>new Date().toISOString();
 const production=()=>globalThis.Netlify?.context?.deploy?.context==='production';
@@ -59,7 +60,7 @@ async function send(user,kind){
  const title=invite?'Your invitation to AUREVA':'Your Wild Ones Passport is ready';
  const mail=renderBrandedNoticeEmail({name:user.preferredName||user.fullName,title,subject:title,
   introduction:invite?'Realm I · Light':'Four Realms · One Journey',
-  message:invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
+  message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
   actionUrl,actionLabel:invite?'View invitation':'Open my Passport',
   note:invite?'To opt out of future invitations, email help@enterwildones.com.':'For a fresh link visit enterwildones.com/passport.'});
  const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:user.email,key,sourceId:user.userId});
@@ -95,6 +96,7 @@ export default async req=>{
   const approved=a.records.filter(r=>r.status==='approved');
   const members=(await list('wildones-request-cohort-v1','member/')).filter(m=>m.initial&&m.digest===digest);
   const certificate=await get(s,'certificate');
+  const pilot=await get(s,'pilot'),ready=pilotReady(pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded'));
   if(b.action==='report'){
    const tickets=await list(STORES.tickets,eventId+'/'),rows=[],review=[];
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(async ({id})=>rows.push({id,tickets,activation:await get(s,'activated/'+id),
@@ -103,10 +105,30 @@ export default async req=>{
     const id=sha256(r.sourceId),decision=await get(s,'decision/'+id);
     review.push({id,name:r.fullName,status:r.status,decision:decision?.action,linked:!!await get(s,'linked/'+id)});
    }
-   return json({digest,metrics:metrics(rows),review,certificate});
+   return json({digest,metrics:metrics(rows),review,certificate,ready,pilotConfigured:!!env("WILDONES_RECOVERY_APPROVAL")&&!pilot});
   }
   if(b.digest!==digest)return json({error:'Refresh the request snapshot'},409);
   if(!certified())return json({error:!PUBLISHED_BUILD_SHA?'Missing production build marker':'Check certified release against published build '+PUBLISHED_BUILD_SHA},409);
+  if(b.action==='pilot'){
+   if(importEnabled()||!certificate||pilot||!env('WILDONES_RECOVERY_APPROVAL'))return json({error:'Recovery unavailable'},409);
+   const email=normalizedEmail(b.email),phone=normalizedPhone(b.phone),fullName=String(b.fullName||'').trim();
+   const id='usr_'+sha256(email).slice(0,32);
+   const row={userId:id,email,phone,fullName},proof=identityApproval(row);
+   if(!proof||proof!==env('WILDONES_RECOVERY_APPROVAL')||certificate.ids.includes(id))return json({error:'Historical authorization mismatch'},403);
+   const d=await inspectPassportIdentity(email);
+   const [identity,users,phoneRef]=await Promise.all([inspectIdentity(row),list(STORES.users,''),get(blobStore(STORES.userIndexes),phoneIndexKey(phone))]);
+   if(d.status!=='canonical_user_missing'||d.applicationCount||identity.error||identity.user||identity.userId!==id||phoneRef||
+     [...users,...a.records].some(x=>normalizedEmail(x.email)===email||normalizedPhone(x.phone)===phone)||
+     !await accountAllowed({...row,status:'active'}))return json({error:'Identity or contact conflict. No recovery performed.'},409);
+   await audit('historical_recovery',id,{digest});
+   if(!await claim(s,'pilot',{id,proof,at:now()}))return json({error:'Already requested'},409);
+   const user=await importIdentity(row,{source:'verified_history_recovery'});
+   const verified=await inspectPassportIdentity(email);
+   if(user.userId!==id||identityApproval(user)!==proof||verified.status!=='email_index_healthy'||verified.phoneIndex!=='matches'||!await accountAllowed(user))
+    return json({error:'Identity requires review'},409);
+   await audit('historical_recovery_verified',id,{digest});
+   return json({state:await send(user,'pilot')});
+  }
   if(b.action==='provision'){
    if(!importEnabled()||!Number.isInteger(b.offset)||b.offset<0||b.offset>=118)return json({error:'Check migration settings and batch'},409);
    await audit(b.action,digest,{offset:b.offset});
@@ -119,10 +141,17 @@ export default async req=>{
    await audit('certify',digest,{checksum:sha256(JSON.stringify(cert))});
    await claim(s,'certificate',cert);
   }else if(b.action==='activation'&&certificate?.digest===digest&&!importEnabled()){
+   if(!ready)return json({error:'Complete the pilot sign-in and open the Passport first.'},409);
    await audit('activation',digest,{});
    for(const id of certificate.ids){
     if(await get(s,'outbox/'+mailKey('activation',id)))continue;
     const {user}=await check(a,await get(s,'member/'+id));
+    const day=now().slice(0,10);
+    const prefix='daily/'+day+'/';
+    const used=await s.list({prefix});
+    const index=used.blobs.length;
+    if(index>=60)return json({state:'daily_limit'});
+    if(!await claim(s,prefix+index,{at:now()}))return json({error:'Another send in progress'},409);
     return json({state:await send(user,'activation')});
    }
    return json({state:'finished'});
