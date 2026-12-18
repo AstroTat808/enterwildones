@@ -164,7 +164,7 @@ def fixtures(page,state):
  elif state=="command":
   page.route("**/api/admin/readiness*",lambda r:fulfill(r,READINESS)); page.route("**/api/admin/auth",lambda r:fulfill(r,{"authenticated":True}))
  elif state=="check-in": page.route("**/api/check-in",lambda r:fulfill(r,{"event":REALMS[0]}))
- elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"event":REALMS[0]}))
+ elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"authenticated":True,"event":REALMS[0]}))
 
 def same_origin(url):
  return urlparse(url).netloc==urlparse(BASE).netloc

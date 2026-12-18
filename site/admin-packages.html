@@ -4,10 +4,20 @@
 <a href="/admin/operations">Operations</a>
 <a href="/admin/passport-identity">Identity Repair</a>
 </nav>
-<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
-<nav aria-label="Master admin pages">
-<div><strong>Guest management</strong>
+<details class="admin-directory mobile-menu" data-admin-directory><summary>Admin menu</summary>
+<div class="admin-sidebar-panel">
+  <div class="admin-sidebar-heading"><div><span>ENTER WILD ONES</span><strong>Master Admin</strong></div><button type="button" class="admin-sidebar-close" data-admin-nav-close hidden aria-label="Close Admin menu">Close</button></div>
+  <div class="admin-sidebar-search" data-admin-nav-enhancement hidden><label for="admin-nav-search">Find a page</label><input id="admin-nav-search" data-admin-nav-search type="search" autocomplete="off" placeholder="Search by page or category"><p data-admin-nav-count aria-live="polite"></p></div>
+  <div class="admin-sidebar-quick"><strong>Quick actions</strong><a href="/admin/operations">Guest operations</a><a href="/admin/launch">Launch control</a><a href="/admin/interface-health">Interface health</a></div>
+  <nav aria-label="Master admin pages">
+<details class="admin-nav-group" data-admin-nav-group open><summary>Command center</summary>
 <a href="/admin/overview">Master Dashboard</a>
+<a href="/admin/interface-health">Admin Interface Health</a>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/commissioning">Commissioning Wizard</a>
+<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group open><summary>Guest management</summary>
 <a href="/admin">Applications &amp; Invites</a>
 <a href="/admin/operations">Guest Operations</a>
 <a href="/admin/passport-identity">Passport Identity Repair</a>
@@ -18,27 +28,25 @@
 <a href="/admin/email">Email Health</a>
 <a href="/admin/packages" aria-current="page">Package Reporting</a>
 <a href="/admin/wallet">Wallet Activity</a>
-</div>
-<div><strong>Event operations</strong>
-<a href="/admin/launch">Launch Control</a>
-<a href="/admin/commissioning">Commissioning Wizard</a>
-<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Event operations</summary>
 <a href="/admin/rehearsal">Rehearsal Checklist</a>
 <a href="/admin/rehearsal-lab">No-Charge Rehearsal Lab</a>
 <a href="/admin/event-day">Event Day Readiness</a>
 <a href="/admin/live">Live Festival Dashboard</a>
-</div>
-<div><strong>Waivers &amp; incidents</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Waivers &amp; incidents</summary>
 <a href="/admin/waivers">Waiver Center</a>
 <a href="/admin/waiver-archive">Waiver Archive</a>
 <a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
 <a href="/admin/incidents">Incident Register</a>
-</div>
-<div><strong>Staff &amp; site</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Staff &amp; site</summary>
 <a href="/check-in">Gate Check-In</a>
 <a href="/bar">Bartender Console</a>
 <a href="/">Public Site</a>
-</div>
-</nav></details>
+</details>
+  </nav>
+</div></details><script defer src="/assets/js/admin-sidebar.js"></script>
 <!-- /admin-navigation -->
 </header><main class="admin-shell"><p class="eyebrow">ENTER WILD ONES · ADMIN</p><h1 class="workflow-title">Package Reporting</h1><div class="admin-links"><select id="event" aria-label="Event"><option value="aureva-2026">AUREVA 2026</option><option value="halora-2027">HALORA 2027</option><option value="sunveil-2027">SUNVEIL 2027</option><option value="nocturne-2027">NOCTURNE 2027</option></select><button class="button" id="refresh">Refresh</button></div><div id="report" class="report"></div><div class="card"><table class="table"><thead><tr><th>Ticket</th><th>Add-on</th><th>Status</th><th>Purchased</th><th>Redeemed</th><th>Remaining</th><th>Wristband</th></tr></thead><tbody id="rows"></tbody></table></div><p id="status" aria-live="polite"></p><a class="workflow-back" href="/admin">← Back to Admin</a></main><script src="/assets/js/admin-packages.js" defer></script></body></html>

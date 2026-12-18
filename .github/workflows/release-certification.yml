@@ -32,6 +32,38 @@ jobs:
       - name: Production build
         run: npm run build
 
+  admin-interface-qa:
+    name: Release · Admin Interface QA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run prepare-static
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0
+      - run: python -m playwright install --with-deps chromium webkit
+      - name: Complete admin interface audit (offline, synthetic)
+        run: |
+          code=0
+          python scripts/admin-interface-qa.py --browser chromium --output admin-qa/chromium || code=1
+          python scripts/admin-interface-qa.py --browser webkit --output admin-qa/webkit || code=1
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: admin-interface-qa
+          path: admin-qa/
+          retention-days: 14
+
   production-qa-gate:
     name: Release · Production QA Gate
     runs-on: ubuntu-latest
@@ -236,6 +268,7 @@ jobs:
     if: always()
     needs:
       - build-check
+      - admin-interface-qa
       - production-qa-gate
       - payment-tests
       - launch-readiness
@@ -246,6 +279,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_RESULT: ${{ needs.build-check.result }}
+      ADMIN_QA_RESULT: ${{ needs.admin-interface-qa.result }}
       QA_RESULT: ${{ needs.production-qa-gate.result }}
       PAYMENT_RESULT: ${{ needs.payment-tests.result }}
       LAUNCH_RESULT: ${{ needs.launch-readiness.result }}
@@ -265,6 +299,7 @@ jobs:
             echo "| Gate | Result |"
             echo "| --- | --- |"
             echo "| Build Check | $BUILD_RESULT |"
+            echo "| Admin Interface QA | $ADMIN_QA_RESULT |"
             echo "| Production QA Gate (expanded visual regression + Lighthouse) | $QA_RESULT |"
             echo "| Payment tests | $PAYMENT_RESULT |"
             echo "| Launch readiness rehearsal | $LAUNCH_RESULT |"
@@ -275,7 +310,7 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
-          required=("$BUILD_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT" "$WALLET_BROWSER_RESULT")
+          required=("$BUILD_RESULT" "$ADMIN_QA_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT" "$WALLET_BROWSER_RESULT")
           for result in "${required[@]}"; do
             if [ "$result" != "success" ]; then
               echo "### NO-GO" >> "$GITHUB_STEP_SUMMARY"
