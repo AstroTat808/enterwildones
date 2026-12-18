@@ -1,3 +1,7 @@
+import {approveSalesException,readSalesException} from './_sales-exception.mjs';
+import {SALES_EXCEPTION_CONFIRMATION,exceptionMatches,salesExceptionCandidate,pendingSalesOnlyIds} from './_sales-exception-policy.mjs';
+import {orderRequirementSatisfied} from './_purchase-deferral-policy.mjs';
+import {exactCommercialTerms} from './_commissioning-policy.mjs';
 import {approvePurchaseDeferral,readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
 import {currentApproval,DEFERRAL_CONFIRMATION,eligibleForDeferral} from './_purchase-deferral-policy.mjs';
 import { saveCommissioningCertificate } from './_launch-history.mjs';
@@ -101,7 +105,7 @@ function runbookLight(runbook, id, label, { hard = false } = {}) {
 }
 
 async function rehearsal(eventId) {
-  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json' }).catch(() => null);
+  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json', consistency:'strong' }).catch(() => null);
   const saved = stored?.items && typeof stored.items === 'object' ? stored.items : {};
   const items = MANUAL_ITEMS.map(([id, label, detail]) => ({
     id, label: eventId===AUREVA&&id==='insurance-confirmed'?'Insurance (externally managed)':label,
@@ -227,10 +231,10 @@ function readiness(event, runbook, inventory, live) {
     ['refund', 'Refund verification']
   ]) if (itemState(runbook, id) !== 'passed') launchBlockers.push(label);
   if (!runbook.ready) launchBlockers.push('Complete rehearsal checklist');
-  return { config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
+  return { eventId:event.eventId, config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
 }
 
-function operationalStatus(ready, live, runbook) {
+function operationalStatus(ready, live, runbook, event) {
   const { config, pricing } = ready;
   const unsigned = Number(live.counts?.unsignedWaivers || 0);
   const stripeState = !config.stripe ? 'red' : config.stripeMode === 'live' ? 'green' : 'yellow';
@@ -239,9 +243,10 @@ function operationalStatus(ready, live, runbook) {
   const fallbackLight = light('fallback', 'Fallback drill', fallbackState === 'passed' ? 'green' : fallbackState === 'failed' ? 'red' : 'yellow', fallbackState === 'passed' ? 'Manual recovery path verified' : fallbackState === 'failed' ? 'Fallback drill failed' : 'Manual/offline recovery drill pending');
   const legalSafetyItems=legalSafetyRehearsals(runbook.eventId);
   const legalSafetyReady=legalSafetyItems.every(id=>itemState(runbook,id)==='passed')&&ready.archive?.healthy===true;
-  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady;
+  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady && (ready.eventId!==AUREVA||runbook.ready===true);
   const liveGo = ready.coreReady && config.stripeMode === 'live';
   const launchGo = ready.launchReady && runbook.ready;
+  const salesOnly=event?.eventId===AUREVA&&event.ticketSalesOpen===true&&!launchGo;
   const rehearsalGo = runbook.ready;
   const physical = ['gate-scan', 'bartender-redemption', 'refund', 'offline-fallback'];
   const physicalPending = physical.filter((id) => itemState(runbook, id) !== 'passed').length;
@@ -249,7 +254,7 @@ function operationalStatus(ready, live, runbook) {
     decisions: {
       eventDay: { go: eventDayGo, label: eventDayGo ? 'GO' : 'NO-GO', summary: eventDayGo ? 'Critical event-day systems, payments and waiver gates are green.' : 'One or more event-day gates require action before doors open.' },
       live: { go: liveGo, label: liveGo ? 'GO' : 'NO-GO', summary: liveGo ? 'Core live operations are available.' : 'A critical live-operations dependency is not ready.' },
-      launch: { go: launchGo, label: launchGo ? 'GO' : 'NO-GO', summary: launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green.' },
+      launch: { go: launchGo||salesOnly, label: salesOnly?'SALES ONLY':launchGo ? 'GO' : 'NO-GO', summary: salesOnly?'Owner-authorized sales only. Event admission remains blocked until all required rehearsal evidence passes.':launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green or specifically sales-deferred.' },
       rehearsal: { go: rehearsalGo, label: rehearsalGo ? 'GO' : 'NO-GO', summary: rehearsalGo ? 'All rehearsal checks are passed.' : `${runbook.failed} failed and ${runbook.pending} pending rehearsal checks remain.` }
     },
     indicators: {
@@ -302,7 +307,7 @@ function operationalStatus(ready, live, runbook) {
   };
 }
 
-async function protectedLaunchState(event){
+async function protectedLaunchState(event,{internal=false}={}){
   const report=await commissioningReport(event);
   const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
   const ready=readiness(event,runbook,report.inventory||{},live);
@@ -313,8 +318,12 @@ async function protectedLaunchState(event){
   const authorization=await salesAuthorization();
   const watch=authorization?.purchaseDeferralId?await readPurchaseWatch(authorization):null;
   report.deferral={approved:currentApproval(approval,release.sha),eligible:eligibleForDeferral(report)&&!event.ticketSalesOpen&&release.ready===true,...(approval?{id:approval.id,approvedAt:approval.approvedAt,expiresAt:approval.expiresAt}:{}),watch:watch?{status:watch.status,code:watch.code,checkedAt:watch.checkedAt,ticketId:watch.ticketId}:null};
-  const reasons=launchGateReasons({event,ready,report,release});
-  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,gates:operationFirstLightGates({event,ready,runbook,report,release,archive})};
+  const exception=await readSalesException();
+  const approved=exceptionMatches(exception,{sha:release.sha,runbook,event});
+  const eligible=salesExceptionCandidate({event,ready,runbook,release,orderSatisfied:orderRequirementSatisfied(report),commercialTerms:exactCommercialTerms(ready.pricing,ready.inventory)});
+  const salesException={approved,eligible,gateIds:pendingSalesOnlyIds(runbook.items)||[],...(approved?exception:{}),scope:'sales-only',eventAdmissionCertified:runbook.ready===true};
+  const reasons=launchGateReasons({event,ready,report,release,runbook,salesException:approved?exception:null});
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,salesException,gates:operationFirstLightGates({event,ready,runbook,report,release,archive,salesException:approved?exception:null}),...(internal?{ready,runbook}:{})};
 }
 
 export default async (req) => {
@@ -371,14 +380,14 @@ export default async (req) => {
     ready.archive=await archiveHealth();
     ready.commissioning=commissioningPlan(event,ready.pricing,ready.inventory,commissioningEmailCount(eventId));
     if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
-    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
+    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook, event), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
-  if(['record_commissioning_report','approve_purchase_deferral','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
+  if(['record_commissioning_report','approve_purchase_deferral','approve_sales_exception','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
     if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
       return json({error:'Explicit same-origin authenticated production admin required.'},403);
     if(body.action==='record_commissioning_report'){
@@ -389,6 +398,11 @@ export default async (req) => {
       if(body.confirmation!==DEFERRAL_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner confirmation required.'},403);
       try{const state=await protectedLaunchState(event);await approvePurchaseDeferral({event,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
       catch{return json({error:'Purchase deferral not recorded. Recheck the exact release, historical reconciliation and absence of live sessions.'},409);}
+    }
+    if(body.action==='approve_sales_exception'){
+      if(body.confirmation!==SALES_EXCEPTION_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner sales-only confirmation required.'},403);
+      try{const state=await protectedLaunchState(event,{internal:true});await approveSalesException({event,ready:state.ready,runbook:state.runbook,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
+      catch{return json({error:'Sales-only approval not recorded. Recheck the certified release, non-deferrable gates and exact pending rehearsal items.'},409);}
     }
     if(body.action==='reconcile_sandbox'){
       const ticketId=String(body.ticketId||'');
@@ -415,7 +429,7 @@ export default async (req) => {
         const state=await protectedLaunchState(event);
         if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
         const certificate=await saveCommissioningCertificate(state);
-        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate});
+        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate,event,salesException:state.salesException});
         if((await runtimeEvent(event)).ticketSalesOpen!==true)return json({error:'Authorization recorded but current runtime gates are not open. Refresh and inspect.',authorization},409);
         return json({ok:true,authorization});
       }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}

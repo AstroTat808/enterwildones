@@ -18,11 +18,13 @@ export function verifiedLaunchReport({authorization,certificate,requested,verifi
     v.details.authorizationOpen!==true||v.details.updatedAt!==a.updatedAt)fail();
   const d=c.details;
   if((a.purchaseDeferralId||null)!==(d.report?.deferral?.id||null))fail();
+  if((a.salesExceptionId||null)!==(d.salesException?.id||null)||(a.salesScope||null)!==(d.salesScope||null)||(r.details.salesExceptionId||null)!==(a.salesExceptionId||null)||(r.details.salesScope||null)!==(a.salesScope||null))fail();
+  if(a.salesScope&&(a.salesScope!=='sales-only'||d.eventAdmissionCertified!==false||!d.salesException?.gateIds?.length||d.salesException.rehearsalUpdatedAt!==a.rehearsalUpdatedAt))fail();
   return {schema:1,status:'SALES_OPEN_VERIFIED',eventId:a.eventId,buildSha:sha,authorizationId:a.operationId,
     openedAt:a.openedAt,verifiedAt:v.createdAt,certificateId:c.id,certificateDigest:c.digest,
     requestDigest:r.digest,verificationDigest:v.digest,release:d.release,gates:d.gates,
-    commissioning:d.report,rehearsalUpdatedAt:d.rehearsalUpdatedAt,
+    commissioning:d.report,rehearsalUpdatedAt:d.rehearsalUpdatedAt, ...(a.salesScope?{salesScope:a.salesScope,salesException:d.salesException,eventAdmissionCertified:false}:{}),
     pricing:{currency:'USD',admissionCents:[5500,6500,7500],drinkCents:7500,drinkCredits:6,lateStayCents:2500,lateStayDeparture:'10:00 AM HST'},
     purchaseVerification:a.purchaseDeferralId?'OWNER_DEFERRED_FIRST_CUSTOMER_VERIFICATION_REQUIRED':'CONTROLLED_ORDER_PATH',
-    note:'Opening evidence at authorization time. Current runtime gates were also checked at export; first real customer verification is separate and not implied.'};
+    note:(a.salesScope?'SALES ONLY; pending event-admission certification. ':'')+'Opening evidence at authorization time. Current runtime gates were also checked at export; first real customer verification is separate and not implied.'};
 }
