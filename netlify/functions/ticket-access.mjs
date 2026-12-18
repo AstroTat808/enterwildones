@@ -1,3 +1,4 @@
+import {windowAllowed} from './_champion-access.mjs';
 import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { rewardsEnabled,quoteCredit,discountedAdmission } from './_cycle-rewards.mjs';
 import { readVerifiedPassportSession } from './_passport-auth.mjs';
@@ -27,7 +28,7 @@ export default async(req)=>{
   if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
   const trustedEmail=user?.status==='active'?user.email:null;
   const existing=await existingTicketForInvitation(event.eventId,invitation.invitationId),offer=currentTicketOffer(event.eventId);
-  const purchaseAvailable=checkoutAllowed(event,invitation,trustedEmail);
+  const purchaseAvailable=checkoutAllowed(event,invitation,trustedEmail)&&await windowAllowed(req,event,user);
   let credit=0;const passport=rewardsEnabled()?await readVerifiedPassportSession(req):null;
   if(rewardsEnabled()&&offer?.priceCents&&user?.status==='active'){
     const earned=await quoteCredit(user,offer.priceCents,invitation);

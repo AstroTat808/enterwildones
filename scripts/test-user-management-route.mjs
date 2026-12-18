@@ -43,3 +43,41 @@ test('profile, protected edit and export are authenticated and versioned',async(
  assert.equal(globalThis.fixtureWrite.length,1);assert.equal(globalThis.fixtureWrite[0].row.email,'ada@example.test');assert.deepEqual(globalThis.fixtureWrite[0].opts,{onlyIfMatch:'revision'});
  const csv=await post({csrf,action:'export'});assert.equal(csv.status,200);assert.match(csv.headers.get('content-type'),/text\/csv/);assert.match(await csv.text(),/ada@example.test/);
 });
+
+test('exclusive window enforces boundaries, live score, identity and staff blocks',async()=>{
+ const user=globalThis.fixtureUser,session={userId:user.userId,email:user.email};
+ const event={eventId:'fixture',ticketSalesOpen:true},now=Date.now(),general=now+3600000;
+ const config='WILDONES_FIXTURE_GENERAL_SALE_AT';
+ const data=globalThis.rewardFixtures={payments:[{userId:user.userId,paymentId:'cs_live_fixture',currency:'usd',amountTotal:40000,status:'paid',paidAt:new Date(now-1000).toISOString()}],tickets:[],checkins:[]};
+ const mock={
+  './_passport-auth.mjs':'export const readVerifiedPassportSession=async()=>null',
+  './_blob-store.mjs':`export const blobStore=name=>({list:async function*(){yield {blobs:[]};yield {blobs:(globalThis.rewardFixtures[name]||[]).map((_,i)=>({key:String(i)}))}},get:async key=>globalThis.rewardFixtures[name]?.[key]||null})`,
+  './_stores.mjs':stubs['./_stores.mjs'],
+  './_events.mjs':`export const listEvents=()=>['a','b'].map(eventId=>({eventId,startsAt:'2026-01-01',endsAt:'2026-01-02'}))`
+ };
+ const hook=registerHooks({resolve(spec,context,next){if(context.parentURL?.endsWith('/_champion-access.mjs')&&Object.hasOwn(mock,spec))return {url:'data:text/javascript,'+encodeURIComponent(mock[spec]),shortCircuit:true};return next(spec,context)}});
+ try{
+  const {salePhase,windowAllowed}=await import('../netlify/functions/_champion-access.mjs');
+  assert.equal(salePhase(event).phase,'ordinary');
+  process.env[config]='invalid';
+  assert.equal(await windowAllowed(null,event,user,session),false);
+  process.env[config]=new Date(general).toISOString().replace(/\.\d+Z$/,'Z');
+  const at=Date.parse(process.env[config]);
+  assert.equal(salePhase(event,at-86400001).phase,'waiting');
+  assert.equal(salePhase(event,at-86400000).phase,'champion');
+  assert.equal(salePhase(event,at).phase,'ordinary');
+  assert.equal(await windowAllowed(null,event,user,session),false);
+  for(const eventId of ['a','b']){
+   const ticket={eventId,ticketId:eventId,userId:user.userId,checkedInAt:'2026-01-01T01:00:00Z',ticketSource:'comp',status:'checked_in'};
+   data.tickets.push(ticket);data.checkins.push(ticket);
+  }
+  assert.equal(await windowAllowed(null,event,user,session),true);
+  assert.equal(await windowAllowed(null,event,user),false);
+  assert.equal(await windowAllowed(null,event,user,{...session,userId:'other'}),false);
+  data['wildones-crm-v1']={['staff/'+user.userId]:{blocked:true}};
+  assert.equal(await windowAllowed(null,event,user,session),false);
+  delete data['wildones-crm-v1'];
+  data.payments[0].amountRefunded=40000;
+  assert.equal(await windowAllowed(null,event,user,session),false);
+ }finally{hook.deregister();delete process.env[config];delete globalThis.rewardFixtures}
+});

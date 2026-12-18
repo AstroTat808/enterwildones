@@ -1,3 +1,4 @@
+import {windowAllowed} from './_champion-access.mjs';
 import { runtimeEvent } from './_sales-control.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { resolveEvent } from './_events.mjs';
@@ -19,6 +20,7 @@ export default async(req)=>{
   let body;try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}
   const event=await runtimeEvent(resolveEvent({eventId:body.eventId,slug:body.event}));
   if(!event)return json({error:'Event not found.'},404);
+  if(!await windowAllowed(req,event,user,session))return json({error:'Early access requires an eligible Champion Passport. Sign in or wait for general sale.',code:'early_access_restricted'},403);
   let invitation=await findRedeemedInvitationForUser(event.eventId,user.userId,user.email);
   if(!invitation&&communityEnabled())invitation=await ensureCommunityInvitation(event,user);
   if(invitation&&!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
