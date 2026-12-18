@@ -23,7 +23,7 @@ test('separate owner exception permits only sales while every underlying checkli
   const gateRows=operationFirstLightGates({...f,archive:f.ready.archive});
   for(const id of SALES_ONLY_GATE_IDS)assert.equal(gateRows.find(g=>g.id==='manual-'+id).status,'deferred');
   assert.equal(gateRows.find(g=>g.id==='rehearsal').status,'deferred');
-  assert.equal(f.runbook.items.filter(g=>g.status==='pending').length,9);
+  assert.equal(f.runbook.items.filter(g=>g.status==='pending').length,SALES_ONLY_GATE_IDS.length);
   assert.equal(allAdmissionGatesPassed({items:Object.fromEntries(f.runbook.items.map(x=>[x.id,{status:x.status}]))}),false);
 });
 test('fail closed for non-deferrable, failed, incorrect, stale, expired or mismatched evidence',()=>{
@@ -47,7 +47,7 @@ test('actual admission never inherits a sales-only exception; every required ite
 });
 test('read-only wizard recognizes only matching explicit sales deferrals and distinguishes sales from admission',()=>{
   const f=fixture(),x=f.salesException;
-  const gates=[...new Set(STEPS.flatMap(s=>s.ids)), 'workflow-0','release-job-0','hosted-0'].map(id=>({id,label:id,detail:'fixture',required:!id.includes('wallet-install'),status:id.includes('wallet-install')?'optional':id==='rehearsal'||SALES_ONLY_GATE_IDS.some(x=>id==='manual-'+x)?'deferred':'passed'}));
+  const gates=[...new Set(STEPS.flatMap(s=>s.ids)), 'workflow-0','release-job-0','hosted-0'].map(id=>({id,label:id,detail:'fixture',required:!id.includes('wallet-install')&&id!=='manual-insurance-confirmed',status:id.includes('wallet-install')||id==='manual-insurance-confirmed'?'optional':id==='rehearsal'||SALES_ONLY_GATE_IDS.some(x=>id==='manual-'+x)?'deferred':'passed'}));
   const data={report:f.report,release:f.release,canOpen:true,salesOpen:false,rehearsalUpdatedAt:f.runbook.updatedAt,salesException:{...x,approved:true,eventAdmissionCertified:false},gates};
   assert.equal(derive(data,now).decision,'SALES ONLY READY FOR AUTHORIZATION');
   assert.equal(derive({...data,salesOpen:true},now).decision,'SALES ONLY OPEN');
@@ -114,4 +114,21 @@ test('protected storage approval is archived, exact-build and checklist bound, a
     archives.clear();assert.equal(await readSalesException(),null);
     globalThis.Netlify.context.deploy.context='deploy-preview';await assert.rejects(approveSalesException(f));assert.equal(await readSalesException(),null);
   }finally{hooks.deregister();globalThis.Netlify=previous;delete globalThis.__salesExceptionFixture;}
+});
+
+test('externally managed AUREVA insurance is neither required nor a sales-only deferral',()=>{
+ const f=fixture();
+ for(const status of ['pending','failed','passed']){
+  const items=[...f.runbook.items,{id:'insurance-confirmed',label:'Insurance',detail:'Externally managed',optional:true,status}];
+  assert.deepEqual(pendingSalesOnlyIds(items),SALES_ONLY_GATE_IDS);
+  assert.equal(salesExceptionCandidate({...f,runbook:{...f.runbook,items},orderSatisfied:true,commercialTerms:true}),true);
+  const stored={items:Object.fromEntries(items.map(x=>[x.id,{status:x.id==='insurance-confirmed'?status:'passed'}]))};
+  assert.equal(allAdmissionGatesPassed(stored),true);
+  stored.items['gate-scan'].status='pending';
+  assert.equal(allAdmissionGatesPassed(stored),false);
+  const gate=operationFirstLightGates({...f,runbook:{...f.runbook,items},archive:f.ready.archive}).find(g=>g.id==='manual-insurance-confirmed');
+  assert.equal(gate.required,false);
+  assert.equal(gate.status,status==='passed'?'passed':'optional');
+ }
+ assert.equal(exceptionMatches({...f.salesException,gateIds:[...f.salesException.gateIds,'insurance-confirmed']},{...f,sha}),false);
 });

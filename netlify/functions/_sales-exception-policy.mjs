@@ -1,16 +1,18 @@
 // A sales-only exception never certifies the underlying operational evidence.
+import {optionalRehearsal} from './_launch-commissioning.mjs';
 export const SALES_EXCEPTION_CONFIRMATION='AUTHORIZE AUREVA SALES ONLY';
 export const SALES_EXCEPTION_POLICY='aureva-sales-only-v1';
 export const MAX_SALES_EXCEPTION_MS=7*24*60*60*1000;
 export const EVENT_READINESS_BUFFER_MS=48*60*60*1000;
-export const SALES_ONLY_GATE_IDS=Object.freeze(['waiver-qr','gate-scan','refund','failed-payment','waiver-legal-approval','insurance-confirmed','safety-briefing','late-stay-verify','offline-fallback']);
-export const REQUIRED_REHEARSAL_IDS=Object.freeze(['pricing-approved','invitation-approval','invite-email-delivery','stripe-checkout','live-stripe-payment','waiver-qr','passport-login','gate-scan','drink-package','late-stay-addon','bartender-redemption','refund','failed-payment','waiver-legal-approval','insurance-confirmed','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore','offline-fallback']);
-const optional=['wallet-install','google-wallet-install'];
+export const SALES_ONLY_GATE_IDS=Object.freeze(['waiver-qr','gate-scan','refund','failed-payment','waiver-legal-approval','safety-briefing','late-stay-verify','offline-fallback']);
+export const REQUIRED_REHEARSAL_IDS=Object.freeze(['pricing-approved','invitation-approval','invite-email-delivery','stripe-checkout','live-stripe-payment','waiver-qr','passport-login','gate-scan','drink-package','late-stay-addon','bartender-redemption','refund','failed-payment','waiver-legal-approval','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore','offline-fallback']);
+// This policy applies exclusively to AUREVA; follow its authoritative optional-item rules.
+const optional=id=>optionalRehearsal(id,'aureva-2026');
 const validTime=t=>typeof t==='string'&&Number.isFinite(Date.parse(t));
 const sameIds=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((id,i)=>id===b[i]);
 export function pendingSalesOnlyIds(items){
   if(!Array.isArray(items)||new Set(items.map(x=>x?.id)).size!==items.length||
-    items.some(x=>!x||![...REQUIRED_REHEARSAL_IDS,...optional].includes(x.id)||!['pending','passed','failed'].includes(x.status)))return null;
+    items.some(x=>!x||!REQUIRED_REHEARSAL_IDS.includes(x.id)&&!optional(x.id)||!['pending','passed','failed'].includes(x.status)))return null;
   const byId=new Map(items.map(x=>[x.id,x.status]));
   if(REQUIRED_REHEARSAL_IDS.some(id=>!byId.has(id)||byId.get(id)==='failed'||(byId.get(id)!=='passed'&&!SALES_ONLY_GATE_IDS.includes(id))))return null;
   return SALES_ONLY_GATE_IDS.filter(id=>byId.get(id)==='pending');
