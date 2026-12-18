@@ -38,12 +38,6 @@ async function login(){
 async function enter(){
   loginPanel.classList.add('hidden');
   adminPanel.classList.remove('hidden');
-  if(!document.getElementById('archiveShortcut')){
-    const p=document.createElement('p'),a=document.createElement('a');
-    p.id='archiveShortcut';p.textContent='Counts below apply to the selected event. ';
-    a.href='/admin/community';a.textContent='View migrated NOCTURNE requests and Passport totals →';
-    p.append(a);adminPanel.prepend(p);
-  }
   await load(eventSelect.value||'');
 }
 
@@ -126,7 +120,7 @@ async function load(id){
   uiState.applications=d.applications||[];
   uiState.event=d.event;
   uiState.events=d.events||[];
-  if(!eventSelect.options.length){for(const e of uiState.events){const o=document.createElement('option');o.value=e.eventId;o.textContent=`${e.name} / ${e.year}`;eventSelect.append(o);}}
+  if(!eventSelect.options.length){for(const e of uiState.events){const o=document.createElement('option');o.value=e.eventId;o.textContent=`${e.name} / ${e.year}`;eventSelect.append(o);}eventSelect.append(new Option('NOCTURNE · Migrated requests & Passports','archive'));}
   eventSelect.value=d.event.eventId;
   syncRealm(d.event);
   counts(uiState.applications);
@@ -158,7 +152,7 @@ async function act(button){
 }
 
 loginForm.addEventListener('submit',e=>{e.preventDefault();if(!adminKey.value.trim()){loginStatus.textContent='Enter the admin key.';adminKey.focus();return;}login();});
-eventSelect.addEventListener('change',()=>{uiState.selectedId=null;load(eventSelect.value);});
+eventSelect.addEventListener('change',()=>{if(eventSelect.value==='archive'){eventSelect.value=uiState.event?.eventId||eventSelect.options[0].value;location.assign('/admin/community');return;}uiState.selectedId=null;load(eventSelect.value);});
 document.getElementById('refreshButton').addEventListener('click',()=>load(eventSelect.value));
 document.getElementById('logoutLink').addEventListener('click',async e=>{e.preventDefault();await fetch('/api/admin/auth',{method:'DELETE'});location.reload();});
 searchInput.addEventListener('input',renderList);
