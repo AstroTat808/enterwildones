@@ -8,6 +8,37 @@
   if(!res.ok)throw Error(data.error);
   return data;
  }
+ const byId=id=>document.getElementById(id),find=byId('passportFind'),realm=byId('passportRealm'),count=byId('directoryCount');
+ let directory;
+ function element(tag,text){const el=document.createElement(tag);el.textContent=text;return el;}
+ function renderDirectory(){
+  if(!directory)return;
+  const {people,events,primary,secondary}=directory,box=byId('people'),term=find.value.trim().toLowerCase();
+  const second=people.find(u=>u.id===secondary),paired=second&&people.some(u=>u.id===primary);
+  box.replaceChildren();let visible=0;
+  for(const u of people){
+   if(paired&&u.id===secondary)continue;
+   const group=paired&&u.id===primary?[u,second]:[u];
+   if(!group.some(r=>[r.name,r.email,r.original,r.id].join(' ').toLowerCase().includes(term)))continue;
+   if(realm.value!==''&&!group.some(r=>r.realms[Number(realm.value)]))continue;
+   visible++;
+   const details=document.createElement('details');
+   details.append(element('summary',u.name+' · '+u.email+' · '+u.status+(group.length>1?' · 2 linked records':'')));
+   for(const row of group){
+    details.append(element('p',row.id+' · Original '+row.original+(row===second?' · Excluded from duplicate mail':'')));
+    details.append(element('p','First tracked sign-in · '+(row.login||'None recorded')));
+    for(const [i,name] of events.entries())details.append(element('p',name+' · '+(row.realms[i]||'No activity recorded')));
+   }
+   box.append(details);
+  }
+  count.textContent=visible+' matching entries · '+people.length+' Passport records';
+ }
+ find.oninput=realm.onchange=renderDirectory;
+ byId('loadDirectory').onclick=async()=>{
+  count.textContent='Loading all realms…';
+  try{directory=await request('directory');realm.replaceChildren(new Option('All realms',''));directory.events.forEach((e,i)=>realm.add(new Option(e,String(i))));renderDirectory();}
+  catch(e){count.textContent=e.message;}
+ };
  async function refresh(){
   report=await request('report');
   root.querySelector('#pilotRecovery').hidden=!report.pilotConfigured;
@@ -35,8 +66,8 @@
   if(action==='report')return refresh();
   if(!report)throw Error('Refresh first');
   if(action==='pilot'){
-   if(!confirm('Restore only the approved original ID and email one sign-in link?'))return;
-   const data=await request('pilot',{email:root.querySelector('#pilotEmail').value,phone:root.querySelector('#pilotPhone').value,fullName:root.querySelector('#pilotName').value});
+   if(!confirm('Group histories without transferring access and send one activation to the verified login?'))return;
+   const data=await request('pilot',{email:root.querySelector('#pilotEmail').value,original:root.querySelector('#pilotOriginal').value,duplicate:root.querySelector('#pilotDuplicate').value});
    await refresh();status.textContent='Test email status · '+data.state;return;
   }
   const size=Number(root.querySelector('#batchSize').value);

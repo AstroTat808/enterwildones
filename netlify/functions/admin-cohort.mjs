@@ -1,4 +1,4 @@
-import {loginAddress} from './_passport-auth.mjs';
+import {loginUser,loginAddress} from './_passport-auth.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
 import {parseCookies,sameOrigin} from './_security.mjs';
@@ -12,7 +12,7 @@ import {readArchive} from './admin-request-archive.mjs';
 import {importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
 import {accountAllowed} from './_password-store.mjs';
 import {createMagicLink} from './_passport-auth.mjs';
-import {getEvent} from './_events.mjs';
+import {getEvent,listEvents} from './_events.mjs';
 import {renderBrandedNoticeEmail} from './_mail-templates.mjs';
 import {trackedEmail} from './_email-service.mjs';
 import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible,identityApproval,pilotReady} from './_passport-cohort.mjs';
@@ -79,6 +79,7 @@ export async function invitations(){
  let sent=0;
  for(const id of cert.ids){
   if(sent>=3)break;
+  if(id===(await get(s,'pilot'))?.secondary)continue;
   const activation=await get(s,'activated/'+id);
   if(activation?.digest!==a.digest||await get(s,'outbox/'+mailKey('aureva',id)))continue;
   const {user,row}=await check(a,await get(s,'member/'+id));
@@ -98,6 +99,24 @@ export default async req=>{
   const members=(await list('wildones-request-cohort-v1','member/')).filter(m=>m.initial&&m.digest===digest);
   const certificate=await get(s,'certificate');
   const pilot=await get(s,'pilot'),ready=pilotReady(pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded'));
+  if(b.action==='directory'){
+   const events=listEvents({includeHidden:true});
+   const [users,apps,invites,tickets,attendance]=await Promise.all([list(STORES.users,''),list(STORES.applications,''),list(STORES.invitations,''),list(STORES.tickets,''),list(STORES.checkins,'')]);
+   const people=[];
+   for(let i=0;i<users.length;i+=10)await Promise.all(users.slice(i,i+10).map(async u=>{
+    const id=u.userId;if(!id)throw Error('Invalid identity');
+    const [address,login,member]=await Promise.all([loginAddress(id),get(s,'activated/'+id),get(s,'member/'+id)]);
+    const realms=events.map(e=>{
+     const matches=x=>x.eventId===e.eventId&&x.userId===id;
+     const states=[...apps.filter(matches).map(x=>'Request '+x.status),...invites.filter(matches).map(x=>'Invite '+x.status),...tickets.filter(matches).map(x=>'Ticket '+x.status)];
+     if(attendance.some(matches))states.push('Check-in recorded');
+     if(e.slug==='nocturne'&&member)states.push('2026 approved request');
+     return [...new Set(states)].join(' · ');
+    });
+    people.push({id,name:u.fullName||u.preferredName||'Unnamed',email:address?.email||u.email,original:u.email,status:u.status,login:login?.at||null,realms});
+   }));
+   return json({people:people.sort((x,y)=>x.name.localeCompare(y.name)),events:events.map(e=>e.name),primary:pilot?.id,secondary:pilot?.secondary});
+  }
   if(b.action==='report'){
    const tickets=await list(STORES.tickets,eventId+'/'),rows=[],review=[];
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(async ({id})=>rows.push({id,tickets,activation:await get(s,'activated/'+id),
@@ -112,23 +131,20 @@ export default async req=>{
   if(!certified())return json({error:!PUBLISHED_BUILD_SHA?'Missing production build marker':'Check certified release against published build '+PUBLISHED_BUILD_SHA},409);
   if(b.action==='pilot'){
    if(importEnabled()||!certificate||pilot||!env('WILDONES_RECOVERY_APPROVAL'))return json({error:'Recovery unavailable'},409);
-   const email=normalizedEmail(b.email),phone=normalizedPhone(b.phone),fullName=String(b.fullName||'').trim();
-   const id='usr_'+sha256(email).slice(0,32);
-   const row={userId:id,email,phone,fullName},proof=identityApproval(row);
-   if(!proof||proof!==env('WILDONES_RECOVERY_APPROVAL')||certificate.ids.includes(id))return json({error:'Historical authorization mismatch'},403);
-   const d=await inspectPassportIdentity(email);
-   const [identity,users,phoneRef]=await Promise.all([inspectIdentity(row),list(STORES.users,''),get(blobStore(STORES.userIndexes),phoneIndexKey(phone))]);
-   if(d.status!=='canonical_user_missing'||d.applicationCount||identity.error||identity.user||identity.userId!==id||phoneRef||
-     [...users,...a.records].some(x=>normalizedEmail(x.email)===email||normalizedPhone(x.phone)===phone)||
-     !await accountAllowed({...row,status:'active'}))return json({error:'Identity or contact conflict. No recovery performed.'},409);
-   await audit('historical_recovery',id,{digest});
-   if(!await claim(s,'pilot',{id,proof,at:now()}))return json({error:'Already requested'},409);
-   const user=await importIdentity(row,{source:'verified_history_recovery'});
-   const verified=await inspectPassportIdentity(email);
-   if(user.userId!==id||identityApproval(user)!==proof||verified.status!=='email_index_healthy'||verified.phoneIndex!=='matches'||!await accountAllowed(user))
-    return json({error:'Identity requires review'},409);
-   await audit('historical_recovery_verified',id,{digest});
-   return json({state:await send(user,'pilot')});
+   const email=normalizedEmail(b.email),original=normalizedEmail(b.original),duplicate=normalizedEmail(b.duplicate);
+   const approval=sha256(JSON.stringify(['group-v1',original,email,duplicate]));
+   if(approval!==env('WILDONES_RECOVERY_APPROVAL'))return json({error:'Group authorization mismatch.'},403);
+   const user=await loginUser(email),other=await loginUser(duplicate);
+   if(!user||!other||user.email!==original||user.userId===other.userId||await loginUser(original)||
+      !certificate.ids.includes(user.userId)||!certificate.ids.includes(other.userId)||certificate.digest!==digest||
+      user.fullName.trim().toLowerCase()!==other.fullName.trim().toLowerCase())
+    return json({error:'Check verified login, original address and second profile. No action taken.'},409);
+   for(const u of [user,other])await check(a,await get(s,'member/'+u.userId));
+   const id=user.userId,secondary=other.userId,proof=identityApproval(user);
+   if(!proof||!user.loginVersion)return json({error:'Verified login change required.'},409);
+   await audit('directory_group',id,{secondary,digest,approval});
+   if(!await claim(s,'pilot',{id,secondary,proof,at:now()}))return json({error:'Already requested'},409);
+   return json({state:await send(user,'activation')});
   }
   if(b.action==='provision'){
    if(!importEnabled()||!Number.isInteger(b.offset)||b.offset<0||b.offset>=118)return json({error:'Check migration settings and batch'},409);
@@ -145,6 +161,7 @@ export default async req=>{
    if(!ready)return json({error:'Complete the pilot sign-in and open the Passport first.'},409);
    await audit('activation',digest,{});
    for(const id of certificate.ids){
+    if(id===pilot.secondary||id===pilot.id)continue;
     if(await get(s,'outbox/'+mailKey('activation',id)))continue;
     const {user}=await check(a,await get(s,'member/'+id));
     const day=now().slice(0,10);

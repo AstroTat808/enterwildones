@@ -46,7 +46,7 @@ export function identityApproval(user){
  return sha256(JSON.stringify(['passport-recovery-v1',id,phone,user.fullName.trim()]));
 }
 export async function pilotStep(user,step){
- if(user.source!=='verified_history_recovery')return;
+
  try{
   const s=cohort(),pilot=await get(s,'pilot');
   if(pilot?.id!==user.userId||pilot.proof!==identityApproval(user))return;
