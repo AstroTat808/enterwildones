@@ -1,3 +1,5 @@
+import {aurevaInvitation} from './_aureva-invitation.mjs';
+import {currentTicketOffer} from './_payments.mjs';
 import {invitationReport} from './_invitation-report.mjs';
 import {runtimeEvent} from './_sales-control.mjs';
 import {verifiedPilotLogin} from './_passport-login-evidence.mjs';
@@ -65,14 +67,16 @@ async function send(user,kind,{retry=false,expectedAddress=null}={}){
  const address=(await loginAddress(user.userId))?.email||user.email;
  if(expectedAddress&&address!==expectedAddress)throw Error('Login address changed');
  if(!await accountAllowed(user)||(await loginUser(address))?.userId!==user.userId)throw Error('Login unavailable');
+ const name=user.preferredName||user.fullName;
+ const offer=invite?currentTicketOffer(eventId):null;
+ if(invite&&!offer?.scheduleComplete)return 'held';
  if(!await claim(s,'outbox/'+key,{at:now(),kind}))return 'held';
- const actionUrl=invite?origin+'/passport':origin+'/passport/verify?token='+encodeURIComponent(await createMagicLink(user));
- const title=invite?'Your invitation to AUREVA':'Your Wild Ones Passport is ready';
- const mail=renderBrandedNoticeEmail({name:user.preferredName||user.fullName,title,subject:title,
-  introduction:invite?'Realm I · Light':'Four Realms · One Journey',
-  message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
-  actionUrl,actionLabel:invite?'View invitation':'Open my Passport',
-  note:invite?'To opt out of future invitations, email help@enterwildones.com.':'For a fresh link visit enterwildones.com/passport.'});
+ const title='Your Wild Ones Passport is ready';
+ const mail=invite?aurevaInvitation(getEvent(eventId),offer,name):renderBrandedNoticeEmail({
+  name,title,subject:title,introduction:'Four Realms · One Journey',
+  message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
+  actionUrl:origin+'/passport/verify?token='+encodeURIComponent(await createMagicLink(user)),
+  actionLabel:'Open my Passport',note:'For a fresh link visit enterwildones.com/passport.'});
  if(((await loginAddress(user.userId))?.email||user.email)!==address)throw Error('Login changed; review held send');
  const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:address,key,sourceId:user.userId});
  const state=result.sent&&result.tracked!==false?'accepted':'review';
