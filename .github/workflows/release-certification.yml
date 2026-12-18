@@ -64,7 +64,9 @@ jobs:
       - run: npm run prepare-static
       - name: Install the pinned browser and verify the exact checkout
         run: |
-          test "$(git rev-parse HEAD)" = "$QA_TARGET_SHA"
+          # The container UID differs from the runner-owned checkout; trust only this workspace.
+          actual_sha="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          test "$actual_sha" = "$QA_TARGET_SHA"
           python -m pip install playwright==${{ matrix.version }}
           python -m playwright install ${{ matrix.browser }}
       - name: Complete admin interface audit (offline, synthetic)
