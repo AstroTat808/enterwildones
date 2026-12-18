@@ -26,7 +26,7 @@ export function salePhase(event,now=Date.now(),policy=defaults){
 async function owned(name,id){
  const store=blobStore(name),out=[];
  for await(const page of store.list({paginate:true})){
-  const keys=page.blobs.filter(b=>!b.key.includes('/checkout-latest/'));
+  const keys=page.blobs.filter(b=>!b.key.includes('/checkout-latest/')&&!b.key.includes('/addon-latest/'));
   for(let i=0;i<keys.length;i+=12){
    const batch=await Promise.all(keys.slice(i,i+12).map(async({key})=>{
     const row=await store.get(key,{type:'json',consistency:'strong'});

@@ -142,3 +142,52 @@ test('notification worker seeds quietly, checks opt-outs, sends only once and re
   assert.equal(f.mail.length,2);assert.match(f.mail[1].subject,/early access/);
  }finally{hook.deregister();delete globalThis.noticeTest}
 });
+
+test('Passport benefit endpoint checks identity and inventory, preserves waiver and paid add-ons',async()=>{
+ const {batchKey,claimKey}=await import('../netlify/functions/_benefits.mjs');
+ const id='guest',eventId='realm',user={userId:id,email:'a@example.test',status:'active'};
+ const f=globalThis.benefitFixture={db:new Map(),user,session:user,allocations:0,full:true};
+ const store=(n,k,v)=>f.db.set(n+'/'+k,v);
+ const loyalty='wildones-loyalty-v1';
+ store('users',id,user);
+ const invite={userId:id,invitationId:'i',eventId,applicationId:'a',status:'redeemed'};
+ store('invitations','realm/i',invite);
+ store('applications','realm/a',{eventId,userId:id,status:'approved'});
+ for(const kind of ['admission','merch','vip'])store(loyalty,batchKey(eventId,kind),{eventId,kind,winners:[id]});
+ const mocks={
+ './_blob-store.mjs':`export const blobStore=n=>({get:async k=>f.db.get(n+'/'+k),getWithMetadata:async k=>({etag:'v',data:f.db.get(n+'/'+k)}),delete:async k=>f.db.delete(n+'/'+k),setJSON:async(k,v,opts)=>{if(opts?.onlyIfNew&&f.db.has(n+'/'+k))return {modified:false};f.db.set(n+'/'+k,v);return {modified:true}}})`,
+ './_stores.mjs':'export const STORES={users:"users",tickets:"tickets",ticketIndexes:"indexes",applications:"applications",invitations:"invitations"},eventKey=(e,k)=>e+"/"+k',
+ './_passport-auth.mjs':'export const readVerifiedPassportSession=async()=>f.session',
+ './_password-store.mjs':'export const accountAllowed=async()=>true',
+ './_security.mjs':'export const sameOrigin=()=>true',
+ './_response.mjs':'export const json=(o,status=200)=>Response.json(o,{status}),readBody=req=>req.json()',
+ './_events.mjs':'export const getEvent=eventId=>({eventId,startsAt:"2099-01-01",endsAt:"2099-01-02",ticketSalesOpen:true})',
+ './_sales-control.mjs':'export const runtimeEvent=async e=>e',
+ './_champion-access.mjs':'export const windowAllowed=async()=>true',
+ './_checkout-access.mjs':'export const findRedeemedInvitationForUser=async()=>f.db.get("invitations/realm/i")',
+ './_community.mjs':'export const communityInvitationAllowed=async()=>true',
+ './_admission-inventory.mjs':'export const issueCompAdmission=async()=>{if(f.full)throw {code:"SOLD_OUT"};f.allocations++;return {alreadyIssued:false}}',
+ './_ticket-token.mjs':'export const makeTicketId=()=>"ticket"',
+ './_audit.mjs':'export const writeAudit=async()=>{}'
+ };
+ const hook=registerHooks({resolve(spec,ctx,next){
+  if(ctx.parentURL?.endsWith('/passport-benefit.mjs')&&Object.hasOwn(mocks,spec))return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent('const f=globalThis.benefitFixture;'+mocks[spec])};
+  return next(spec,ctx);
+ }});
+ try{
+  const {default:handler}=await import('../netlify/functions/passport-benefit.mjs');
+  const run=async kind=>(await handler(new Request('https://enterwildones.com/api/passport/benefit',{method:'POST',body:JSON.stringify({kind,eventId,userId:'other'})}))).status;
+  f.session=null;assert.equal(await run('admission'),401);f.session=user;
+  assert.equal(await run('vip'),409);
+  assert.equal(await run('admission'),409);assert.equal(f.allocations,0);
+  f.full=false;
+  assert.deepEqual((await Promise.all([run('admission'),run('admission')])).sort(),[200,409]);
+  assert.equal(f.allocations,1);
+  const ticket=f.db.get('tickets/realm/ticket');
+  assert.equal(ticket.waiverSignedAt,null);assert.equal(ticket.ticketSource,'comp');assert.equal(ticket.userId,id);
+  assert.equal(await run('vip'),200);assert.equal(f.db.get('tickets/realm/ticket').loyaltyVip,true);
+  assert.equal(f.db.get('tickets/realm/ticket').passType,undefined);
+  assert.equal(await run('merch'),200);assert.equal(await run('merch'),409);
+  assert.equal(f.db.get(loyalty+'/'+claimKey(eventId,'merch',id)).status,'pickup');
+ }finally{hook.deregister();delete globalThis.benefitFixture}
+});
