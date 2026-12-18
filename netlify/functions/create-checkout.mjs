@@ -91,7 +91,7 @@ export default async (req) => {
   }catch{return json({error:'Guest status unavailable. Retry later.'},503);}
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);
-  if(!await windowAllowed(req,event,user))return json({error:'Early access requires an eligible Champion Passport. Sign in or wait for general sale.',code:'early_access_restricted'},403);
+  if(!await windowAllowed(req,event,user))return json({error:'Early access requires an eligible loyalty Passport. Sign in or wait for general sale.',code:'early_access_restricted'},403);
   if (!invitation.userId || !invitation.applicationId) return json({ error: 'This admission requires a registered Wild Ones identity.', code: 'identity_required' }, 409);
   if (Number(invitation.maxTickets || 1) !== 1) return json({ error: 'Multi-ticket invitations require the group-ticket identity flow and cannot use single-person checkout.', code: 'group_ticket_required' }, 409);
 

@@ -1,3 +1,5 @@
+import {loadRules,rewardStore,defaults} from './_reward-rules.mjs';
+export const currentRules=()=>loadRules(blobStore(rewardStore));
 import {env} from './_env.mjs';
 import {blobStore} from './_blob-store.mjs';
 import {STORES} from './_stores.mjs';
@@ -7,7 +9,7 @@ import {buildProfiles} from './_user-management-model.mjs';
 import {loyalty} from './_crm-studio.mjs';
 import {readVerifiedPassportSession} from './_passport-auth.mjs';
 
-export function salePhase(event,now=Date.now()){
+export function salePhase(event,now=Date.now(),policy=defaults){
  // Closed sales still use the existing commissioning-only policy.
  if(!event.ticketSalesOpen)return {phase:'ordinary'};
  const raw=env('WILDONES_'+event.eventId.toUpperCase().replace(/[^A-Z0-9]/g,'_')+'_GENERAL_SALE_AT');
@@ -16,7 +18,9 @@ export function salePhase(event,now=Date.now()){
  if(!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-]\d\d:\d\d)$/.test(raw)||
     !Number.isFinite(at)||new Date(raw.slice(0,10)+'T00:00:00Z').toISOString().slice(0,10)!==raw.slice(0,10))return {phase:'invalid'};
  if(now>=at)return {phase:'ordinary'};
- return {phase:now>=at-86400000?'champion':'waiting',general:at,early:at-86400000};
+ if(!policy)return {phase:'invalid'};
+ const early=at-policy.hours*3600000;
+ return {phase:now>=early?'champion':'waiting',general:at,early,access:policy.access};
 }
 
 async function owned(name,id){
@@ -35,7 +39,7 @@ async function owned(name,id){
  return out;
 }
 
-export async function guestLoyalty(user){
+export async function guestLoyalty(user,policy){
  try{
   const id=user.userId,opts={type:'json',consistency:'strong'};
   const [payments,tickets,checkins,legacy,staff]=await Promise.all([
@@ -46,16 +50,18 @@ export async function guestLoyalty(user){
   const events=[...listEvents({includeHidden:true}),{eventId:LEGACY_EVENT}];
   const {profiles:[p],ambiguous}=buildProfiles({users:[{key:id,row:user}],payments,tickets,checkins,legacy:legacy?[{row:legacy}]:[]},events);
   if(p.value.unresolved||ambiguous)return null;
-  const score=loyalty(p,events);
-  return {score,eligible:!staff?.blocked&&user.status==='active'&&score.tier==='Champion'};
+  const score=loyalty(p,events,Date.now(),policy||await currentRules());
+  return {score,eligible:!staff?.blocked&&user.status==='active'&&score.presale};
  }catch{return null}
 }
 
 export async function windowAllowed(req,event,user,session){
- const {phase}=salePhase(event);
+ if(salePhase(event).phase==='ordinary')return true;
+ const policy=await currentRules().catch(()=>null);
+ const {phase}=salePhase(event,Date.now(),policy);
  if(phase==='ordinary')return true;
  if(phase!=='champion'||!user?.userId||user.status!=='active')return false;
  const verified=session||await readVerifiedPassportSession(req);
  if(verified?.userId!==user.userId||verified.email!==user.email)return false;
- return (await guestLoyalty(user))?.eligible===true;
+ return (await guestLoyalty(user,policy))?.eligible===true;
 }
