@@ -1,3 +1,4 @@
+import {recordVerifiedPassportLoad} from './_passport-login-evidence.mjs';
 import {loginAddress} from './_passport-auth.mjs';
 import {pilotStep} from './_passport-cohort.mjs';
 import { rewardState,claimedEndorsement } from './_cycle-rewards.mjs';
@@ -64,6 +65,7 @@ export default async(req)=>{
   if(member)member.rewards=await rewardState(user,member);
   const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
   await pilotStep(user,"loaded");
+  await recordVerifiedPassportLoad(user,session);
   return json({authenticated:true,emailSettings:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
