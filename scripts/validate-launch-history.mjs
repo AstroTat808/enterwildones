@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFile } from 'node:fs/promises';
-const mock=String.raw`const stores=new Map();export const getStore=name=>{if(!stores.has(name))stores.set(name,new Map());const m=stores.get(name);return {get:async k=>m.has(k)?structuredClone(m.get(k)):null,setJSON:async(k,v,o={})=>{if(o.onlyIfNew&&m.has(k))return {modified:false};m.set(k,structuredClone(v));return {modified:true};},list:({prefix='',paginate}={})=>{const data={blobs:[...m.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))};return paginate?(async function*(){yield data})():Promise.resolve(data)}}};export const getDeployStore=getStore;`;
+const mock=String.raw`const stores=new Map();export const getStore=name=>{if(!stores.has(name))stores.set(name,new Map());const m=stores.get(name);return {getWithMetadata:async ()=>null,get:async k=>m.has(k)?structuredClone(m.get(k)):null,setJSON:async(k,v,o={})=>{if(o.onlyIfNew&&m.has(k))return {modified:false};m.set(k,structuredClone(v));return {modified:true};},list:({prefix='',paginate}={})=>{const data={blobs:[...m.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))};return paginate?(async function*(){yield data})():Promise.resolve(data)}}};export const getDeployStore=getStore;`;
 registerHooks({resolve(name,context,next){return name==='@netlify/blobs'?{url:'data:text/javascript,'+encodeURIComponent(mock),shortCircuit:true}:next(name,context);}});
 globalThis.Netlify={context:{deploy:{context:'production'}}};
 const {appendLaunchHistory,listLaunchHistory,historyValid,certificateSnapshot,HISTORY_STORE}=await import('../netlify/functions/_launch-history.mjs');

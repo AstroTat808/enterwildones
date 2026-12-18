@@ -2,6 +2,7 @@
 const groups = [
   ['Guest management', [
     ['/admin/overview', 'Master Dashboard'],
+    ['/admin/settings', 'Environment &amp; Settings'],
     ['/admin', 'Applications &amp; Invites'],
     ['/admin/operations', 'Guest Operations'],
     ['/admin/passport-identity', 'Passport Identity Repair'],

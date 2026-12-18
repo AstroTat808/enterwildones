@@ -21,6 +21,7 @@ globalThis.__aurevaQAStore = (name) => {
   if (!databases.has(name)) databases.set(name, new Map());
   const table = databases.get(name);
   return {
+    async getWithMetadata(key) { return table.has(key) ? {data:structuredClone(table.get(key)),etag:"fixture"} : null; },
     async get(key) { return table.has(key) ? structuredClone(table.get(key)) : null; },
     async setJSON(key, value) { table.set(key, structuredClone(value)); },
     async delete(key) { return table.delete(key); },

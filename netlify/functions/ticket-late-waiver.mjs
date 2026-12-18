@@ -12,7 +12,7 @@ import { writeAudit } from './_audit.mjs';
 import { LATE_WAIVER_VERSION,lateWaiverText,lateWaiverHash,lateAcceptanceMatches,lateWaiverIsCurrent,lateEntitlement,archiveWaiver,archivedWaiverExists } from './_waiver-evidence.mjs';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const normalize=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
-export default async req=>{
+const businessHandler = async req=>{
   if(!['GET','POST'].includes(req.method))return json({error:'Method not allowed.'},405);
   const url=new URL(req.url);
   let body={};
@@ -54,3 +54,6 @@ export default async req=>{
   return json({ok:true,signed:true});
 };
 export const config={path:'/ticket/late-stay-waiver'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

@@ -134,7 +134,7 @@ async function processReminders() {
 }
 
 // Netlify invokes this on the scheduler's UTC cron, not via an unauthenticated public URL.
-export default async () => {
+const businessHandler = async () => {
   if (env('WILDONES_EMAIL_AUTOMATION_ENABLED') !== 'true')
     return new Response('AUREVA email automation is disabled', { status: 200 });
   try {
@@ -146,3 +146,6 @@ export default async () => {
   }
 };
 export const config = { schedule: '15 23 * * *' };
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

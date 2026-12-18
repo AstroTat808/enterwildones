@@ -13,7 +13,7 @@ import { existingTicketForInvitation,loadInvitation,currentTicketOffer } from '.
 import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
 
-export default async(req)=>{
+const businessHandler = async(req)=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   const url=new URL(req.url);
   const event=await runtimeEvent(resolveEvent({eventId:url.searchParams.get('eventId'),slug:url.searchParams.get('event')}));
@@ -51,3 +51,6 @@ export default async(req)=>{
   });
 };
 export const config={path:'/api/ticket/access'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

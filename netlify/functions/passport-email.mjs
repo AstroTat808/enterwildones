@@ -16,7 +16,7 @@ async function deliver(to,pin){
  const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json'},body:JSON.stringify({from:env('WILDONES_EMAIL_FROM'),to:[to],...mail})});
  if(!res.ok)throw Error('Delivery failed');
 }
-export default async req=>{
+const businessHandler = async req=>{
  if(req.method!=='POST'||!sameOrigin(req)||req.headers.get('origin')!=='https://enterwildones.com'||!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'Same-origin POST required.'},403);
  try{
   const session=await readVerifiedPassportSession(req);
@@ -54,3 +54,6 @@ export default async req=>{
  }catch{return json({error:'Unable to verify the change. Refresh your Passport before retrying.'},503);}
 };
 export const config={path:'/api/passport/change-email'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);
