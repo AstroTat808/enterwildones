@@ -1,7 +1,7 @@
 import {activated} from './_passport-cohort.mjs';
 import { passwordsEnabled,passwordRecord,ratePassword,enrollPassword,loginHistory } from './_password-store.mjs';
 import { hashPassword,verifyPassword,validPassword } from './_password-crypto.mjs';
-import { findUserByEmail,readVerifiedPassportSession,createPassportSession,passportCookie } from './_passport-auth.mjs';
+import { findUserByEmail,loginUser,readVerifiedPassportSession,createPassportSession,passportCookie } from './_passport-auth.mjs';
 import { normalizedEmail } from './_stores.mjs';
 import { verifyTurnstile } from './_turnstile.mjs';
 import { json,readBody,clientIp } from './_response.mjs';
@@ -19,7 +19,7 @@ export default async req=>{
       const bot=await verifyTurnstile(req,b.turnstileToken,'passport_login');
       if(!bot.ok)return json({error:bot.error},403);
       if(!await ratePassword(email,clientIp(req)))return json({error:'Too many attempts. Try again later.'},429,{'Retry-After':'900'});
-      const user=await findUserByEmail(email),record=user?.status==='active'?await passwordRecord(user.userId):null;
+      const user=await loginUser(email),record=user?.status==='active'?await passwordRecord(user.userId):null;
       const valid=await verifyPassword(password,record?.password_hash);
       if(!valid||!user||!record||record.suspended){if(user)await loginHistory(user.userId,'password_login','denied');return json({error:generic},401);}
       await loginHistory(user.userId,'password_login','success');await activated(user);
@@ -34,7 +34,7 @@ export default async req=>{
       if(!validPassword(b.password))return json({error:'Choose a password of 15–128 characters.'},400);
       const hash=await hashPassword(b.password);
       const version=await enrollPassword({userId:user.userId,tokenId:session.enrollmentTokenId,version:Number(session.credentialVersion||0),hash});
-      const token=createPassportSession(user,{amr:'password',credentialVersion:version});
+      const token=createPassportSession(user,{loginVersion:session.loginVersion||'',amr:'password',credentialVersion:version});
       return json({ok:true},200,{'Set-Cookie':passportCookie(token)});
     }
     return json({error:'Invalid action.'},400);

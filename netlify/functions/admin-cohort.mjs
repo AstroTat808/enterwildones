@@ -1,3 +1,4 @@
+import {loginAddress} from './_passport-auth.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
 import {parseCookies,sameOrigin} from './_security.mjs';
@@ -63,7 +64,7 @@ async function send(user,kind){
   message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
   actionUrl,actionLabel:invite?'View invitation':'Open my Passport',
   note:invite?'To opt out of future invitations, email help@enterwildones.com.':'For a fresh link visit enterwildones.com/passport.'});
- const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:user.email,key,sourceId:user.userId});
+ const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:(await loginAddress(user.userId))?.email||user.email,key,sourceId:user.userId});
  const state=result.sent&&result.tracked!==false?'accepted':'review';
  await claim(s,'result/'+key,{at:now(),state});
  return state;

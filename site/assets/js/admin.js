@@ -38,6 +38,12 @@ async function login(){
 async function enter(){
   loginPanel.classList.add('hidden');
   adminPanel.classList.remove('hidden');
+  if(!document.getElementById('archiveShortcut')){
+    const p=document.createElement('p'),a=document.createElement('a');
+    p.id='archiveShortcut';p.textContent='Counts below apply to the selected event. ';
+    a.href='/admin/community';a.textContent='View migrated NOCTURNE requests and Passport totals →';
+    p.append(a);adminPanel.prepend(p);
+  }
   await load(eventSelect.value||'');
 }
 
