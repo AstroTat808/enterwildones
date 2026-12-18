@@ -1,3 +1,4 @@
+import { TRANSACTIONAL_SENDER } from './_email-sender.mjs';
 import { accountAllowed,loginHistory } from './_password-store.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -25,7 +26,7 @@ async function send(email,token){
       'Content-Type':'application/json'
     },
     body:JSON.stringify({
-      from:env('WILDONES_EMAIL_FROM'),
+      from:TRANSACTIONAL_SENDER,
       to:[email],
       subject:mail.subject,
       html:mail.html,

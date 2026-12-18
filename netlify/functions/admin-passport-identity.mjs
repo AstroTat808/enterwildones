@@ -28,6 +28,8 @@ function form(email='',csrf=''){
   return '<p>Inspect an existing guest by email. The tool never creates a user or changes historical admission, payment or waiver records.</p><form method="post" action="'+PATH+'"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><input type="hidden" name="action" value="diagnose"><label>Email address <input name="email" type="email" maxlength="254" required autocomplete="off" value="'+esc(email)+'"></label><button type="submit">Inspect identity</button></form>';
 }
 const descriptions={
+  verified_login_alias:'The verified login address resolves to the original Passport. Historical identity and admissions remain unchanged.',
+  login_alias_conflict:'The verified login address or original identity index does not agree. Automatic repair is blocked.',
   email_index_healthy:'The email index resolves to the existing active Passport user. Request a new sign-in link on the public Passport page.',
   missing_email_index:'The original identity and historical application evidence match. Only the absent email index may be restored.',
   invalid_email_index:'An existing email index is malformed. Automatic repair is blocked.',
@@ -45,7 +47,7 @@ function inspectionPanel(d,csrf){
   const rows=[['Email',d.email],['Original user ID',d.userId||'Not verified'],['User status',d.userStatus||'Unknown'],['Email index',d.indexPresent?'Present':'Missing'],['Phone index',d.phoneIndex],['Historical applications',d.applicationCount],['Matching applications',d.matchingApplications],['Diagnostic status',d.status]];
   let out='<section aria-label="Identity diagnostic"><h2>Diagnostic result</h2><dl>'+rows.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl><p class="note">'+esc(descriptions[d.status]||'Manual reconciliation required.')+'</p></section>';
   if(d.repairable)out+='<form method="post" action="'+PATH+'"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><input type="hidden" name="action" value="repair"><input type="hidden" name="email" value="'+esc(d.email)+'"><input type="hidden" name="expectedUserId" value="'+esc(d.userId)+'"><p>This creates the missing email index only. It will not overwrite an existing index, change a user, or issue a ticket.</p><label>Type REPAIR EMAIL INDEX <input name="confirmation" required pattern="REPAIR EMAIL INDEX" autocomplete="off"></label><button type="submit">Restore existing email index</button></form>';
-  if(d.status==='email_index_healthy')out+='<p><a href="/passport">Request a fresh Passport sign-in email</a>. The normal one-hour link and Turnstile protections remain in effect.</p>';
+  if(['email_index_healthy','verified_login_alias'].includes(d.status))out+='<p><a href="/passport">Request a fresh Passport sign-in email</a>. The normal one-hour link and Turnstile protections remain in effect.</p>';
   return out;
 }
 async function audit(action,d){
