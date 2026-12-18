@@ -138,6 +138,24 @@ import {PUBLIC_LOGOS,WALLET_LOGOS,inspectPng,opaqueBounds} from './logo-integrit
     } catch {get('health-browser').textContent='Unverified';status.textContent='Certification unavailable. Refresh to retry; no pass is assumed.';}
     finally {clearTimeout(timer);releasePending=false;button.disabled=false;}
   }
+  async function dailyLogoEvidence(){
+    const button=get('health-refresh-logo'), status=get('health-logo-status'), timestamp=get('health-logo-time'), link=get('health-logo-job'),list=get('health-logo-findings');
+    if(button.disabled)return;
+    button.disabled=true;status.textContent='Checking latest exact-production logo scan…';timestamp.textContent='';link.hidden=true;link.removeAttribute('href');list.replaceChildren();
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+    try{
+      const response=await fetch('/admin/interface-health?format=logo-release',{method:'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      if(!response.ok)throw Error('Logo evidence unavailable');
+      const data=await response.json();
+      const badge={passed:'Passed',failed:'Failed',stale:'Stale',pending:'Pending',unverified:'Unverified'}[data.state]||'Unverified';
+      status.textContent=badge+' · '+(data.reason||'No scan evidence.');
+      if(data.checkedAt&&Number.isFinite(Date.parse(data.checkedAt)))timestamp.textContent='Last checked: '+new Date(data.checkedAt).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',timeZoneName:'short'})+' · '+({push:'Deployment scan',schedule:'Daily scheduled scan',workflow_dispatch:'Manual scan'}[data.event]||'Production scan');
+      if(typeof data.url==='string'&&/^https:\/\/github\.com\/AstroTat808\/enterwildones\/actions\/runs\/[0-9]+\/job\/[0-9]+$/.test(data.url)){link.href=data.url;link.hidden=false;}
+      for(const finding of Array.isArray(data.findings)?data.findings:[]){const item=document.createElement('li');item.textContent=String(finding);list.append(item);}
+    }catch{status.textContent='Unverified · Latest logo integrity evidence unavailable.';}
+    finally{clearTimeout(timer);button.disabled=false;}
+  }
+  get('health-refresh-logo').addEventListener('click',dailyLogoEvidence);
   get('health-run').addEventListener('click',()=>run(live));
   get('health-retry').addEventListener('click',()=>run(live.filter(row=>state(row)==='failed')));
   get('health-filter').addEventListener('input',filter);
@@ -145,4 +163,5 @@ import {PUBLIC_LOGOS,WALLET_LOGOS,inspectPng,opaqueBounds} from './logo-integrit
   get('health-refresh-release').addEventListener('click',release);
   updateTotals();
   release();
+  dailyLogoEvidence();
 })();

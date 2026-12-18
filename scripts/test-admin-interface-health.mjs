@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { readAdminInterfaceEvidence, ADMIN_INTERFACE_JOB } from '../netlify/functions/_admin-interface-evidence.mjs';
+import { readAdminInterfaceEvidence, ADMIN_INTERFACE_JOB, readLogoIntegrityEvidence, LOGO_INTEGRITY_JOB } from '../netlify/functions/_admin-interface-evidence.mjs';
 import health,{readWalletLogoIntegrity} from '../netlify/functions/admin-interface-health.mjs';
 import {PUBLIC_LOGOS,WALLET_LOGOS,inspectPng,opaqueBounds} from '../site/assets/js/logo-integrity.js';
 import { createAdminSession } from '../netlify/functions/_admin-auth.mjs';
@@ -67,4 +67,25 @@ test('logo inventory detects clipping and damaged artwork without sending reques
  assert.throws(()=>opaqueBounds(new Uint8ClampedArray(4),1,1),/no visible artwork/);
  const scan=await readWalletLogoIntegrity(async()=>{throw Object.assign(Error('missing'),{code:'ENOENT'});});
  assert.equal(scan.length,WALLET_LOGOS.length);assert.ok(scan.every(x=>x.state==='failed'));
+});
+
+test('daily logo evidence requires recent exact-production scan and fails closed',async()=>{
+ const now=Date.parse('2026-12-18T19:00:00Z');
+ const scan={...run,name:'Production visual QA',event:'schedule'};
+ const logo={...job,name:LOGO_INTEGRITY_JOB,completed_at:'2026-12-18T14:20:00Z'};
+ const read=({runs=[scan],jobs=[logo],annotations=[]}={})=>async path=>{
+  if(path.startsWith('actions/workflows/production-visual-qa.yml/runs?'))return {total_count:runs.length,workflow_runs:runs};
+  if(path.startsWith('actions/runs/12/jobs?'))return {total_count:jobs.length,jobs};
+  if(path.startsWith('check-runs/33/annotations?'))return annotations;
+  throw Error('Unexpected evidence path');
+ };
+ const verify=opts=>readLogoIntegrityEvidence({sha,production:true,now,read:read(opts)});
+ assert.equal((await verify()).state,'passed');
+ assert.equal((await verify({runs:[{...scan,head_sha:other}]})).state,'unverified');
+ assert.equal((await verify({runs:[{...scan,event:'pull_request'}]})).state,'unverified');
+ assert.equal((await verify({jobs:[{...logo,completed_at:'2026-12-16T14:20:00Z'}]})).state,'stale');
+ assert.equal((await verify({jobs:[{...logo,status:'in_progress'}]})).state,'pending');
+ const failed=await verify({jobs:[{...logo,conclusion:'failure'}],annotations:[{message:'LOGO_INTEGRITY: corrupt logo.png'},{message:'unrelated'}]});
+ assert.equal(failed.state,'failed');assert.deepEqual(failed.findings,['corrupt logo.png']);
+ assert.equal((await readLogoIntegrityEvidence({sha,production:false,read:()=>assert.fail('No production evidence for preview')})).state,'unverified');
 });
