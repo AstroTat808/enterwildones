@@ -9,7 +9,10 @@ export function validateProfile(body){
   for(let i=2;i<data.length-4;){
    if(data[i]!==255)throw Error('Invalid marker');
    const type=data[i+1],length=data.readUInt16BE(i+2);
-   if(length<2||i+length+2>data.length||type===254||(type>=225&&type<=239))throw Error('Invalid segment');
+   if(length<2||i+length+2>data.length)throw Error('Invalid segment length');
+   // Chromium embeds its sRGB color profile in APP2. Keep EXIF, comments and other application data out.
+   if(type===226&&length>=16&&data.toString('ascii',i+4,i+16)==='ICC_PROFILE\0'){i+=length+2;continue}
+   if(type===254||(type>=225&&type<=239))throw Error('Invalid segment '+type);
    if(type===192||type===194){
     if(dimensions||length<8||data.readUInt16BE(i+5)!==384||data.readUInt16BE(i+7)!==384)throw Error('Invalid dimensions');
     dimensions=true;
