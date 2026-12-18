@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {optionalRehearsal,summarizeRehearsal,commissioningPlan,commissioningOrderEvidence} from '../netlify/functions/_launch-commissioning.mjs';
+import {optionalRehearsal,legalSafetyRehearsals,summarizeRehearsal,commissioningPlan,commissioningOrderEvidence} from '../netlify/functions/_launch-commissioning.mjs';
 assert.equal(optionalRehearsal('wallet-install'),true);
 assert.equal(optionalRehearsal('google-wallet-install'),true);
 assert.equal(optionalRehearsal('waiver-qr'),false);
@@ -9,6 +9,31 @@ const optional=[{id:'wallet-install',status:'failed'},{id:'google-wallet-install
 assert.equal(summarizeRehearsal([...required,...optional]).ready,true);
 assert.equal(summarizeRehearsal([...required,{id:'failed-payment',status:'pending'},...optional]).ready,false);
 assert.equal(summarizeRehearsal([{id:'wallet-install',status:'passed'}]).ready,false);
+// Only AUREVA may omit internal insurance verification; failed or missing
+// insurance evidence must never be represented as a passed required check.
+const externalEvent='aureva-2026',otherEvent='nocturne-2026';
+assert.equal(optionalRehearsal('insurance-confirmed',externalEvent),true);
+assert.equal(optionalRehearsal('insurance-confirmed',otherEvent),false);
+assert.equal(optionalRehearsal('insurance-confirmed'),false);
+const legalIds=['waiver-legal-approval','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore'];
+assert.deepEqual(legalSafetyRehearsals(externalEvent),legalIds);
+assert.ok(legalSafetyRehearsals(otherEvent).includes('insurance-confirmed'));
+const remaining=Array.from(new Set([...required.map(x=>x.id),...legalIds])).map(id=>({id,status:'passed'}));
+for(const status of ['pending','failed','passed']){
+  const insurance={id:'insurance-confirmed',status};
+  const result=summarizeRehearsal([...remaining,insurance,...optional],externalEvent);
+  assert.equal(result.ready,true);
+  assert.equal(result.required,remaining.length);
+  assert.equal(result.optional,3);
+  assert.equal(result.passed,remaining.length);
+  assert.equal(summarizeRehearsal([...remaining,insurance,...optional],otherEvent).ready,status==='passed');
+  assert.equal(insurance.status,status);
+}
+for(const id of remaining.map(x=>x.id)){
+  for(const status of ['pending','failed']){
+    assert.equal(summarizeRehearsal([...remaining.map(x=>x.id===id?{...x,status}:x),{id:'insurance-confirmed',status:'pending'}],externalEvent).ready,false,id);
+  }
+}
 const event={eventId:'aureva-2026',ticketSalesOpen:false};
 const pricing={ticketPriceCents:5500,ticketOffer:{name:'First Light'},drinkPackagePriceCents:7500,lateStayPriceCents:2500,drinkPackageCredits:6,lateStayDepartureTime:'10:00 AM'};
 assert.equal(commissioningPlan(event,pricing,{ready:true},1).checkoutReady,true);
@@ -35,10 +60,10 @@ assert.equal(commissioningOrderEvidence({...input,ticket:{...ticket,status:'refu
 assert.equal(commissioningOrderEvidence({...input,ledger:{...ledger,userId:'other'}}).ledgerVerified,false);
 assert.equal(commissioningOrderEvidence({...input,drink:{...drink,paymentId:'other'}}).drinkActive,false);
 const src=await readFile(new URL('../netlify/functions/admin-readiness.mjs',import.meta.url),'utf8');
-for(const invariant of ["!publishedProduction","commissioningCheckoutAllowed(event,null,app.email)","body.confirmation!=='VERIFY STORAGE'","await runArchiveDrill()","summarizeRehearsal(items)","commissionAdmissionInventory","waiverGate(ticket)"])assert.ok(src.includes(invariant),invariant);
+for(const invariant of ["!publishedProduction","commissioningCheckoutAllowed(event,null,app.email)","body.confirmation!=='VERIFY STORAGE'","await runArchiveDrill()","summarizeRehearsal(items,eventId)","legalSafetyRehearsals(runbook.eventId)","optional:optionalRehearsal(id,eventId)","commissionAdmissionInventory","waiverGate(ticket)"])assert.ok(src.includes(invariant),invariant);
 assert.ok(!src.includes("launchBlockers.push('Apple Wallet signing')"));
 assert.ok(!src.includes("['wallet-install', 'Apple Wallet device install']"));
-console.log('Production commissioning policy: optional Wallets, exact $155 plan, allowlist, verified evidence, no payment or sales mutation.');
+console.log('Production commissioning policy: optional Wallets, AUREVA external insurance, exact $155 plan, allowlist, verified evidence, no payment or sales mutation.');
 
 const client=await readFile(new URL('../site/assets/js/admin-command.js',import.meta.url),'utf8');
 for(const match of src.matchAll(/\['([a-z-]+)',\s*'[^']+',\s*'[^']+'\]/g)){const id=match[1];if(src.slice(0,src.indexOf('async function records')).includes(match[0]))assert.ok(client.includes("'"+id+"':["), 'Missing remediation: '+id);}
@@ -120,7 +145,16 @@ assert.equal(gateRows.find(g=>g.id==='manual-wallet-install').required,false);
 assert.equal(gateRows.find(g=>g.id==='historical').status,'blocked');
 assert.equal(gateRows.find(g=>g.id==='order').status,'blocked');
 assert.ok(protectedClient.includes("commissioningReport:'1'"));
-console.log('Server-derived Operation First Light gate observations and optional Wallet coverage passed.');
+for(const eventId of [externalEvent,otherEvent]){
+  const items=[...remaining,{id:'insurance-confirmed',status:'failed'},...optional].map(item=>({...item,label:item.id,detail:item.id,optional:optionalRehearsal(item.id,eventId)}));
+  const runbook={items,...summarizeRehearsal(items,eventId)};
+  const gates=operationFirstLightGates({event:{...launchInput.event,eventId},ready:launchInput.ready,runbook,report:{},release:{},archive:{}});
+  const insurance=gates.find(g=>g.id==='manual-insurance-confirmed');
+  assert.equal(insurance.required,eventId!==externalEvent);
+  assert.equal(insurance.status,eventId===externalEvent?'optional':'failed');
+  assert.equal(gates.find(g=>g.id==='rehearsal').status,eventId===externalEvent?'passed':'blocked');
+}
+console.log('Server-derived Operation First Light gates: optional Wallets and AUREVA-only external insurance.');
 
 import {usedRehearsalEligibility} from '../netlify/functions/_commissioning-policy.mjs';
 const usedFixture={...sandboxFixture,identityVerified:true,allowlisted:true,inventory:{commissioned:true,capacity:200,held:0},reservation:{...sandboxFixture.reservation,event_id:AUREVA},ticket:{...sandboxFixture.ticket,status:'checked_in'},entitlements:[{...sandboxFixture.entitlements[0],creditsPurchased:6}],ledger:{eventId:AUREVA,ticketId:tid,userId:uid,creditsPurchased:6,creditsRedeemed:6,creditsRemaining:0,wristbandCode:'fixture',wristbandActivatedAt:'2026-12-08T00:00:00Z'},checkins:[{eventId:AUREVA,ticketId:tid,userId:uid}]};

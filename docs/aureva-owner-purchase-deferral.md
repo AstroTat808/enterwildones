@@ -40,8 +40,10 @@ invitation, physical-usage records and archive digest. The verified historical
 record can support the specific invitation/approval/fulfillment and actual
 recorded check-in/add-on activity without buying again. It cannot by itself
 prove duplicate-scan rejection, final drink-credit rejection, signed-waiver
-QR behavior, separate late-stay scan, failed checkout, refund, insurance,
-site inspection or a documented safety/fallback exercise. Use the ordinary
+QR behavior, separate late-stay scan, failed checkout, refund,
+site inspection or a documented safety/fallback exercise. AUREVA insurance is
+owner-managed externally and is excluded from mandatory internal verification;
+this does not certify coverage or change insurance obligations. Use the ordinary
 manual rehearsal controls to record only evidence actually available and
 leave unknown checks pending. The protected live-order deferral does not
 approve manual items or change the guest records.

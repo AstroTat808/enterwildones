@@ -7,7 +7,7 @@ import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from '
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
-import { optionalRehearsal, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
+import { optionalRehearsal, legalSafetyRehearsals, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { isAdmin, verifyAdminSession } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
@@ -95,7 +95,7 @@ function itemState(runbook, id) { return runbook.items.find((item) => item.id ==
 function light(id, label, state, detail) { return { id, label, state, detail }; }
 function runbookLight(runbook, id, label, { hard = false } = {}) {
   const status = itemState(runbook, id);
-  const optional=optionalRehearsal(id);
+  const optional=optionalRehearsal(id,runbook.eventId);
   const state = status === 'passed' ? 'green' : !optional&&(status === 'failed' || hard) ? 'red' : 'yellow';
   return light(id, label, state, status === 'passed' ? 'Passed' : optional ? 'Optional — not a launch blocker' : status === 'failed' ? 'Failed — resolve before GO' : 'Pending certification');
 }
@@ -104,12 +104,14 @@ async function rehearsal(eventId) {
   const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json' }).catch(() => null);
   const saved = stored?.items && typeof stored.items === 'object' ? stored.items : {};
   const items = MANUAL_ITEMS.map(([id, label, detail]) => ({
-    id, label, detail, optional:optionalRehearsal(id),
+    id, label: eventId===AUREVA&&id==='insurance-confirmed'?'Insurance (externally managed)':label,
+    detail: eventId===AUREVA&&id==='insurance-confirmed'?'Owner-managed through an outside party. Internal coverage verification is not required for AUREVA launch or event-day readiness; any existing evidence is retained and no coverage certification is implied.':detail,
+    optional:optionalRehearsal(id,eventId),
     status: ['passed', 'failed'].includes(saved[id]?.status) ? saved[id].status : 'pending',
     note: String(saved[id]?.note || ''),
     updatedAt: saved[id]?.updatedAt || null
   }));
-  return {items,tester:String(stored?.tester||''),updatedAt:stored?.updatedAt||null,...summarizeRehearsal(items)};
+  return {eventId,items,tester:String(stored?.tester||''),updatedAt:stored?.updatedAt||null,...summarizeRehearsal(items,eventId)};
 }
 
 function pricingState(eventId, runbook) {
@@ -235,7 +237,7 @@ function operationalStatus(ready, live, runbook) {
   const stripeDetail = !config.stripe ? 'Stripe configuration missing' : config.stripeMode === 'live' ? 'Live payments enabled' : `${String(config.stripeMode || 'configured').toUpperCase()} mode — rehearsal only`;
   const fallbackState = itemState(runbook, 'offline-fallback');
   const fallbackLight = light('fallback', 'Fallback drill', fallbackState === 'passed' ? 'green' : fallbackState === 'failed' ? 'red' : 'yellow', fallbackState === 'passed' ? 'Manual recovery path verified' : fallbackState === 'failed' ? 'Fallback drill failed' : 'Manual/offline recovery drill pending');
-  const legalSafetyItems=['waiver-legal-approval','insurance-confirmed','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore'];
+  const legalSafetyItems=legalSafetyRehearsals(runbook.eventId);
   const legalSafetyReady=legalSafetyItems.every(id=>itemState(runbook,id)==='passed')&&ready.archive?.healthy===true;
   const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady;
   const liveGo = ready.coreReady && config.stripeMode === 'live';
@@ -253,7 +255,7 @@ function operationalStatus(ready, live, runbook) {
     indicators: {
       eventDay: [
         light('gate', 'Gate readiness', config.gate && config.ticketSigning ? 'green' : 'red', config.gate && config.ticketSigning ? 'Scanner credentials + ticket signatures ready' : 'Gate credentials or ticket signing missing'),
-        light('legal-safety','Legal and safety readiness',legalSafetyReady?'green':'red',legalSafetyReady?'All legal, insurance, safety and archive drills passed':'Legal, insurance, safety or archive verification is outstanding'),
+        light('legal-safety','Legal and safety readiness',legalSafetyReady?'green':'red',runbook.eventId===AUREVA?(legalSafetyReady?'All required legal, safety and archive drills passed':'Required legal, safety or archive verification is outstanding'):(legalSafetyReady?'All legal, insurance, safety and archive drills passed':'Legal, insurance, safety or archive verification is outstanding')),
         light('waivers', 'Unsigned waivers', unsigned === 0 ? 'green' : 'yellow', unsigned === 0 ? 'All active tickets cleared' : `${unsigned} active ticket${unsigned === 1 ? '' : 's'} still need signatures`),
         light('bar', 'Bartender console', config.bar ? 'green' : 'red', config.bar ? 'Bar credentials configured' : 'Bar credentials missing'),
         light('stripe', 'Stripe', stripeState, stripeDetail),
