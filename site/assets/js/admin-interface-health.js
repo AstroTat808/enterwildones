@@ -1,0 +1,105 @@
+(() => {
+  'use strict';
+  const get = id => document.getElementById(id);
+  const rows = [...document.querySelectorAll('[data-health-row]')];
+  const live = rows.filter(row => row.hasAttribute('data-health-path'));
+  const apiPaths = new Set(['/api/admin/auth','/api/admin/applications?eventId=aureva-2026','/api/admin/overview','/api/admin/operations?eventId=aureva-2026','/api/admin/package-report?eventId=aureva-2026','/api/admin/email-health?eventId=aureva-2026','/api/admin/readiness?eventId=aureva-2026']);
+  let running = false, releasePending = false;
+  const state = row => row.querySelector('.health-state').dataset.state;
+  function updateRow(row, value, message) {
+    const badge = row.querySelector('.health-state');
+    badge.dataset.state = value;
+    badge.textContent = {reachable:'Reachable',failed:'Issue detected',unverified:'Not checked',pending:'Checking'}[value] || 'Unverified';
+    row.querySelector('[data-health-detail]').textContent = message;
+    updateTotals();
+    filter();
+  }
+  function updateTotals() {
+    get('health-ok').textContent = rows.filter(row => state(row) === 'reachable').length;
+    get('health-failed').textContent = rows.filter(row => state(row) === 'failed').length;
+    get('health-pending').textContent = rows.filter(row => !['reachable','failed'].includes(state(row))).length;
+    get('health-retry').disabled = running || !live.some(row=>state(row)==='failed');
+  }
+  function filter() {
+    const query = get('health-filter').value.trim().toLowerCase(), view = get('health-view').value;
+    for (const row of rows) {
+      row.hidden = !row.textContent.toLowerCase().includes(query) ||
+        (view==='failed'&&state(row)!=='failed') || (view==='unverified'&&['reachable','failed'].includes(state(row)));
+    }
+  }
+  async function probe(row) {
+    const path = row.dataset.healthPath, api=row.dataset.kind==='api';
+    const allowedPage=/^\/admin(?:\/[a-z0-9-]+)?$/.test(path)||path==='/bar'||path==='/check-in';
+    if (api ? !apiPaths.has(path) : !allowedPage) return updateRow(row,'failed','Destination is not in the approved GET inventory.');
+    updateRow(row,'pending','Requesting read-only endpoint…');
+    const controller = new AbortController(), timer=setTimeout(()=>controller.abort(),12000);
+    const start = performance.now();
+    try {
+      const response = await fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:controller.signal});
+      const type = response.headers.get('content-type') || '';
+      // Do not parse participant, ticket, or transaction records.
+      if (response.body) { try { await response.body.cancel(); } catch {} }
+      const duration = Math.round(performance.now()-start);
+      if(response.status===401||response.status===403) return updateRow(row,'failed','HTTP '+response.status+' · sign-in or access denied.');
+      if(!response.ok)return updateRow(row,'failed',response.status?'HTTP '+response.status+' · '+duration+' ms':'Unexpected redirect.');
+      if(api ? !type.includes('application/json') : !type.includes('text/html'))
+        return updateRow(row,'failed','Unexpected response type; expected '+(api?'JSON':'HTML')+'.');
+      updateRow(row,'reachable','HTTP '+response.status+' · '+duration+' ms · '+(api?'JSON endpoint':'HTML page')+' reachable.');
+    } catch (error) {
+      updateRow(row,'failed',error.name==='AbortError'?'Timed out after 12 seconds.':'Network request could not complete.');
+    } finally { clearTimeout(timer); }
+  }
+  async function run(targets) {
+    if(running||!targets.length)return;
+    running=true;
+    get('health-run').disabled=true;get('health-retry').disabled=true;
+    const progress=get('health-progress'),status=get('health-status');
+    progress.max=targets.length;progress.value=0;
+    let index=0,complete=0;
+    status.textContent='Scanning '+targets.length+' read-only destinations…';
+    try {
+      await Promise.all(Array.from({length:Math.min(4,targets.length)},async()=>{
+        while(index<targets.length){
+          const row=targets[index++];await probe(row);
+          progress.value=++complete;status.textContent=complete+' / '+targets.length+' checks complete.';
+        }
+      }));
+      status.textContent='Scan complete · '+targets.filter(row=>state(row)==='failed').length+' issues · '+new Date().toLocaleString();
+    } finally { running=false;get('health-run').disabled=false;updateTotals(); }
+  }
+  async function release() {
+    if(releasePending)return;
+    releasePending=true;
+    const button=get('health-refresh-release'), status=get('health-release-status'), job=get('health-job'), list=get('health-findings');
+    button.disabled=true;job.hidden=true;job.removeAttribute('href');list.replaceChildren();
+    get('health-browser').textContent='Checking';
+    status.textContent='Reading exact-build GitHub evidence…';
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+    try {
+      const response=await fetch('/admin/interface-health?format=release',{method:'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      if(!response.ok)throw Error('Release verification unavailable.');
+      const data=await response.json();
+      const label={passed:'Passed',failed:'Failed',pending:'Pending',unverified:'Unverified'}[data.state]||'Unverified';
+      get('health-sha').textContent=data.sha||'Unverified';
+      get('health-browser').textContent=label;
+      status.textContent=data.reason||'Release evidence unavailable.';
+      if(typeof data.url==='string'&&/^https:\/\/github\.com\/AstroTat808\/enterwildones\/actions\/runs\/[0-9]+\/job\/[0-9]+$/.test(data.url)){
+        job.href=data.url;job.hidden=false;
+      }
+      for(const finding of (Array.isArray(data.findings)?data.findings:[])){
+        const item=document.createElement('li');item.textContent=String(finding);list.append(item);
+      }
+      if(data.state==='failed'&&!list.children.length){
+        const item=document.createElement('li');item.textContent='Open the exact-build job for the failure details and screenshot artifact.';list.append(item);
+      }
+    } catch {get('health-browser').textContent='Unverified';status.textContent='Certification unavailable. Refresh to retry; no pass is assumed.';}
+    finally {clearTimeout(timer);releasePending=false;button.disabled=false;}
+  }
+  get('health-run').addEventListener('click',()=>run(live));
+  get('health-retry').addEventListener('click',()=>run(live.filter(row=>state(row)==='failed')));
+  get('health-filter').addEventListener('input',filter);
+  get('health-view').addEventListener('change',filter);
+  get('health-refresh-release').addEventListener('click',release);
+  updateTotals();
+  release();
+})();
