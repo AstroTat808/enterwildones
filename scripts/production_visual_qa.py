@@ -860,7 +860,7 @@ def source_mode():
  masthead=(SITE/"assets/css/masthead-lockup.css").read_text(encoding="utf-8") if (SITE/"assets/css/masthead-lockup.css").exists() else ""
  branding=(SITE/"assets/js/branding.js").read_text(encoding="utf-8")
  emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
- for s in ('viewBox="120 0 960 735"','width="960"','height="735"'):
+ for s in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'):
   if s not in emblem_svg:fail.append("canonical masthead SVG dimension contract missing "+s)
  for s in (".wo-guest-masthead",".brand-icon",".brand-label","masthead-scrolled","--wo-masthead-icon-w","aspect-ratio:960 / 735","object-fit:contain","align-self:center"):
   if s not in masthead:fail.append("shared masthead regression guard missing "+s)

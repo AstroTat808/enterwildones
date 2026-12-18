@@ -9,6 +9,7 @@ export const ADMIN_GROUPS = [
   ]],
   ['Guest management', [
     ['/admin', 'Applications &amp; Invites'],
+    ['/admin/users', 'User Management'],
     ['/admin/operations', 'Guest Operations'],
     ['/admin/passport-identity', 'Passport Identity Repair'],
     ['/admin/community', 'Community Management'],
@@ -133,6 +134,7 @@ ${adminSidebarStyles}
   main th { background:#211c14; color:#e9c98e; text-align:left }
   main td,main th { padding:12px; vertical-align:top }
   main details:not(.admin-directory) { min-width:0 }
+  main details:not(.admin-directory):not([open])>:not(summary) { display:none!important }
   main details:not(.admin-directory)>summary { min-height:44px; padding:.5rem 0; cursor:pointer; overflow-wrap:anywhere }
   main .grid,main .metric { min-width:0 }
   [hidden] { display:none!important }

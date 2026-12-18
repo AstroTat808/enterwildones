@@ -6,12 +6,13 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from production_visual_qa import ADMIN_APPS, REALMS, OPS, OVERVIEW, PACKAGES, READINESS, fulfill
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ SITE = ROOT / "site"
 ORIGIN = "https://enterwildones.com"
 STATIC_CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'"
 
-def audit(browser, output, engine):
+def audit(browser_type, options, output, engine):
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)/"pages.json"
         clean = {k:os.environ[k] for k in ("PATH","HOME","SYSTEMROOT","TEMP","TMP") if k in os.environ}
@@ -29,12 +30,10 @@ def audit(browser, output, engine):
     paths.update({"/bar":SITE/"bar.html","/check-in":SITE/"check-in.html"})
     all_paths = sorted(set(paths)|set(rendered))
     results, failures = [], []
+    browser = None
     for width,height in [(320,568),(768,1024),(1440,1000)]:
-        context = browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1)
-        page=context.new_page()
         errors=[]
         health_requests=[]
-        page.on("pageerror",lambda exc:errors.append(str(exc)))
         # Every network request (including production-looking URLs) is handled locally.
         def mock(route):
             request=route.request
@@ -76,11 +75,19 @@ def audit(browser, output, engine):
             mime=mimetypes.guess_type(file)[0] or "application/octet-stream"
             if file.suffix in {".mjs",".js"}:mime="application/javascript"
             return route.fulfill(status=200,headers={"Content-Type":mime,"Content-Security-Policy":STATIC_CSP},body=file.read_bytes())
-        context.route("**/*",mock)
         for path in all_paths:
             errors.clear()
             health_requests.clear()
+            context = None
             try:
+                # Fresh isolated contexts prevent stale requests/listeners or a crashed
+                # renderer from poisoning the remaining route and viewport cases.
+                if browser is None or not browser.is_connected():
+                    browser = browser_type.launch(**options)
+                context = browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1, service_workers="block")
+                context.route("**/*",mock)
+                page = context.new_page()
+                page.on("pageerror",lambda exc:errors.append(str(exc)))
                 page.goto(ORIGIN+path,wait_until="networkidle",timeout=15000)
                 page.locator("h1:visible").first.wait_for(state="visible",timeout=5000)
                 if path=="/admin/operations":
@@ -114,9 +121,9 @@ def audit(browser, output, engine):
                     menu.locator("[data-admin-nav-close]").click()
                     assert menu.get_attribute("open") is None, "Close failed to close sidebar"
                 if path=="/admin/interface-health":
-                    page.wait_for_function("document.getElementById('health-browser').textContent === 'Passed'")
+                    expect(page.locator("#health-browser")).to_have_text("Passed",timeout=15000)
                     page.locator("#health-run").click()
-                    page.wait_for_function("document.getElementById('health-status').textContent.startsWith('Scan complete')",timeout=15000)
+                    expect(page.locator("#health-status")).to_have_text(re.compile(r"^Scan complete"),timeout=15000)
                     assert int(page.locator("#health-ok").inner_text())>0
                     assert not any(method!="GET" for method,_ in health_requests), "Health scan made a non-GET request"
                     assert not any(p in {"/api/admin/create-invites","/api/admin/passport-cohort","/api/admin/request-archive","/api/admin/legacy-migration","/api/admin/community-launch","/api/check-in","/api/bar"} for _,p in health_requests), "Health scan attempted a protected action"
@@ -124,7 +131,20 @@ def audit(browser, output, engine):
                     assert page.locator('[data-health-row]:visible').count()>0
                     page.locator("#health-filter").fill("")
                 geometry=page.evaluate("""() => {
-                  const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
+                  const visible=e=>{
+                    // Native closed disclosure descendants can retain stale rectangles
+                    // although they are neither painted nor interactive. Test the summary
+                    // itself and all controls actually exposed to the operator.
+                    for(let node=e;node;node=node.parentElement){
+                      if(node.hidden)return false;
+                      if(node.matches('details:not([open])')){
+                        const summary=[...node.children].find(child=>child.tagName==='SUMMARY');
+                        if(!summary||!summary.contains(e))return false;
+                      }
+                    }
+                    const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                    return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.visibility!=='collapse'&&s.display!=='none';
+                  };
                   const controls=[...document.querySelectorAll('main button, main .actions>a,main a.button')].filter(visible);
                   const pairs=[];
                   for(let i=0;i<controls.length;i++)for(let j=i+1;j<controls.length;j++){
@@ -138,23 +158,35 @@ def audit(browser, output, engine):
                     missingMenu:location.pathname.startsWith('/admin')&&!document.querySelector('[aria-label="Master admin pages"]')};
                 }""")
                 row={"path":path,"width":width,**geometry,"errors":errors.copy()}
+                if output:page.screenshot(path=str(output/(path.strip("/").replace("/","-")+"-"+str(width)+".png")),full_page=False,animations="disabled")
                 results.append(row)
                 # Main controls: visible, non-overlapping, no unhandled page errors or document overflow.
                 if row["overflow"]>2 or row["cramped"] or row["short"] or row["errors"] or row["missingMenu"]:
                     failures.append(row)
-                if output:page.screenshot(path=str(output/(path.strip("/").replace("/","-")+"-"+str(width)+".png")),full_page=False,animations="disabled")
             except Exception as exc:
                 failures.append({"path":path,"width":width,"error":str(exc)})
-        context.close()
+                # Never relabel the crashed case as passed. Restart the browser for
+                # subsequent cases to collect independent evidence rather than a cascade.
+                if browser is not None:
+                    try: browser.close()
+                    except Exception: pass
+                    browser = None
+            finally:
+                if context is not None:
+                    try: context.close()
+                    except Exception: pass
+        if browser is not None:
+            browser.close()
+            browser = None
         print(f"Audited {len(all_paths)} routes at {width}px",flush=True)
-    report={"engine":engine,"sha":os.environ.get("GITHUB_SHA"),"cases":len(results),"expectedCases":len(all_paths)*3,"results":results,"failures":failures}
+    report={"engine":engine,"sha":os.environ.get("QA_TARGET_SHA") or os.environ.get("GITHUB_SHA"),"cases":len(results),"expectedCases":len(all_paths)*3,"results":results,"failures":failures}
     if output:(output/"report.json").write_text(json.dumps(report,indent=2))
     for row in failures:
         description=f"{engine} · {row['path']} · {row['width']}px: "+json.dumps({k:v for k,v in row.items() if k not in {"path","width","controls"} and v},ensure_ascii=False)
         escaped=description[:800].replace("%","%25").replace("\r","%0D").replace("\n","%0A")
         print("::error title=Admin interface QA::ADMIN_INTERFACE_QA: "+escaped,flush=True)
     print(json.dumps({"engine":engine,"cases":len(results),"failures":failures},indent=2))
-    if failures:raise SystemExit(1)
+    if failures or len(results)!=len(all_paths)*3:raise SystemExit(1)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
@@ -167,6 +199,4 @@ if __name__=="__main__":
         options={"headless":True}
         if args.browser=="chromium" and not Path(engine.executable_path).exists() and shutil.which("chromium"):
             options["executable_path"]=shutil.which("chromium")
-        browser=engine.launch(**options)
-        try:audit(browser,args.output,args.browser)
-        finally:browser.close()
+        audit(engine,options,args.output,args.browser)
