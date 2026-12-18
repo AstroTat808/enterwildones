@@ -9,6 +9,33 @@
   return data;
  }
  const byId=id=>document.getElementById(id),find=byId('passportFind'),realm=byId('passportRealm'),count=byId('directoryCount');
+ const panel=element('section',''),read=element('button','Refresh invitation results');
+ const results=element('dl',''),summary=element('p','');
+ summary.setAttribute('role','status');
+ read.type='button';
+ panel.append(element('p','REALM I · LIGHT'),element('h2','AUREVA invitation results'),
+  element('p','Only live admissions issued after confirmed delivery against the same community invitation count. Gross admission revenue excludes add-ons and fully refunded tickets. Partial refunds and fees are not deducted.'),
+  read,summary,results);
+ root.before(panel);
+ async function showInvitations(){
+  read.disabled=true;
+  summary.textContent='Checking invitations and tickets…';
+  results.replaceChildren();
+  try{
+   const r=await request('invitationReport');
+   const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+   const values=[
+    ['Accepted',r.accepted],['Delivered',r.delivered],['Delivery rate',r.accepted?(100*r.delivered/r.accepted).toFixed(1)+'%':'—'],
+    ['Failures, complaints and suppressions',r.failed],['Tickets purchased',r.tickets],
+    ['Unique buyers',r.buyers],['Buyers per delivered invitation',r.rate===null?'—':r.rate+'%'],
+    ['Gross admission revenue',usd.format(r.cents/100)]];
+   for(const [label,value] of values)results.append(element('dt',label),element('dd',String(value)));
+   summary.textContent='Updated '+new Date().toLocaleString()+(r.missingPrices?' · Incomplete revenue. Missing ticket prices — '+r.missingPrices:'');
+  }catch(err){summary.textContent=err.message;}
+  finally{read.disabled=false;}
+ }
+ read.onclick=showInvitations;
+ showInvitations();
  let directory;
  function element(tag,text){const el=document.createElement(tag);el.textContent=text;return el;}
  function renderDirectory(){
