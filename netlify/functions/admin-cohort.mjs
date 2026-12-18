@@ -1,3 +1,4 @@
+import {invitationReport} from './_invitation-report.mjs';
 import {runtimeEvent} from './_sales-control.mjs';
 import {verifiedPilotLogin} from './_passport-login-evidence.mjs';
 import {reviewMerge,verifiedRecentLogin} from './_passport-merge-review.mjs';
@@ -131,6 +132,14 @@ export default async req=>{
   const members=(await list('wildones-request-cohort-v1','member/')).filter(m=>m.initial&&m.digest===digest);
   const certificate=await get(s,'certificate');
   const pilot=await get(s,'pilot'),ready=pilotReady(pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded'));
+  if(b.action==='invitationReport'){
+   if(!certificate||certificate.digest!==digest||certificate.ids.length!==118)
+    return json({error:'Reconcile approved Passports first.'},409);
+   const [deliveries,tickets]=await Promise.all([
+    list(STORES.emailDeliveries,eventId+'/send/'),list(STORES.tickets,eventId+'/')
+   ]);
+   return json(invitationReport(eventId,certificate.ids,deliveries,tickets));
+  }
   if(b.action==='report'){
    const tickets=await list(STORES.tickets,eventId+'/'),rows=[],review=[];
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(async ({id})=>rows.push({id,tickets,activation:await get(s,'activated/'+id),
