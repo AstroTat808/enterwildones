@@ -1,3 +1,4 @@
+import { TRANSACTIONAL_SENDER } from './_email-sender.mjs';
 import {randomInt,randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
 import {readVerifiedPassportSession,clearPassportCookie} from './_passport-auth.mjs';
 import {sameOrigin} from './_security.mjs';
@@ -13,7 +14,7 @@ const mac=(id,a,b)=>createHmac('sha256',env('WILDONES_PASSPORT_SESSION_SECRET'))
 async function deliver(to,pin){
  const mail=renderBrandedNoticeEmail({name:'Wild One',subject:'Verify your Passport email change',title:'Confirm your sign-in email change',
   message:'Enter '+pin+' in your signed-in Passport within 15 minutes. Never share this code. If you did not request this change, ignore this message.'});
- const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json'},body:JSON.stringify({from:env('WILDONES_EMAIL_FROM'),to:[to],...mail})});
+ const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json'},body:JSON.stringify({from:TRANSACTIONAL_SENDER,to:[to],...mail})});
  if(!res.ok)throw Error('Delivery failed');
 }
 export default async req=>{

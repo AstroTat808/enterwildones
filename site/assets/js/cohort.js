@@ -34,6 +34,12 @@
   count.textContent=visible+' matching entries · '+people.length+' Passport records';
  }
  find.oninput=realm.onchange=renderDirectory;
+ byId('mergeReview').onclick=async()=>{
+  const result=byId('mergeReport'),button=byId('mergeReview');
+  button.disabled=true;result.textContent='Inspecting both identities…';
+  try{const data=await request('merge-review',{email:byId('mergePrimary').value,duplicate:byId('mergeSecondary').value});result.textContent=JSON.stringify(data,null,2);}
+  catch(e){result.textContent=e.message;}finally{button.disabled=false;}
+ };
  byId('loadDirectory').onclick=async()=>{
   count.textContent='Loading all realms…';
   try{directory=await request('directory');realm.replaceChildren(new Option('All realms',''));directory.events.forEach((e,i)=>realm.add(new Option(e,String(i))));renderDirectory();}
@@ -43,7 +49,18 @@
   report=await request('report');
   root.querySelector('#pilotRecovery').hidden=!report.pilotConfigured;
   root.querySelector('#pilotState').textContent=report.ready?'Test sign-in and Passport load verified.':'Activation campaign paused until test sign-in succeeds.';
-  root.querySelector('[data-op="activation"]').disabled=!report.ready;
+  root.querySelector('[data-op="activation"]').disabled=!report.campaign?.authorized;
+  const campaign=report.campaign,metrics=byId('campaignMetrics'),campaignRows=byId('campaignRows');
+  metrics.replaceChildren();campaignRows.replaceChildren();
+  if(campaign){
+   metrics.append(element('p',(campaign.authorized?'Authorized':'Paused / uncertified')+' · '+(campaign.certificateCurrent?'Current release certified':'Certification required')));
+   for(const [name,n] of Object.entries(campaign.counts))metrics.append(element('p',name.replaceAll('_',' ')+' · '+n));
+   for(const row of campaign.rows.filter(r=>['failed','review','retry_eligible'].includes(r.state))){
+    const item=element('p',row.id+' · '+row.state+' · attempts '+row.attempts+' ');
+    if(row.state==='retry_eligible'){const b=element('button','Retry rejected activation');b.dataset.op='retry-activation';b.dataset.id=row.id;item.append(b);}
+    campaignRows.append(item);
+   }
+  }
   const m=report.metrics,box=root.querySelector('#cohortMetrics'),rows=root.querySelector('#cohortRows');
   box.replaceChildren();rows.replaceChildren();
   for(const [name,n,total,pct] of [['Delivered / accepted',m.delivered,m.accepted,m.deliveryRate],
@@ -62,16 +79,22 @@
   }
   status.textContent=report.certificate?'Reconciled '+report.certificate.at:'Awaiting reconciliation';
  }
- async function run(action){
+ async function run(action,id){
   if(action==='report')return refresh();
   if(!report)throw Error('Refresh first');
+  if(['authorize-campaign','pause-campaign','retry-activation'].includes(action)){
+   const confirmations={'authorize-campaign':'AUTHORIZE ACTIVATION CAMPAIGN','pause-campaign':'PAUSE ACTIVATION CAMPAIGN','retry-activation':'RETRY REJECTED ACTIVATION'};
+   if(prompt('Type '+confirmations[action]+' to confirm.')!==confirmations[action])return;
+   const result=await request(action,{confirmation:confirmations[action],id});
+   await refresh();if(result.state)status.textContent='Retry state: '+result.state;return;
+  }
   if(action==='pilot'){
    if(!confirm('Group histories without transferring access and send one activation to the verified login?'))return;
    const data=await request('pilot',{email:root.querySelector('#pilotEmail').value,original:root.querySelector('#pilotOriginal').value,duplicate:root.querySelector('#pilotDuplicate').value});
    await refresh();status.textContent='Test email status · '+data.state;return;
   }
   const size=Number(root.querySelector('#batchSize').value);
-  if(action==='activation'&&(!report.ready||!Number.isInteger(size)||size<1||size>60))throw Error('Verify sign-in and select 1 to 60 recipients.');
+  if(action==='activation'&&(!report.campaign?.authorized||!Number.isInteger(size)||size<1||size>60))throw Error('Verify sign-in and select 1 to 60 recipients.');
   if(action==='download'){
    if(!report.certificate)throw Error('No certificate yet');
    const a=document.createElement('a');
@@ -104,7 +127,8 @@
  root.addEventListener('click',async e=>{
   const op=e.target.dataset.op;if(!op)return;
   const buttons=root.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
-  try{await run(op);}catch(err){status.textContent=err.message;}finally{buttons.forEach(b=>b.disabled=b.dataset.op==='activation'&&!report?.ready);}
+  try{await run(op,e.target.dataset.id);}catch(err){status.textContent=err.message;}finally{buttons.forEach(b=>b.disabled=b.dataset.op==='activation'&&!report?.campaign?.authorized);}
  });
  refresh().catch(err=>status.textContent=err.message);
+ byId('loadDirectory').click();
 })();
