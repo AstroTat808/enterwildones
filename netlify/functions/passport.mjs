@@ -1,3 +1,4 @@
+import {wallet} from './_benefits.mjs';
 import {milestones,rewardStore} from './_reward-rules.mjs';
 import {guestLoyalty,salePhase,currentRules} from './_champion-access.mjs';
 import {recordVerifiedPassportLoad} from './_passport-login-evidence.mjs';
@@ -64,6 +65,7 @@ export default async(req)=>{
   const enabled=communityEnabled();
   const member=enabled?membership(realms,await legacyFor(user.userId)):null;
   if(member){for(const realm of realms){realm.cycleCompleted=member.realms.includes(realm.event.realm);realm.grandfathered=realm.event.realm==='night'&&member.grandfatheredNight&&!realm.verifiedAttendance;const endorsed=member.trusted?false:Boolean(await claimedEndorsement(user,realm.event));realm.memberAccess=(member.trusted||endorsed)&&!realm.ticket&&!realm.invitation&&realm.event.ticketSalesOpen&&Date.now()<Date.parse(realm.event.startsAt);if(realm.memberAccess)realm.purchaseAvailable=true;}}
+  const benefits=await wallet(blobStore(rewardStore),user.userId,listEvents({includeHidden:true})).catch(()=>null);
   const policy=await currentRules().catch(()=>null);
   const reward=policy?await guestLoyalty(user,policy):null;
   const awards=await milestones(blobStore(rewardStore),user.userId,reward?.score.tier).catch(()=>null);
@@ -80,6 +82,6 @@ export default async(req)=>{
   const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
   await pilotStep(user,"loaded");
   await recordVerifiedPassportLoad(user,session);
-  return json({authenticated:true,emailSettings:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
+  return json({authenticated:true,emailSettings:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};

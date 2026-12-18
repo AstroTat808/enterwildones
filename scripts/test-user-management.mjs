@@ -134,3 +134,25 @@ test('benefits follow configured cutoffs, lifetime gold survives tier changes',a
  assert.deepEqual(await milestones(store,'other','Emerging'),[]);
  assert.equal(defaults.email,false);
 });
+
+import {leaderboard,plan,wallet,batchKey,claimKey,reserveClaim} from '../netlify/functions/_benefits.mjs';
+test('verified realm coverage outranks spend, Night counts once, restricted accounts excluded',async()=>{
+ const cycleId='wild-ones-cycle-2026-2027',events=['light','balance','fire','night'].map(realm=>({realm,cycleId,eventId:realm,startsAt:'2099-01-01',endsAt:'2099-01-02'}));
+ const profile=(id,score,n)=>({id,status:'active',duplicates:[],tickets:[],loyalty:{score},realms:events.slice(0,n).map(e=>({id:e.eventId,attended:true}))});
+ const first=profile('all',60,4);first.realms.push({id:historic.eventId,attended:true});
+ const s={events,profiles:[profile('high',99,1),first,{...profile('held',100,4),staff:{blocked:true}},profile('zero',100,0)]};
+ assert.deepEqual(leaderboard(s,cycleId).map(p=>[p.id,p.count]),[['all',4],['high',1]]);
+ const {batch,version}=plan(s,events[0],'merch',1,2,'Realm pin');
+ assert.deepEqual(batch.winners,['all']);
+ assert.notEqual(version,plan(s,events[0],'merch',1,2,'Tee').version);
+ assert.throws(()=>plan(s,events[0],'merch',0,1,'Tee'));
+ const db=new Map([[batchKey('light','merch'),batch]]);
+ const store={get:async k=>db.get(k),setJSON:async(k,v,opts)=>{assert.ok(opts.onlyIfNew);if(db.has(k))return {modified:false};db.set(k,v);return {modified:true}}};
+ assert.equal((await wallet(store,'all',events))[0].status,'available');
+ assert.equal((await wallet(store,'high',events)).length,0);
+ assert.equal(await reserveClaim(store,'light','merch','high',1),false);
+ const results=await Promise.all([1,2].map(t=>reserveClaim(store,'light','merch','all',t)));
+ assert.equal(results.filter(Boolean).length,1);
+ db.set(claimKey('light','merch','all'),{status:'redeemed'});
+ assert.equal((await wallet(store,'all',events))[0].status,'redeemed');
+});
