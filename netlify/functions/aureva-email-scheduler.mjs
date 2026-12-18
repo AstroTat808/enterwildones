@@ -54,7 +54,7 @@ async function processReminders() {
       if (sent + failed >= MAX_EMAILS_PER_RUN) break;
       if (!isValidInvite(invite, now) || activeTickets.has(invite.userId) || activeTickets.has(invite.invitationId)) continue;
       const app = appMap.get(invite.applicationId);
-      if (!app?.email || app.marketingOptIn !== true) { skipped++; continue; }
+      if (!app?.email || app.marketingOptIn === false || typeof app.marketingOptIn !== 'boolean') { skipped++; continue; }
       const recipient=digest(app.email.trim().toLowerCase());
       const crm=blobStore('wildones-crm-v1');
       if ((invite.status==='active'&&env('WILDONES_CRM_INVITATION')==='true')||
