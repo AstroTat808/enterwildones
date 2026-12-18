@@ -61,7 +61,7 @@ function showDecision(response, data, action) {
       (typeof data.checkedInAt === 'string' && Number.isFinite(Date.parse(data.checkedInAt))));
   if (confirmed) {
     const text = action === 'scan' ? 'VALID - CHECKED IN' : 'LATE STAY AUTHORIZED — VERIFY PHOTO ID';
-    display(text + ' · Registered guest: ' + data.guestName, 'ok');
+    display(text + ' · Registered guest: ' + data.guestName + (data.staffAlert ? ' · Staff only: ' + data.staffAlert : ''), 'ok');
     token.value = '';
     return;
   }

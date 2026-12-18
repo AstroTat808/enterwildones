@@ -84,6 +84,10 @@ export default async (req) => {
   const user = await blobStore(STORES.users).get(access.userId, { type: 'json' }).catch(() => null);
   if(accountSecurityEnabled()&&!await accountAllowed(user))return json({error:'Account access is unavailable.'},403);
   if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
+  try{
+    const guest=await blobStore('wildones-crm-v1').get('staff/'+access.userId,{type:'json',consistency:'strong'});
+    if(guest?.blocked)return json({error:'Checkout is unavailable. Contact guest services.'},403);
+  }catch{return json({error:'Guest status unavailable. Retry later.'},503);}
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);
   if (!invitation.userId || !invitation.applicationId) return json({ error: 'This admission requires a registered Wild Ones identity.', code: 'identity_required' }, 409);

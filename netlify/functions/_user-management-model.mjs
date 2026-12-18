@@ -104,7 +104,7 @@ export function buildProfiles(data,events){
 export function filterProfiles(profiles,f={}){
  const q=clean(f.q).toLowerCase().slice(0,200),min=clean(f.min)===''?0:Number(f.min);
  return profiles.filter(p=>(!q||[p.name,p.preferredName,p.email,p.original,p.phone,p.id,...p.social.map(s=>s.label),...Object.values(p.links||{})].some(v=>String(v).toLowerCase().includes(q)))&&
- (!f.tag||p.crm?.tags.includes(clean(f.tag).toLowerCase()))&&(!f.status||p.status===f.status)&&(!f.realm||p.realms.some(r=>r.id===f.realm&&(r.applied||r.invited||r.ticket||r.attended)))&&
+ (!f.service||['vip','blocked','alert'].includes(f.service)&&!!p.staff?.[f.service])&&(!f.tag||p.crm?.tags.includes(clean(f.tag).toLowerCase()))&&(!f.status||p.status===f.status)&&(!f.realm||p.realms.some(r=>r.id===f.realm&&(r.applied||r.invited||r.ticket||r.attended)))&&
  (!f.activity||p.realms.some(r=>(!f.realm||r.id===f.realm)&&r[f.activity]===true))&&
  (!f.activation||(f.activation==='yes')===!!p.activation)&&(!f.social||(f.social==='yes')===(p.social.length>0||Object.keys(p.links||{}).length>0))&&
  (!f.duplicate||p.duplicates.length>0)&&(!Number.isFinite(min)||min<=0||p.value.cents>=Math.round(min*100)));

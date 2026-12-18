@@ -159,3 +159,10 @@ test('camera callback is single use and the camera can reopen after failure',asy
   dom.token.oninput();
   assert.equal(dom.result.textContent,'');
 });
+test('VIP guidance accompanies successful admission only and clears on rejection',async()=>{
+ const {dom,context,scan,blocked}=await fixture();
+ context.reply=async()=>response({...valid,staffAlert:'VIP service · Meet host'});
+ await scan();assert.match(dom.result.textContent,/Meet host/);
+ context.reply=async()=>response({ok:false,result:'entry_hold',message:'CONTACT THE EVENT SUPERVISOR'},403);
+ await scan('next');blocked();assert.doesNotMatch(dom.result.textContent,/Meet host/);
+});
