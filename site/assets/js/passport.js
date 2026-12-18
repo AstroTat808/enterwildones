@@ -347,6 +347,25 @@
     renderedSnapshot=snapshot;
     detectCompletionTransitions(activeUserId);
     login.hidden=true;account.hidden=false;
+    if(d.emailSettings&&!q('#changeLoginEmail')){
+      const settings=document.createElement('details');settings.id='changeLoginEmail';
+      settings.innerHTML='<summary>Account settings · Change email</summary><p></p><form><label>New sign-in email <input type="email" name="email" autocomplete="off" required></label><button type="submit">Send verification codes</button><fieldset hidden disabled><label>Current inbox code <input name="current" inputmode="numeric" pattern="[0-9]{8}" required></label><label>New inbox code <input name="next" inputmode="numeric" pattern="[0-9]{8}" required></label><button type="submit">Confirm email change</button><button type="button">Start over</button></fieldset><p role="status"></p></form>';
+      settings.querySelector('p').textContent='Signed in as '+d.user.email+'. Changing your login signs out existing sessions. Historical event records stay unchanged.';
+      account.append(settings);
+      const form=settings.querySelector('form'),fields=form.querySelector('fieldset'),start=form.querySelector('button'),notice=form.querySelector('p');
+      form.querySelector('button[type=button]').onclick=()=>{fields.hidden=fields.disabled=true;start.hidden=false;form.elements.email.readOnly=false;form.reset();notice.textContent='';};
+      form.onsubmit=async e=>{
+        e.preventDefault();const button=e.submitter||start;button.disabled=true;
+        try{
+          const action=fields.disabled?'request':'confirm';
+          const response=await fetch('/api/passport/change-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...Object.fromEntries(new FormData(form))})});
+          const result=await response.json();notice.textContent=result.message||result.error;
+          if(!response.ok)return;
+          if(action==='request'){fields.hidden=fields.disabled=false;start.hidden=true;form.elements.email.readOnly=true;form.elements.current.focus();}
+          else{form.reset();location.replace('/passport');}
+        }catch{notice.textContent='Refresh to check your account before retrying.';}finally{button.disabled=false;}
+      };
+    }
     q('#welcome').textContent='Welcome, '+(d.user.preferredName||d.user.fullName||'Wild One')+'.';
     updateCycle(d.cycle);
     const filters=[{realm:'cycle',name:'All Realms'},...records.map(x=>x.event)];
@@ -360,7 +379,7 @@
     restoreCredentialFocus(focused);
   }
 
-  function clearAccount(){
+  function clearAccount(){q('#changeLoginEmail')?.remove();
     try{localStorage.removeItem('wildones-wallet-offline-v1');}catch{}
     q('#endorsementForm').hidden=true;q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;
     q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
