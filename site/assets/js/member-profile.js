@@ -28,7 +28,7 @@
   }catch{if(n===rev){msg.textContent='Choose a JPEG, PNG or WebP under 10 MB.';picture.value=''}}
   finally{if(n===rev)fields.disabled=false}
  };
- form.querySelector('[type=button]').onclick=()=>{photo='';show('');picture.value='';msg.textContent='Save to remove your photo.'};
+ form.querySelector('#removeProfilePhoto').onclick=()=>{photo='';show('');picture.value='';msg.textContent='Save to remove your photo.'};
  form.onsubmit=async e=>{
   e.preventDefault();if(!current||fields.disabled)return;
   const birthday=month.value||day.value?month.value+'-'+day.value:'';
