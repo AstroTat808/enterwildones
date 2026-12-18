@@ -1,8 +1,9 @@
 /* Passport settings — isolate the account UI without touching realm credentials. */
 .passport-page #passportSettings[hidden], .passport-page #passportCredentialView[hidden],
 .passport-page .passport-settings [hidden] { display:none !important; }
- .passport-page .passport-member-main #passportSettingsOpen{grid-column:2;grid-row:2;justify-self:start;min-height:44px;max-width:100%;white-space:normal;border-color:rgba(232,198,133,.38);color:#edd5a4;margin:0}
-@media(max-width:900px){.passport-page .passport-member-main #passportSettingsOpen{grid-column:1/-1;grid-row:auto;justify-self:start}}
+.passport-page .passport-member-main #passportSettingsOpen{grid-column:3;grid-row:1;justify-self:end;align-self:end;min-height:44px;max-width:100%;white-space:normal;border-color:rgba(232,198,133,.38);color:#edd5a4;margin:0}
+.passport-page .passport-member-main>.passport-account-copy{padding-inline-end:150px}
+@media(max-width:980px){.passport-page .passport-member-main #passportSettingsOpen{grid-column:1/-1;grid-row:auto;justify-self:start}.passport-page .passport-member-main>.passport-account-copy{padding-inline-end:0}}
 @media(max-width:450px){.passport-page .passport-member-main #passportSettingsOpen{width:100%;justify-self:stretch}}
 .passport-page .passport-settings{width:100%;min-width:0;scroll-margin-top:110px;color:#f5efe4;}
 .passport-page .passport-settings-header{display:grid;gap:20px;margin:0 0 22px;justify-items:start}
