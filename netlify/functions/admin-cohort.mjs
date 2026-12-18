@@ -1,3 +1,4 @@
+import {runtimeEvent} from './_sales-control.mjs';
 import {verifiedPilotLogin} from './_passport-login-evidence.mjs';
 import {reviewMerge,verifiedRecentLogin} from './_passport-merge-review.mjs';
 import {directory,campaignReport,scanHealth} from './_passport-health.mjs';
@@ -13,13 +14,13 @@ import {blobStore} from './_blob-store.mjs';
 import {inspectPassportIdentity} from './_passport-identity-repair.mjs';
 import {STORES,sha256,normalizedEmail,normalizedPhone,phoneIndexKey} from './_stores.mjs';
 import {readArchive} from './admin-request-archive.mjs';
-import {importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
+import {communityEnabled,communityInvitationAllowed,importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
 import {accountAllowed} from './_password-store.mjs';
 import {createMagicLink} from './_passport-auth.mjs';
 import {getEvent,listEvents} from './_events.mjs';
 import {renderBrandedNoticeEmail} from './_mail-templates.mjs';
 import {trackedEmail} from './_email-service.mjs';
-import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible,identityApproval,pilotReady} from './_passport-cohort.mjs';
+import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,inviteCandidate,invitationCertificate,identityApproval,pilotReady} from './_passport-cohort.mjs';
 const origin='https://enterwildones.com';
 const now=()=>new Date().toISOString();
 const production=()=>globalThis.Netlify?.context?.deploy?.context==='production';
@@ -78,26 +79,40 @@ async function send(user,kind,{retry=false,expectedAddress=null}={}){
  return state;
 }
 export async function invitations(){
- if(importEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
- const s=cohort(),cert=await get(s,'certificate'),event=getEvent(eventId);
+ if(importEnabled()||!communityEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
+ const live=async()=>runtimeEvent(getEvent(eventId));
+ const event=await live();
+ if(!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
+ const s=cohort(),cert=await get(s,'certificate'),a=await snapshot();
+ if(!invitationCertificate(cert,a,env('WILDONES_INVITATION_CERTIFICATE_SHA')))return;
  const [control,pilot,login,loaded]=await Promise.all(['campaign-control','pilot','pilot-login','pilot-loaded'].map(k=>get(s,k)));
  if(control?.state!=='authorized'||control.sha!==PUBLISHED_BUILD_SHA||control.digest!==cert?.digest||control.pilotId!==pilot?.id||!pilotReady(pilot,login,loaded)||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER)return;
- if(!cert||cert.sha!==PUBLISHED_BUILD_SHA||!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
- const a=await snapshot();
- if(a.digest!==cert.digest)return;
-
- let sent=0;
+ const prefix='invite-daily/'+now().slice(0,10)+'/';
+ let slot=(await s.list({prefix})).blobs.length,sent=0;
  for(const id of cert.ids){
-  if(sent>=3)break;
-  if(id===(await get(s,'pilot'))?.secondary)continue;
+  if(sent>=3||slot>=10)break;
+  // The grouped pair has unresolved historical purchases.
+  if(id===pilot.secondary||id===pilot.id)continue;
   const activation=await get(s,'activated/'+id);
   if(activation?.digest!==a.digest||await get(s,'outbox/'+mailKey('aureva',id)))continue;
-  const {user,row}=await check(a,await get(s,'member/'+id));
-  const apps=await list(STORES.applications,eventId+'/');
-  if(!eligible(row,user,activation,await list(STORES.tickets,eventId+'/'),apps))continue;
+  const member=await get(s,'member/'+id);
+  const {user,row}=await check(a,member);
+  const address=normalizedEmail((await loginAddress(id))?.email||user.email);
+  const available=async current=>{
+   if((await loginUser(address))?.userId!==id)return false;
+   const [tickets,apps]=await Promise.all([STORES.tickets,STORES.applications].map(store=>list(store,eventId+'/')));
+   return inviteCandidate(row,current,activation,address,tickets,apps);
+  };
+  if(!await available(user))continue;
   const invitation=await ensureCommunityInvitation(event,user);
-  if(!invitation||invitation.purchaseCount||!eligible(row,user,activation,await list(STORES.tickets,eventId+'/'),apps))continue;
-  await send(user,'aureva');sent++;
+  if(!invitation||invitation.purchaseCount||!await communityInvitationAllowed(invitation,user))continue;
+  if(!(await live())?.ticketSalesOpen||Date.parse(event.startsAt)<=Date.now())return;
+  const {user:current}=await check(a,member);
+  if(!await available(current))continue;
+  if(!await claim(s,prefix+slot++,{at:now()}))return;
+  if(!await claim(s,'invite-address/'+eventId+'/'+sha256(address),{at:now()}))continue;
+  if(await send(current,'aureva',{expectedAddress:address})!=='accepted')return;
+  sent++;
  }
 }
 export default async req=>{
