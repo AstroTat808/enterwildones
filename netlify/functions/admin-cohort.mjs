@@ -1,3 +1,4 @@
+import {runtimeEvent} from './_sales-control.mjs';
 import {loginUser,loginAddress} from './_passport-auth.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
@@ -9,13 +10,13 @@ import {blobStore} from './_blob-store.mjs';
 import {inspectPassportIdentity} from './_passport-identity-repair.mjs';
 import {STORES,sha256,normalizedEmail,normalizedPhone,phoneIndexKey} from './_stores.mjs';
 import {readArchive} from './admin-request-archive.mjs';
-import {importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
+import {communityEnabled,communityInvitationAllowed,importEnabled,inspectIdentity,importIdentity,ensureCommunityInvitation} from './_community.mjs';
 import {accountAllowed} from './_password-store.mjs';
 import {createMagicLink} from './_passport-auth.mjs';
 import {getEvent,listEvents} from './_events.mjs';
 import {renderBrandedNoticeEmail} from './_mail-templates.mjs';
 import {trackedEmail} from './_email-service.mjs';
-import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,eligible,identityApproval,pilotReady} from './_passport-cohort.mjs';
+import {cohort,get,claim,eventId,mailKey,uniqueContact,metrics,inviteCandidate,invitationCertificate,identityApproval,pilotReady} from './_passport-cohort.mjs';
 const origin='https://enterwildones.com';
 const now=()=>new Date().toISOString();
 const production=()=>globalThis.Netlify?.context?.deploy?.context==='production';
@@ -54,7 +55,7 @@ async function check(a,m){
  if(user?.userId!==m.id||!await accountAllowed(user))throw Error('Identity changed');
  return {user,row};
 }
-async function send(user,kind){
+async function send(user,kind,destination){
  const s=cohort(),key=mailKey(kind,user.userId),invite=kind==='aureva';
  if(!await claim(s,'outbox/'+key,{at:now(),kind}))return 'held';
  const actionUrl=invite?origin+'/passport':origin+'/passport/verify?token='+encodeURIComponent(await createMagicLink(user));
@@ -64,30 +65,46 @@ async function send(user,kind){
   message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
   actionUrl,actionLabel:invite?'View invitation':'Open my Passport',
   note:invite?'To opt out of future invitations, email help@enterwildones.com.':'For a fresh link visit enterwildones.com/passport.'});
- const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:(await loginAddress(user.userId))?.email||user.email,key,sourceId:user.userId});
+ const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:destination||(await loginAddress(user.userId))?.email||user.email,key,sourceId:user.userId});
  const state=result.sent&&result.tracked!==false?'accepted':'review';
  await claim(s,'result/'+key,{at:now(),state});
  return state;
 }
 export async function invitations(){
- if(importEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
- const s=cohort(),cert=await get(s,'certificate'),event=getEvent(eventId);
- if(!cert||cert.sha!==PUBLISHED_BUILD_SHA||!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
- const a=await snapshot();
- if(a.digest!==cert.digest)return;
-
- let sent=0;
+ if(importEnabled()||!communityEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
+ const live=async()=>runtimeEvent(getEvent(eventId));
+ const event=await live();
+ if(!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
+ const s=cohort(),cert=await get(s,'certificate'),a=await snapshot();
+ if(!invitationCertificate(cert,a,env('WILDONES_INVITATION_CERTIFICATE_SHA')))return;
+ const pilot=await get(s,'pilot');
+ if(!pilotReady(pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded')))return;
+ const prefix='invite-daily/'+now().slice(0,10)+'/';
+ let slot=(await s.list({prefix})).blobs.length,sent=0;
  for(const id of cert.ids){
-  if(sent>=3)break;
-  if(id===(await get(s,'pilot'))?.secondary)continue;
+  if(sent>=3||slot>=10)break;
+  // The grouped pair has unresolved historical purchases.
+  if(id===pilot.secondary||id===pilot.id)continue;
   const activation=await get(s,'activated/'+id);
   if(activation?.digest!==a.digest||await get(s,'outbox/'+mailKey('aureva',id)))continue;
-  const {user,row}=await check(a,await get(s,'member/'+id));
-  const apps=await list(STORES.applications,eventId+'/');
-  if(!eligible(row,user,activation,await list(STORES.tickets,eventId+'/'),apps))continue;
+  const member=await get(s,'member/'+id);
+  const {user,row}=await check(a,member);
+  const address=normalizedEmail((await loginAddress(id))?.email||user.email);
+  const available=async current=>{
+   if((await loginUser(address))?.userId!==id)return false;
+   const [tickets,apps]=await Promise.all([STORES.tickets,STORES.applications].map(store=>list(store,eventId+'/')));
+   return inviteCandidate(row,current,activation,address,tickets,apps);
+  };
+  if(!await available(user))continue;
   const invitation=await ensureCommunityInvitation(event,user);
-  if(!invitation||invitation.purchaseCount||!eligible(row,user,activation,await list(STORES.tickets,eventId+'/'),apps))continue;
-  await send(user,'aureva');sent++;
+  if(!invitation||invitation.purchaseCount||!await communityInvitationAllowed(invitation,user))continue;
+  if(!(await live())?.ticketSalesOpen||Date.parse(event.startsAt)<=Date.now())return;
+  const {user:current}=await check(a,member);
+  if(!await available(current))continue;
+  if(!await claim(s,prefix+slot++,{at:now()}))return;
+  if(!await claim(s,'invite-address/'+eventId+'/'+sha256(address),{at:now()}))continue;
+  if(await send(current,'aureva',address)!=='accepted')return;
+  sent++;
  }
 }
 export default async req=>{
@@ -195,3 +212,4 @@ export default async req=>{
  }catch{return json({error:'Check archive, identity conflicts and saved progress before retrying.'},503);}
 };
 export const config={path:'/api/admin/passport-cohort'};
+
