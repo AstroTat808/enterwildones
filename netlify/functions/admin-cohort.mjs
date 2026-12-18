@@ -1,3 +1,6 @@
+import {reviewMerge,verifiedRecentLogin} from './_passport-merge-review.mjs';
+import {directory,campaignReport,scanHealth} from './_passport-health.mjs';
+import {TRANSACTIONAL_SENDER} from './_email-sender.mjs';
 import {loginUser,loginAddress} from './_passport-auth.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
@@ -54,8 +57,11 @@ async function check(a,m){
  if(user?.userId!==m.id||!await accountAllowed(user))throw Error('Identity changed');
  return {user,row};
 }
-async function send(user,kind){
- const s=cohort(),key=mailKey(kind,user.userId),invite=kind==='aureva';
+async function send(user,kind,{retry=false,expectedAddress=null}={}){
+ const s=cohort(),key=mailKey(retry?kind+'-retry':kind,user.userId),invite=kind==='aureva';
+ const address=(await loginAddress(user.userId))?.email||user.email;
+ if(expectedAddress&&address!==expectedAddress)throw Error('Login address changed');
+ if(!await accountAllowed(user)||(await loginUser(address))?.userId!==user.userId)throw Error('Login unavailable');
  if(!await claim(s,'outbox/'+key,{at:now(),kind}))return 'held';
  const actionUrl=invite?origin+'/passport':origin+'/passport/verify?token='+encodeURIComponent(await createMagicLink(user));
  const title=invite?'Your invitation to AUREVA':'Your Wild Ones Passport is ready';
@@ -64,7 +70,8 @@ async function send(user,kind){
   message:kind==='pilot'?'Sign in to your restored Wild Ones Passport. This private link works once for one hour.':invite?'Join us for AUREVA. Open your Passport to view your invitation and available tickets.':'Your NOCTURNE application was approved. Sign in to open your Passport. This link works once for one hour.',
   actionUrl,actionLabel:invite?'View invitation':'Open my Passport',
   note:invite?'To opt out of future invitations, email help@enterwildones.com.':'For a fresh link visit enterwildones.com/passport.'});
- const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:(await loginAddress(user.userId))?.email||user.email,key,sourceId:user.userId});
+ if(((await loginAddress(user.userId))?.email||user.email)!==address)throw Error('Login changed; review held send');
+ const result=await trackedEmail({...mail,eventId,kind:'cohort_'+kind,to:address,key,sourceId:user.userId});
  const state=result.sent&&result.tracked!==false?'accepted':'review';
  await claim(s,'result/'+key,{at:now(),state});
  return state;
@@ -72,6 +79,8 @@ async function send(user,kind){
 export async function invitations(){
  if(importEnabled()||!certified()||env('WILDONES_COHORT_INVITES')!=='true')return;
  const s=cohort(),cert=await get(s,'certificate'),event=getEvent(eventId);
+ const [control,pilot,login,loaded]=await Promise.all(['campaign-control','pilot','pilot-login','pilot-loaded'].map(k=>get(s,k)));
+ if(control?.state!=='authorized'||control.sha!==PUBLISHED_BUILD_SHA||control.digest!==cert?.digest||control.pilotId!==pilot?.id||!pilotReady(pilot,login,loaded)||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER)return;
  if(!cert||cert.sha!==PUBLISHED_BUILD_SHA||!event?.ticketSalesOpen||!(Date.parse(event.startsAt)>Date.now()))return;
  const a=await snapshot();
  if(a.digest!==cert.digest)return;
@@ -92,31 +101,20 @@ export async function invitations(){
 }
 export default async req=>{
  if(!production()||req.method!=='POST'||new URL(req.url).origin!==origin||req.headers.get('origin')!==origin||
- !sameOrigin(req)||!verifyAdminSession(parseCookies(req).wildones_admin||''))return json({error:'Production administrator required'},403);
+ !req.headers.get('content-type')?.startsWith('application/json')||!sameOrigin(req)||!verifyAdminSession(parseCookies(req).wildones_admin||''))return json({error:'Production administrator required'},403);
  try{
-  const b=await req.json(),a=await snapshot(),s=cohort(),digest=a.digest;
+  const b=await req.json(),s=cohort();
+  if(b.action==='directory')return json(await directory());
+  if(b.action==='campaign-report')return json(await campaignReport());
+  if(b.action==='merge-review'){
+   if(!verifyAdminSession(parseCookies(req).wildones_admin||'',{maxAgeSeconds:900}))return json({error:'Sign in to Master Admin again before reviewing identities.'},403);
+   return json(await reviewMerge(b.email,b.duplicate));
+  }
+  const a=await snapshot(),digest=a.digest;
   const approved=a.records.filter(r=>r.status==='approved');
   const members=(await list('wildones-request-cohort-v1','member/')).filter(m=>m.initial&&m.digest===digest);
   const certificate=await get(s,'certificate');
   const pilot=await get(s,'pilot'),ready=pilotReady(pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded'));
-  if(b.action==='directory'){
-   const events=listEvents({includeHidden:true});
-   const [users,apps,invites,tickets,attendance]=await Promise.all([list(STORES.users,''),list(STORES.applications,''),list(STORES.invitations,''),list(STORES.tickets,''),list(STORES.checkins,'')]);
-   const people=[];
-   for(let i=0;i<users.length;i+=10)await Promise.all(users.slice(i,i+10).map(async u=>{
-    const id=u.userId;if(!id)throw Error('Invalid identity');
-    const [address,login,member]=await Promise.all([loginAddress(id),get(s,'activated/'+id),get(s,'member/'+id)]);
-    const realms=events.map(e=>{
-     const matches=x=>x.eventId===e.eventId&&x.userId===id;
-     const states=[...apps.filter(matches).map(x=>'Request '+x.status),...invites.filter(matches).map(x=>'Invite '+x.status),...tickets.filter(matches).map(x=>'Ticket '+x.status)];
-     if(attendance.some(matches))states.push('Check-in recorded');
-     if(e.slug==='nocturne'&&member)states.push('2026 approved request');
-     return [...new Set(states)].join(' · ');
-    });
-    people.push({id,name:u.fullName||u.preferredName||'Unnamed',email:address?.email||u.email,original:u.email,status:u.status,login:login?.at||null,realms});
-   }));
-   return json({people:people.sort((x,y)=>x.name.localeCompare(y.name)),events:events.map(e=>e.name),primary:pilot?.id,secondary:pilot?.secondary});
-  }
   if(b.action==='report'){
    const tickets=await list(STORES.tickets,eventId+'/'),rows=[],review=[];
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(async ({id})=>rows.push({id,tickets,activation:await get(s,'activated/'+id),
@@ -125,12 +123,54 @@ export default async req=>{
     const id=sha256(r.sourceId),decision=await get(s,'decision/'+id);
     review.push({id,name:r.fullName,status:r.status,decision:decision?.action,linked:!!await get(s,'linked/'+id)});
    }
-   return json({digest,metrics:metrics(rows),review,certificate,ready,pilotConfigured:!!env("WILDONES_RECOVERY_APPROVAL")&&!pilot});
+   return json({digest,metrics:metrics(rows),review,certificate,ready,campaign:await campaignReport(),pilotConfigured:!!env("WILDONES_RECOVERY_APPROVAL")&&!pilot});
   }
   if(b.digest!==digest)return json({error:'Refresh the request snapshot'},409);
   if(!certified())return json({error:!PUBLISHED_BUILD_SHA?'Missing production build marker':'Check certified release against published build '+PUBLISHED_BUILD_SHA},409);
+  if(['pilot','certify','authorize-campaign','pause-campaign','retry-activation'].includes(b.action)&&
+    !verifyAdminSession(parseCookies(req).wildones_admin||'',{maxAgeSeconds:900}))return json({error:'Sign in to Master Admin again before this protected action.'},403);
+  if(b.action==='pause-campaign'){
+   if(b.confirmation!=='PAUSE ACTIVATION CAMPAIGN')return json({error:'Explicit confirmation required.'},400);
+   const current=await s.getWithMetadata('campaign-control',{type:'json',consistency:'strong'});
+   const state={state:'paused',sha:PUBLISHED_BUILD_SHA,digest,at:now()};
+   await audit('campaign_paused',digest,{sha:PUBLISHED_BUILD_SHA});
+   if(!(await s.setJSON('campaign-control',state,current?{onlyIfMatch:current.etag}:{onlyIfNew:true}))?.modified)return json({error:'State changed. Refresh.'},409);
+   return json({ok:true});
+  }
+  if(b.action==='authorize-campaign'){
+   if(b.confirmation!=='AUTHORIZE ACTIVATION CAMPAIGN'||!ready||importEnabled()||certificate?.sha!==PUBLISHED_BUILD_SHA||certificate?.digest!==digest||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER||!env('RESEND_API_KEY'))
+    return json({error:'Current certificate, verified pilot, closed import, configured new sender and explicit confirmation required.'},409);
+   const pilotUser=(await check(a,await get(s,'member/'+pilot.id))).user;
+   const pilotAddress=await loginAddress(pilot.id);
+   if(!pilotAddress?.version||identityApproval(pilotUser)!==pilot.proof||!await verifiedRecentLogin(pilotUser))return json({error:'Confirm the current verified pilot login again.'},409);
+   const health=await scanHealth();
+   if(health.score===null||health.critical>0)return json({error:'Passport Health has unverified sources or critical identity findings. Resolve them before authorizing.'},409);
+   const current=await s.getWithMetadata('campaign-control',{type:'json',consistency:'strong'});
+   const state={state:'authorized',sha:PUBLISHED_BUILD_SHA,digest,pilotId:pilot.id,at:now()};
+   await audit('campaign_authorized',digest,{sha:PUBLISHED_BUILD_SHA,pilotId:pilot.id,score:health.score});
+   if(!(await s.setJSON('campaign-control',state,current?{onlyIfMatch:current.etag}:{onlyIfNew:true}))?.modified)return json({error:'State changed. Refresh.'},409);
+   return json({ok:true});
+  }
+  if(b.action==='retry-activation'){
+   // Only a persisted, explicit provider rate-limit rejection is eligible. A
+   // timeout or ambiguous outbox claim can never trigger another automatic send.
+   const id=String(b.id||'');
+   if(b.confirmation!=='RETRY REJECTED ACTIVATION'||importEnabled()||certificate?.sha!==PUBLISHED_BUILD_SHA||certificate?.digest!==digest||
+      !certificate.ids.includes(id)||id===pilot?.secondary||!pilot||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER||!env('RESEND_API_KEY'))
+    return json({error:'Retry not authorized.'},409);
+   const control=await get(s,'campaign-control');
+   if(id!==pilot.id&&(!ready||control?.state!=='authorized'||control.sha!==PUBLISHED_BUILD_SHA||control.digest!==digest))return json({error:'Campaign is paused.'},409);
+   const prior=await get(blobStore(STORES.emailDeliveries),eventId+'/send/'+sha256(mailKey('activation',id)));
+   if(prior?.providerId||prior?.status!=='api_failed'||prior.reason!=='provider_429'||Date.now()-Date.parse(prior.updatedAt)<300000||
+      (id!==pilot.id||ready)&&await get(s,'activated/'+id)||await get(s,'outbox/'+mailKey('activation-retry',id)))return json({error:'Delivery cannot be safely retried or cooldown is active.'},409);
+   const {user}=await check(a,await get(s,'member/'+id));
+   const addr=(await loginAddress(id))?.email||user.email;
+   if(prior.recipientHash!==sha256(normalizedEmail(addr)))return json({error:'Recipient changed. Review manually.'},409);
+   await audit('activation_retry',id,{prior:'provider_429'});
+   return json({state:await send(user,'activation',{retry:true,expectedAddress:addr})});
+  }
   if(b.action==='pilot'){
-   if(importEnabled()||!certificate||pilot||!env('WILDONES_RECOVERY_APPROVAL'))return json({error:'Recovery unavailable'},409);
+   if(importEnabled()||certificate?.sha!==PUBLISHED_BUILD_SHA||pilot||!env('WILDONES_RECOVERY_APPROVAL')||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER)return json({error:'Recovery unavailable'},409);
    const email=normalizedEmail(b.email),original=normalizedEmail(b.original),duplicate=normalizedEmail(b.duplicate);
    const approval=sha256(JSON.stringify(['group-v1',original,email,duplicate]));
    if(approval!==env('WILDONES_RECOVERY_APPROVAL'))return json({error:'Group authorization mismatch.'},403);
@@ -141,7 +181,7 @@ export default async req=>{
     return json({error:'Check verified login, original address and second profile. No action taken.'},409);
    for(const u of [user,other])await check(a,await get(s,'member/'+u.userId));
    const id=user.userId,secondary=other.userId,proof=identityApproval(user);
-   if(!proof||!user.loginVersion)return json({error:'Verified login change required.'},409);
+   if(!proof||!user.loginVersion||!await verifiedRecentLogin(user)||!await verifiedRecentLogin(other))return json({error:'Verified login change and recent successful sign-in to both accounts required.'},409);
    await audit('directory_group',id,{secondary,digest,approval});
    if(!await claim(s,'pilot',{id,secondary,proof,at:now()}))return json({error:'Already requested'},409);
    return json({state:await send(user,'activation')});
@@ -156,13 +196,20 @@ export default async req=>{
    for(let i=0;i<members.length;i+=10)await Promise.all(members.slice(i,i+10).map(m=>check(a,m)));
    const cert={digest,ids:members.map(m=>m.id).sort(),at:now(),sha:PUBLISHED_BUILD_SHA,requests:150,approved:118,remaining:32,importEnabled:false};
    await audit('certify',digest,{checksum:sha256(JSON.stringify(cert))});
-   await claim(s,'certificate',cert);
-  }else if(b.action==='activation'&&certificate?.digest===digest&&!importEnabled()){
+   const previous=await s.getWithMetadata('certificate',{type:'json',consistency:'strong'});
+   if(previous?.data&&previous.data.digest!==digest)throw Error('Archive changed');
+   if(previous?.data?.sha===PUBLISHED_BUILD_SHA)return json({ok:true});
+   if(previous?.data)await claim(s,'certificate-history/'+sha256(JSON.stringify(previous.data)),previous.data);
+   await claim(s,'certificate-history/'+sha256(JSON.stringify(cert)),cert);
+   if(!(await s.setJSON('certificate',cert,previous?{onlyIfMatch:previous.etag}:{onlyIfNew:true}))?.modified)throw Error('Certification changed');
+  }else if(b.action==='activation'&&certificate?.digest===digest&&certificate?.sha===PUBLISHED_BUILD_SHA&&!importEnabled()){
+   const control=await get(s,'campaign-control');
+   if(control?.state!=='authorized'||control.sha!==PUBLISHED_BUILD_SHA||control.digest!==digest||control.pilotId!==pilot?.id||env('WILDONES_EMAIL_FROM')!==TRANSACTIONAL_SENDER)return json({error:'Activation campaign is paused or not authorized for this release.'},409);
    if(!ready)return json({error:'Complete the pilot sign-in and open the Passport first.'},409);
    await audit('activation',digest,{});
    for(const id of certificate.ids){
     if(id===pilot.secondary||id===pilot.id)continue;
-    if(await get(s,'outbox/'+mailKey('activation',id)))continue;
+    if(await get(s,'outbox/'+mailKey('activation',id))||await get(s,'activated/'+id))continue;
     const {user}=await check(a,await get(s,'member/'+id));
     const day=now().slice(0,10);
     const prefix='daily/'+day+'/';
@@ -170,6 +217,8 @@ export default async req=>{
     const index=used.blobs.length;
     if(index>=60)return json({state:'daily_limit'});
     if(!await claim(s,prefix+index,{at:now()}))return json({error:'Another send in progress'},409);
+    const latest=await get(s,'campaign-control');
+    if(latest?.state!=='authorized'||latest.sha!==PUBLISHED_BUILD_SHA||latest.digest!==digest)return json({error:'Campaign paused.'},409);
     return json({state:await send(user,'activation')});
    }
    return json({state:'finished'});

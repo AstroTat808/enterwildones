@@ -29,7 +29,21 @@ export async function inspectPassportIdentity(value) {
   if(!user)return {...result,userId:id,status:index!=null?'indexed_user_missing':'canonical_user_missing'};
   result.userId=id;
   result.userStatus=typeof user.status==='string'&&['active','inactive','disabled','suspended'].includes(user.status)?user.status:'unknown';
-  if(user.userId!==id||normalizedEmail(user.email)!==email||user.email!==email)return {...result,status:'user_identity_mismatch'};
+  if(user.userId!==id)return {...result,status:'user_identity_mismatch'};
+  // A verified change of login preserves the original identity, address and
+  // historical records. Treat the new login-only index as a separate credential.
+  if(index?.loginOnly===true&&user.email!==email){
+    const login=await read(blobStore('wildones-login-address'),id);
+    const original=await read(indexes,emailIndexKey(user.email));
+    const phone=normalizedPhone(user.phone);
+    if(login?.email!==email||!login.version||original?.userId!==id||user.status!=='active'||!/^\d{10}$/.test(phone))
+      return {...result,status:'login_alias_conflict'};
+    const phoneRef=await read(indexes,phoneIndexKey(phone));
+    result.phoneIndex=phoneRef==null?'missing':phoneRef.userId===id?'matches':'conflict';
+    if(result.phoneIndex!=='matches')return {...result,status:'login_alias_conflict'};
+    return {...result,status:'verified_login_alias'};
+  }
+  if(normalizedEmail(user.email)!==email||user.email!==email)return {...result,status:'user_identity_mismatch'};
   if(user.status!=='active')return {...result,status:'inactive_user'};
   const phone=normalizedPhone(user.phone);
   if(!/^\d{10}$/.test(phone))return {...result,status:'invalid_stored_phone'};
