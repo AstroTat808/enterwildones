@@ -28,9 +28,10 @@ const masthead=read('site/assets/css/masthead-lockup.css');
 const mastheadEmblem=read('site/assets/images/realms/enter-wild-ones-emblem.svg');
 assert(branding.includes('/assets/images/realms/${realms[valid(realm)].slug}-1200.webp'));
 assert(branding.includes('/assets/images/realms/enter-wild-ones-emblem.svg'),'canonical masthead emblem asset');
-assert(mastheadEmblem.includes('viewBox="120 0 960 735"'),'canonical masthead emblem viewBox');
+assert(mastheadEmblem.includes('viewBox="60 0 1080 826.875"'),'canonical masthead emblem viewBox');
 assert(mastheadEmblem.includes('width="960"'),'canonical masthead emblem width');
 assert(mastheadEmblem.includes('height="735"'),'canonical masthead emblem height');
+assert(mastheadEmblem.includes('clip-path="url(#emblem-only)"'),'isolate the complete emblem from the embedded wordmark');
 for(const token of ['--wo-masthead-icon-w','aspect-ratio:960 / 735','object-fit:contain','align-self:center']){
   assert(masthead.includes(token),`canonical masthead contract missing ${token}`);
 }
