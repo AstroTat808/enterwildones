@@ -43,6 +43,10 @@ export default async()=>{
  let accepted=0,review=0;
  const queue=eligible(s.profiles,s.profiles,s.blocked);
  for(let i=0;i<queue.length;i+=6)await Promise.all(queue.slice(i,i+6).map(async p=>{
+  if(enabled.birthday){
+   const member=await get('wildones-member-profile-v1',p.id);
+   if(member)p.staff={...p.staff,birthday:member.birthday};
+  }
   const plan=nextMessage(p,events,now,enabled);if(!plan)return;
   const {event,kind,period}=plan,email=address(p),hash=digest(email);
   const key='auto/'+kind+'/'+period+'/'+digest(p.id),daily='daily/'+today+'/'+hash;
