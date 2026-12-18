@@ -1,3 +1,4 @@
+import {verifiedPilotLogin} from './_passport-login-evidence.mjs';
 import {reviewMerge,verifiedRecentLogin} from './_passport-merge-review.mjs';
 import {directory,campaignReport,scanHealth} from './_passport-health.mjs';
 import {TRANSACTIONAL_SENDER} from './_email-sender.mjs';
@@ -142,7 +143,7 @@ export default async req=>{
     return json({error:'Current certificate, verified pilot, closed import, configured new sender and explicit confirmation required.'},409);
    const pilotUser=(await check(a,await get(s,'member/'+pilot.id))).user;
    const pilotAddress=await loginAddress(pilot.id);
-   if(!pilotAddress?.version||identityApproval(pilotUser)!==pilot.proof||!await verifiedRecentLogin(pilotUser))return json({error:'Confirm the current verified pilot login again.'},409);
+   if(!pilotAddress?.version||identityApproval(pilotUser)!==pilot.proof||!await verifiedPilotLogin(pilotUser,pilot,await get(s,'pilot-login'),await get(s,'pilot-loaded')))return json({error:'Confirm the current verified pilot login again.'},409);
    const health=await scanHealth();
    if(health.score===null||health.critical>0)return json({error:'Passport Health has unverified sources or critical identity findings. Resolve them before authorizing.'},409);
    const current=await s.getWithMetadata('campaign-control',{type:'json',consistency:'strong'});

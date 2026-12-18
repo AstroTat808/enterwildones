@@ -1,22 +1,10 @@
-import {neon} from '@neondatabase/serverless';
-import {env} from './_env.mjs';
-import {loginAddress,loginUser} from './_passport-auth.mjs';
-import {accountAllowed} from './_password-store.mjs';
+import {loginUser} from './_passport-auth.mjs';
+import {verifiedRecentLogin} from './_passport-login-evidence.mjs';
+export {verifiedRecentLogin} from './_passport-login-evidence.mjs';
 import {allRecords} from './_passport-health.mjs';
 import {STORES,sha256,normalizedEmail} from './_stores.mjs';
 import {LEGACY_STORE} from './_community.mjs';
 import {cohort,get} from './_passport-cohort.mjs';
-// A consumed token alone is not proof of successful authentication. Require
-// a successful email_login recorded after the current login address was set.
-export async function verifiedRecentLogin(user,sql=neon(env('DATABASE_URL'))){
- if(!user||!await accountAllowed(user))return false;
- const address=await loginAddress(user.userId);
- const active=address?.email||user.email;
- if((await loginUser(active))?.userId!==user.userId)return false;
- const since=new Date(Math.max(Date.now()-86400000,Date.parse(address?.changedAt||0)||0)).toISOString();
- const rows=await sql`SELECT count(*)::int AS count FROM wildones_passport_security_history WHERE user_id=${user.userId} AND action='email_login' AND outcome='success' AND created_at>=${since}::timestamptz`;
- return Number(rows[0]?.count)>0;
-}
 export async function reviewMerge(primaryEmail,secondaryEmail){
  const emails=[primaryEmail,secondaryEmail].map(normalizedEmail);
  if(emails.some(e=>!/^\S+@[^\s@]+\.[^\s@]+$/.test(e)||e.length>254)||emails[0]===emails[1])throw Error('Two distinct verified login addresses required');

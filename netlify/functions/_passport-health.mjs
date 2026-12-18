@@ -1,3 +1,4 @@
+import {LOGIN_EVIDENCE_STORE} from './_passport-login-evidence.mjs';
 import {blobStore} from './_blob-store.mjs';
 import {STORES,normalizedEmail,normalizedPhone,emailIndexKey,phoneIndexKey,sha256} from './_stores.mjs';
 import {LEGACY_STORE,importEnabled} from './_community.mjs';
@@ -74,7 +75,7 @@ export async function campaignReport(){
 }
 export async function scanHealth(){
  const issues=[],sources={},data={};
- const definitions={users:[STORES.users],indexes:[STORES.userIndexes],addresses:['wildones-login-address'],legacy:[LEGACY_STORE,'member/'],
+ const definitions={loginEvidence:[LOGIN_EVIDENCE_STORE],users:[STORES.users],indexes:[STORES.userIndexes],addresses:['wildones-login-address'],legacy:[LEGACY_STORE,'member/'],
   members:['wildones-request-cohort-v1','member/'],legacySources:[LEGACY_STORE,'source/'],applications:[STORES.applications],invitations:[STORES.invitations],
   tickets:[STORES.tickets],payments:[STORES.payments],entitlements:[STORES.entitlements],waivers:[STORES.waivers],checkins:[STORES.checkins],history:[STORES.waiverHistory]};
  await Promise.all(Object.entries(definitions).map(async([name,args])=>{
@@ -119,8 +120,8 @@ export async function scanHealth(){
  });
  // Include missing approved requests in the denominator so missing links cannot inflate health.
  if(categories.migration.complete)categories.migration.checked=Math.max(migration.length,categories.migration.affected,data.archive.records.filter(r=>r.status==='approved').length);
- const auth=[...(data.credentials||[]),...(data.tokens||[])];
- category('authentication',['users','authentication'],auth,()=>auth.filter(x=>!uid.has(x.user_id)).map(x=>({id:x.user_id,reason:'orphan_auth_record'})));
+ const auth=[...(data.credentials||[]),...(data.tokens||[]),...(data.loginEvidence||[]).map(x=>({user_id:x.row.id}))];
+ category('authentication',['users','authentication','loginEvidence'],auth,()=>auth.filter(x=>!uid.has(x.user_id)).map(x=>({id:x.user_id,reason:'orphan_auth_record'})));
  const campaign=data.campaign?.rows||[];
  category('activation',['campaign'],campaign,()=>campaign.filter(x=>['failed','review','retry_eligible'].includes(x.state)).map(x=>({id:x.id,reason:'activation_'+x.state})));
  const financial=[...(data.applications||[]),...(data.invitations||[]),...(data.tickets||[]),...(data.payments||[]),...(data.entitlements||[])];

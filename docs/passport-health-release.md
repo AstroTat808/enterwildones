@@ -52,3 +52,6 @@ account records in production, review both identities, confirm a real pilot
 email through the configured provider, and complete the pilot sign-in/load.
 Review the exact-SHA release checks first. No production actions are taken
 by local tests.
+
+### Login evidence
+Successful single-use email authentication stores a hashed proof linked to the current address and credential versions independently of optional password security. A completed Passport load must match the signed session proof. Protected grouping demands fresh successful sign-in on both records. Previously recorded pilot login/load evidence remains valid for 24 hours only when the verified address change predates both steps and the credential version is unchanged. No email token or session secret is retained in the evidence store.
