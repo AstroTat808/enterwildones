@@ -3,7 +3,7 @@ import { emailHealth } from './_email-service.mjs';
 import { getEvent } from './_events.mjs';
 import { json } from './_response.mjs';
 
-export default async (req) => {
+const businessHandler = async (req) => {
   if (req.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const eventId = new URL(req.url).searchParams.get('eventId') || 'aureva-2026';
@@ -16,3 +16,6 @@ export default async (req) => {
   }
 };
 export const config = { path: '/api/admin/email-health' };
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

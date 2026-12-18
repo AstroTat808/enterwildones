@@ -317,7 +317,7 @@ async function protectedLaunchState(event){
   return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,gates:operationFirstLightGates({event,ready,runbook,report,release,archive})};
 }
 
-export default async (req) => {
+const businessHandler = async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
@@ -512,3 +512,5 @@ export default async (req) => {
 };
 
 export const config = { path: '/api/admin/readiness' };
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

@@ -56,7 +56,7 @@ async function inspectLatestCheckout(latest, event, invitation, requestedAddons 
   return null;
 }
 
-export default async (req) => {
+const businessHandler = async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
@@ -265,3 +265,6 @@ export default async (req) => {
 };
 
 export const config = { path: '/api/ticket/checkout' };
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

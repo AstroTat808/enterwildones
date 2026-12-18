@@ -13,7 +13,7 @@ function page(content,status=200){
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Launch History | Enter Wild Ones</title><style>body{margin:0;background:#100d08;color:#fffaf0;font:15px/1.6 system-ui}main{max-width:1100px;margin:auto;padding:24px}a{color:#e8c78b}h1{font:40px Georgia,serif}h2{font:26px Georgia,serif}section,article,form{border:1px solid #69563b;padding:18px;margin:16px 0;border-radius:10px}summary{cursor:pointer;min-height:44px}label{display:block;margin-bottom:8px}select,button{font:inherit;min-height:44px;padding:6px 12px;max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace;color:#e4dac8}code{overflow-wrap:anywhere}small{color:#bcb2a0}.go{color:#a9e3b9}.blocked{color:#ffc28e}a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:3px}'+adminDirectoryStyles+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>Launch History</h1><p><a href="/admin/launch">Return to Launch Control</a></p>'+content+'</main></body></html>',{status,headers});
 }
 const href=(type,page,format='')=>PATH+'?'+new URLSearchParams({...(type?{type}:{}),page:String(page),...(format?{format}:{})}).toString();
-export default async req=>{
+const businessHandler = async req=>{
   if(!verifyAdminSession(parseCookies(req).wildones_admin||''))return page('<p>Master Admin authentication required.</p>',401);
   if(req.method!=='GET')return page('<p>Read-only history.</p>',405);
   const url=new URL(req.url);
@@ -45,3 +45,6 @@ export default async req=>{
   }catch{return page('<p class="blocked">History could not be verified or loaded. No records were changed.</p>',503);}
 };
 export const config={path:'/admin/launch-history'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

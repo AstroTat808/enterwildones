@@ -124,7 +124,7 @@ function filterRows(rows, q, status) {
   return rows.filter((x) => (!status || status === 'all' || x.status === status) && (!needle || searchable(x.guestName, x.email, x.phone, x.ticketId, x.invitationId, x.label).includes(needle)));
 }
 
-export default async (req) => {
+const businessHandler = async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
@@ -276,3 +276,6 @@ export default async (req) => {
 };
 
 export const config = { path: '/api/admin/operations' };
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

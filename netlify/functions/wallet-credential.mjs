@@ -12,7 +12,7 @@ import { googleWalletConfig,issueGoogleWallet } from './_google-wallet.mjs';
 import { env } from './_env.mjs';
 import { recordWalletActivity } from './_wallet-activity.mjs';
 
-export default async(req)=>{
+const businessHandler = async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
   const session=await readVerifiedPassportSession(req);
@@ -45,3 +45,6 @@ export default async(req)=>{
   }catch{return json({error:'Wallet credential could not be generated. Try again online.'},503);}
 };
 export const config={path:'/api/wallet/credential'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

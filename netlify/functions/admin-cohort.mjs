@@ -89,7 +89,7 @@ export async function invitations(){
   await send(user,'aureva');sent++;
  }
 }
-export default async req=>{
+const businessHandler = async req=>{
  if(!production()||req.method!=='POST'||new URL(req.url).origin!==origin||req.headers.get('origin')!==origin||
  !sameOrigin(req)||!verifyAdminSession(parseCookies(req).wildones_admin||''))return json({error:'Production administrator required'},403);
  try{
@@ -178,3 +178,6 @@ export default async req=>{
  }catch{return json({error:'Check archive, identity conflicts and saved progress before retrying.'},503);}
 };
 export const config={path:'/api/admin/passport-cohort'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

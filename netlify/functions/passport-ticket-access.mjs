@@ -9,7 +9,7 @@ import { sameOrigin } from './_security.mjs';
 import { STORES } from './_stores.mjs';
 import { communityEnabled,ensureCommunityInvitation,communityInvitationAllowed } from './_community.mjs';
 
-export default async(req)=>{
+const businessHandler = async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
   const session=await readVerifiedPassportSession(req);
@@ -30,3 +30,6 @@ export default async(req)=>{
   return json({ok:true,nextUrl:`/ticket-access?event=${encodeURIComponent(event.slug)}`},200,{'Set-Cookie':inviteAccessCookie(event.eventId,access.token,access.exp)});
 };
 export const config={path:'/api/passport/ticket-access'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

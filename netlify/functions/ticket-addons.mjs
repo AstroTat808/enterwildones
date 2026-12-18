@@ -7,7 +7,7 @@ import { loadTicket } from './_payments.mjs';
 import { verifyTicketToken } from './_ticket-token.mjs';
 import { json } from './_response.mjs';
 
-export default async(req)=>{
+const businessHandler = async(req)=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   const url=new URL(req.url),token=String(url.searchParams.get('token')||''),parsed=verifyTicketToken(token);
   if(!parsed)return json({error:'Invalid ticket.'},400);
@@ -32,3 +32,6 @@ export default async(req)=>{
   return json({event:toPublicEvent(event),ticketId:ticket.ticketId,waiverDisclosure:disclosureInfo(parsed.eventId),addons,vipUpgrade:aurevaVipUpgrade(parsed.eventId,ticket,records,catalog)});
 };
 export const config={path:'/api/ticket/addons'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

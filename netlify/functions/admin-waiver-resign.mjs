@@ -42,7 +42,7 @@ async function eligible(ticket,eventId){
   if(!app||app.userId!==ticket.userId||!app.email||!makeTicketToken(ticket))return null;
   return {ticket,app,state};
 }
-export default async req=>{
+const businessHandler = async req=>{
   if(!isAdmin(req))return json({error:'Unauthorized.'},401);
   if(!['GET','POST'].includes(req.method))return json({error:'Method not allowed.'},405);
   const url=new URL(req.url);let body={};
@@ -84,3 +84,6 @@ export default async req=>{
   }catch{console.error('Waiver re-sign campaign unavailable');return json({error:'Campaign operation unavailable; verify delivery status before retrying.'},503);}
 };
 export const config={path:'/admin/waiver-resign'};
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);

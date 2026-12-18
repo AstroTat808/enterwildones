@@ -18,7 +18,7 @@ for (const rule of redirects) {
 
 // Landing pages may record access in the audit log. All business stores are read-only.
 const blobs = `export const getStore = name => ({
-  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null,
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null, getWithMetadata: async () => null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {

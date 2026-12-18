@@ -33,7 +33,7 @@ async function sendInvitationEmail({ application, event, code, expiresAt }) {
   return { sent: result.sent, id: result.id || null, error: result.sent ? null : result.reason };
 }
 
-export default async (req) => {
+const businessHandler = async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   if (req.method === 'GET') {
     const url = new URL(req.url);
@@ -101,3 +101,6 @@ export default async (req) => {
   }
 };
 export const config = { path: '/api/admin/applications' };
+
+import { configuredHandler } from './_settings-runtime.mjs';
+export default configuredHandler(businessHandler);
