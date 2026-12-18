@@ -140,7 +140,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
     rows=[];failures=[]
     viewport_reference={}
     emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
-    emblem_source_ok=all(token in emblem_svg for token in ('viewBox="120 0 960 735"','width="960"','height="735"'))
+    emblem_source_ok=all(token in emblem_svg for token in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'))
 
     def px(value):
       try:return float(str(value).replace("px",""))
@@ -158,15 +158,23 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
         return {"icon":66 if compact else 76,"label":7.7 if compact else 8.4,"sub":5.2 if compact else 5.6}
       return {"icon":58 if compact else 64,"label":7.2 if compact else 7.7,"sub":4.9 if compact else 5.2}
 
-    capture_js="""() => {
+    capture_js="""async () => {
  const r=e=>{const b=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:b.x,y:b.y,w:b.width,h:b.height,font:s.fontSize,tracking:s.letterSpacing,fontFamily:s.fontFamily,fontWeight:s.fontWeight,display:s.display,visibility:s.visibility,opacity:+s.opacity}};
  const header=document.querySelector('.topbar'),brand=header?.querySelector('.brand'),icon=header?.querySelector('.brand-icon'),img=icon?.querySelector('img'),label=header?.querySelector('.brand-label'),sub=label?.querySelector('span');
  const hs=header?getComputedStyle(header):null,ims=img?getComputedStyle(img):null;
+ // Check the actual SVG pixels, not just the CSS box: a cropped source can fit perfectly.
+ await img.decode();
+ const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+ const {width:aw,height:ah}=canvas;const data=ctx.getImageData(0,0,aw,ah).data;
+ let minX=aw,minY=ah,maxX=-1,maxY=-1;
+ for(let y=0;y<ah;y++)for(let x=0;x<aw;x++)if(data[(y*aw+x)*4+3]>24){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+ const artworkInsets={left:minX,top:minY,right:aw-1-maxX,bottom:ah-1-maxY};
  return {
    header:r(header),brand:r(brand),icon:r(icon),image:r(img),label:r(label),sub:r(sub),
    labelText:(label?.childNodes?.[0]?.textContent||'').trim(),subText:(sub?.textContent||'').trim(),
    imageSrc:img?.getAttribute('src')||'',naturalW:img?.naturalWidth||0,naturalH:img?.naturalHeight||0,
-   objectFit:ims?.objectFit||'',blur:hs?.backdropFilter||hs?.webkitBackdropFilter||'',shadow:hs?.boxShadow||''
+   artworkInsets,objectFit:ims?.objectFit||'',blur:hs?.backdropFilter||hs?.webkitBackdropFilter||'',shadow:hs?.boxShadow||''
  };
 }"""
 
@@ -195,6 +203,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
       if metrics["imageSrc"]!="/assets/images/realms/enter-wild-ones-emblem.svg":row["failures"].append(f"wrong masthead emblem asset in {phase} header")
       if metrics["objectFit"]!="contain":row["failures"].append(f"masthead emblem must use object-fit contain in {phase} header")
       if not emblem_source_ok:row["failures"].append(f"canonical masthead SVG dimensions are invalid in {phase} header")
+      if min(metrics["artworkInsets"].values())<4 or metrics["artworkInsets"]["bottom"]>metrics["naturalH"]*.1:row["failures"].append(f"emblem artwork clipped or missing its lower ornament in {phase} header: {metrics['artworkInsets']}")
       if icon["h"]<=0 or abs((icon["w"]/icon["h"])-(960/735))>.015:row["failures"].append(f"masthead emblem aspect ratio distorted in {phase} header")
       if abs(image["w"]-icon["w"])>1 or abs(image["h"]-icon["h"])>1:row["failures"].append(f"masthead image does not fill ratio-safe icon box in {phase} header")
       if icon["y"]<header["y"]-1.5 or icon["y"]+icon["h"]>header["y"]+header["h"]+1.5:row["failures"].append(f"emblem clipped in {phase} header")
@@ -510,6 +519,23 @@ def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
         if case["name"]=="passport-auth-desktop" or case in PASSPORT_PURCHASE_CASES:
           page.evaluate("document.fonts.ready")
           page.locator(".passport-card-logo").evaluate_all("async images => { await Promise.all(images.map(image => image.decode())); }")
+        if case["path"] == "/passport" and page.locator("#account").is_visible():
+          wallet = page.locator('.passport-member-main a[href="/wallet/"]')
+          assert wallet.is_visible(), "Passport Wallet action is missing"
+          metrics = wallet.evaluate("""e => {
+            const range = document.createRange(); range.selectNodeContents(e);
+            const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+            const host = e.parentElement.getBoundingClientRect();
+            const logout = document.querySelector('#logout').getBoundingClientRect();
+            return {height:box.height, width:box.width, hostWidth:host.width,
+              lines:range.getClientRects().length, within:
+                text.left >= box.left && text.right <= box.right &&
+                box.left >= host.left-1 && box.right <= host.right+1,
+              separated:box.bottom <= logout.top+1 || box.right <= logout.left+1};
+          }""")
+          assert metrics["height"] >= 48 and metrics["lines"] == 1 and metrics["within"] and metrics["separated"], f"Wallet action geometry: {metrics}"
+          if w <= 980:
+            assert abs(metrics["width"] - metrics["hostWidth"]) <= 1, f"Wallet must span the mobile member card: {metrics}"
         if not case.get("preserve_scroll") and not case.get("target"):
           page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
           page.wait_for_timeout(140)
