@@ -1,3 +1,4 @@
+import {PUBLIC_LOGOS,WALLET_LOGOS,inspectPng,opaqueBounds} from './logo-integrity.js';
 (() => {
   'use strict';
   const get = id => document.getElementById(id);
@@ -27,7 +28,49 @@
         (view==='failed'&&state(row)!=='failed') || (view==='unverified'&&['reachable','failed'].includes(state(row)));
     }
   }
+  const logosByPath=new Map(PUBLIC_LOGOS.map(logo=>[logo.path,logo]));
+  async function probeLogo(row){
+    const path=row.dataset.healthPath,asset=logosByPath.get(path);
+    if(!asset)return updateRow(row,'failed','Logo is not in the approved brand inventory.');
+    updateRow(row,'pending','Decoding logo and checking safe margins…');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    let objectUrl;
+    try{
+      const response=await fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+      if(!response.ok)throw Error('HTTP '+response.status+' loading artwork.');
+      const expectedType=path.endsWith('.png')?'image/png':path.endsWith('.webp')?'image/webp':'image/svg+xml';
+      if((response.headers.get('content-type')||'').split(';')[0]!==expectedType)throw Error('Unexpected image media type.');
+      const blob=await response.blob();if(blob.size>2_000_000||blob.size===0)throw Error('Invalid artwork size.');
+      if(path.endsWith('.png'))inspectPng(new Uint8Array(await blob.arrayBuffer()),asset);
+      objectUrl=URL.createObjectURL(blob);
+      const img=new Image();img.src=objectUrl;
+      await Promise.race([img.decode(),new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(Error('Logo decode timed out.')),{once:true}))]);
+      if(img.naturalWidth!==asset.width||img.naturalHeight!==asset.height)throw Error('Unexpected native dimensions: '+img.naturalWidth+' × '+img.naturalHeight+'.');
+      const canvas=document.createElement('canvas');canvas.width=asset.width;canvas.height=asset.height;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+      const inset=opaqueBounds(ctx.getImageData(0,0,asset.width,asset.height).data,asset.width,asset.height);
+      if(Math.min(...Object.values(inset))<asset.padding)throw Error('Clipped or insufficient transparent edge clearance: '+Object.values(inset).join('/')+' px (left/top/right/bottom).');
+      updateRow(row,'reachable',asset.width+' × '+asset.height+' · decoded'+(asset.padding?' · clear artwork edges':' · full-bleed design allowed')+'.');
+    }catch(error){updateRow(row,'failed',error.name==='AbortError'?'Logo check timed out.':error.message||'Artwork could not decode.');}
+    finally{clearTimeout(timer);if(objectUrl)URL.revokeObjectURL(objectUrl);}
+  }
+  async function probeWallet(row){
+    updateRow(row,'pending','Validating included Wallet PNGs…');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    try{
+      const r=await fetch('/admin/interface-health?format=wallet-logos',{method:'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      if(!r.ok)throw Error('Wallet asset scan unavailable (HTTP '+r.status+').');
+      const d=await r.json();
+      if(!Array.isArray(d.assets)||d.assets.length!==WALLET_LOGOS.length||WALLET_LOGOS.some(asset=>d.assets.filter(x=>x.name===asset.name).length!==1))throw Error('Incomplete Wallet asset evidence.');
+      const failed=d.assets.filter(x=>x.state!=='passed');
+      if(failed.length)updateRow(row,'failed',failed.map(x=>x.name+': '+x.detail).join(' · '));
+      else updateRow(row,'reachable',d.assets.length+' packaged PNGs verified: dimensions, checksums and image data.');
+    }catch(error){updateRow(row,'failed',error.message||'Wallet scan unavailable.');}
+    finally{clearTimeout(timer);}
+  }
   async function probe(row) {
+    if(row.dataset.kind==='logo')return probeLogo(row);
+    if(row.dataset.kind==='wallet-logo')return probeWallet(row);
     const path = row.dataset.healthPath, api=row.dataset.kind==='api';
     const allowedPage=/^\/admin(?:\/[a-z0-9-]+)?$/.test(path)||path==='/bar'||path==='/check-in';
     if (api ? !apiPaths.has(path) : !allowedPage) return updateRow(row,'failed','Destination is not in the approved GET inventory.');
