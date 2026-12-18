@@ -31,8 +31,8 @@ the fixture does not. No personal details are entered.
 6. Record the physical-device observations and exact deployed build in the
    ordinary rehearsal checklist only if they occurred. The report is synthetic,
    not signed production proof. Separate real provider cancellation/refund
-   evidence and actual legal, safety, insurance and staff approvals are still
-   required; the lab never advances a launch gate. Duplicate detection is
+   evidence and actual legal, safety and staff approvals are still
+   required; AUREVA insurance is owner-managed through an outside party and does not require internal sign-off; the lab never advances a launch gate. Duplicate detection is
    scoped to one browser document, not a multi-device shared database.
 
 ## Manual review
@@ -40,9 +40,10 @@ the fixture does not. No personal details are entered.
 - Participant and separate late-stay agreements: review both released LLCs,
   event-specific risks, disclosure timing, voluntary versioned consent,
   limitations of release and access gating. Do not assume legal sufficiency.
-- Insurance: retain written confirmation of named insured parties, premises,
-  entertainment, alcohol service, late stay/car camping, exclusions and
-  effective event dates. Do not mark the gate passed without this evidence.
+- Insurance (AUREVA only): managed externally by the owner. Internal verification
+  is informational and does not block launch or event-day readiness. This policy
+  does not verify coverage, alter insurance obligations, or delete prior evidence.
+  Other realms retain their existing insurance verification requirement.
 - Event instructions: record lead and date, emergency access/contacts,
   lighting/terrain/weather plan, safe alcohol/transport, late-stay restrictions,
   guest instructions, ability to participate, escalation and camera/network
