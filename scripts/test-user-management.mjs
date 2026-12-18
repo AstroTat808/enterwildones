@@ -47,3 +47,15 @@ test('CSV formula injection, line breaks and quotes neutralized',()=>{
  for(const v of ['=1+1','+1','-1','@ada','  =foo','\tfoo'])assert.ok(csvCell(v).startsWith('"\''));
  assert.equal(csvCell('a,"b"'),'"a,""b"""');
 });
+import {eligible,tags,unsubscribeToken,verifyToken} from '../netlify/functions/_crm-policy.mjs';
+test('CRM excludes shared, suppressed, withdrawn and unverified recipients',()=>{
+ const p={status:'active',email:'guest@example.test',duplicates:[],applications:[{email:'guest@example.test',marketingOptIn:true}],history:[],crm:{tags:['founding']}};
+ assert.deepEqual(eligible([p],[p],new Set()),[p]);
+ assert.equal(eligible([p],[p,p],new Set()).length,0);
+ assert.equal(eligible([p],[p],new Set([hash(p.email)])).length,0);
+ assert.equal(eligible([{...p,history:[{marketingOptIn:false}]}],[p],new Set()).length,0);
+ assert.equal(eligible([{...p,applications:[]}],[p],new Set()).length,0);
+ assert.deepEqual(tags('VIP, vip, Founding'),['vip','founding']);
+ assert.throws(()=>tags('<unsafe>'));
+ const token=unsubscribeToken('fixture',hash(p.email));assert.ok(verifyToken('fixture',token));assert.ok(!verifyToken('changed',token));
+});

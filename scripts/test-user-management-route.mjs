@@ -7,6 +7,7 @@ globalThis.Netlify={context:{deploy:{context:'production'}}};
 globalThis.fixtureUser={userId:'usr_fixture',fullName:'<script>alert(1)</script>',preferredName:'Ada',email:'ada@example.test',phone:'8085550123',status:'active'};
 globalThis.fixtureWrite=[];
 const stubs={
+ './_email-service.mjs':'export const trackedEmail=async()=>{throw Error("no live mail")};',
  '@neondatabase/serverless':'export const neon=()=>async()=>[];',
  './_admin-auth.mjs':'export const verifyAdminSession=(s)=>s==="fixture";',
  './_security.mjs':'export const parseCookies=r=>({wildones_admin:r.headers.get("cookie")||""});',
