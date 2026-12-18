@@ -3,6 +3,7 @@ const groups = [
   ['Guest management', [
     ['/admin/overview', 'Master Dashboard'],
     ['/admin', 'Applications &amp; Invites'],
+    ['/admin/users', 'User Management'],
     ['/admin/operations', 'Guest Operations'],
     ['/admin/passport-identity', 'Passport Identity Repair'],
     ['/admin/community', 'Community Management'],
