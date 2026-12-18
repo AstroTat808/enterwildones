@@ -32,13 +32,29 @@ jobs:
       - name: Production build
         run: npm run build
 
-  admin-interface-qa:
-    name: Release · Admin Interface QA
+  admin-interface-browser-qa:
+    name: Release · Admin Interface QA · ${{ matrix.browser }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    container:
+      image: ${{ matrix.image }}
+      options: --ipc=host
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+            version: '1.55.0'
+          - browser: webkit
+            image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+            version: '1.65.2'
+    env:
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -46,23 +62,49 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run prepare-static
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install playwright==1.55.0
-      - run: python -m playwright install --with-deps chromium webkit
-      - name: Complete admin interface audit (offline, synthetic)
+      - name: Install the pinned browser and verify the exact checkout
         run: |
-          code=0
-          python scripts/admin-interface-qa.py --browser chromium --output admin-qa/chromium || code=1
-          python scripts/admin-interface-qa.py --browser webkit --output admin-qa/webkit || code=1
-          exit "$code"
+          # The container UID differs from the runner-owned checkout; trust only this workspace.
+          actual_sha="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          test "$actual_sha" = "$QA_TARGET_SHA"
+          python -m pip install playwright==${{ matrix.version }}
+          python -m playwright install ${{ matrix.browser }}
+      - name: Complete admin interface audit (offline, synthetic)
+        run: python scripts/admin-interface-qa.py --browser ${{ matrix.browser }} --output admin-qa/${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: admin-interface-qa
-          path: admin-qa/
+          name: admin-interface-qa-${{ matrix.browser }}
+          path: admin-qa/${{ matrix.browser }}/
+          if-no-files-found: error
           retention-days: 14
+
+  admin-interface-qa:
+    name: Release · Admin Interface QA
+    needs: [admin-interface-browser-qa]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MATRIX_RESULT: ${{ needs.admin-interface-browser-qa.result }}
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: admin-interface-qa-*
+          path: admin-qa-evidence
+      - name: Require both complete exact-SHA browser audits
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$QA_TARGET_SHA"
+          python scripts/test-admin-qa-evidence.py
+          node --input-type=module -e "import {ADMIN_GROUPS} from './netlify/functions/_admin-navigation.mjs'; console.log(JSON.stringify(ADMIN_GROUPS.flatMap(([,items])=>items.map(([path])=>path)).filter(path=>path!=='/')))" > admin-qa-routes.json
+          python scripts/validate-admin-qa-evidence.py --reports admin-qa-evidence --sha "$QA_TARGET_SHA" --matrix-result "$MATRIX_RESULT" --routes admin-qa-routes.json
 
   production-qa-gate:
     name: Release · Production QA Gate
