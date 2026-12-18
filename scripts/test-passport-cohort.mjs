@@ -43,3 +43,23 @@ test('historical recovery must match the original ID and both pilot steps',async
  assert.ok(!pilotReady(p,v,l));
  assert.ok(!pilotReady(p,l,{...v,id:'unknown'}));
 });
+
+
+const {invitationCertificate,inviteCandidate}=await import('../netlify/functions/_passport-cohort.mjs');
+test('preserve migration provenance separately from release approval',()=>{
+ const ids=Array.from({length:118},(_,i)=>'usr_'+i.toString(16).padStart(32,'0'));
+ const cert={ids,requests:150,approved:118,remaining:32,sha:'a'.repeat(40),digest:'archive',importEnabled:false};
+ assert.ok(invitationCertificate(cert,cert,cert.sha));
+ assert.ok(!invitationCertificate(cert,cert,'b'.repeat(40)));
+ assert.ok(!invitationCertificate(cert,{digest:'changed'},cert.sha));
+ assert.ok(!invitationCertificate({...cert,ids:ids.map(()=>ids[0])},cert,cert.sha));
+});
+test('invitation respects login aliases, phone, suspensions and purchases',()=>{
+ const check=(tickets=[],apps=[])=>inviteCandidate(row,{...user,status:'active'},activation,'new@example.com',tickets,apps);
+ assert.ok(check());
+ assert.ok(!check([{email:'NEW@example.com'}]));
+ assert.ok(!check([{phone:'+1 8085559999'}]));
+ assert.ok(!check([ticket]));
+ assert.ok(!check([],[{email:'new@example.com',marketingOptIn:false}]));
+ assert.ok(!check([],[{userId:'u',decision:'suspended'}]));
+});
