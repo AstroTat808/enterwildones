@@ -1,6 +1,6 @@
 (()=>{
  const root=document.querySelector('#cohort'),status=root.querySelector('#cohortStatus');
- let report;
+ let report,busy=false;
  async function request(action,extra={}){
   const res=await fetch('/api/admin/passport-cohort',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({action,digest:report?.digest,...extra})});
@@ -152,9 +152,10 @@
   await refresh();status.textContent+=result;
  }
  root.addEventListener('click',async e=>{
-  const op=e.target.dataset.op;if(!op)return;
+  const op=e.target.dataset.op;if(!op||busy)return;
+  busy=true;
   const buttons=root.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
-  try{await run(op,e.target.dataset.id);}catch(err){status.textContent=err.message;}finally{buttons.forEach(b=>b.disabled=b.dataset.op==='activation'&&!report?.campaign?.authorized);}
+  try{await run(op,e.target.dataset.id);}catch(err){status.textContent=err.message;}finally{busy=false;root.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.op==='activation'&&!report?.campaign?.authorized);}
  });
  refresh().catch(err=>status.textContent=err.message);
  byId('loadDirectory').click();

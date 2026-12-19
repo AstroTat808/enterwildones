@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import './validate-logo-integrity.mjs';
 import {realmArtwork,realmLogo} from '../netlify/functions/_branding.mjs';
 
 const read=p=>fs.readFileSync(p,'utf8');

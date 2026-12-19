@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Enter Wild Ones">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Enter Wild Ones">
   <defs>
     <radialGradient id="bg" cx="50%" cy="42%" r="66%"><stop stop-color="#151018"/><stop offset="1" stop-color="#020203"/></radialGradient>
     <linearGradient id="g" x1="8" y1="8" x2="56" y2="56"><stop stop-color="#fff0b8"/><stop offset=".42" stop-color="#d9a33b"/><stop offset=".72" stop-color="#9f88ea"/><stop offset="1" stop-color="#62d6cd"/></linearGradient>
