@@ -109,7 +109,7 @@ def audit(browser_type, options, output, engine):
                     menu.locator('nav a[href="/admin/passport-health"]').wait_for(state="visible")
                     assert not menu.locator('nav a[href="/admin/waivers"]').is_visible(), "Sidebar search did not hide unrelated links"
                     search.fill("no-matching-page-qa")
-                    assert "No matching" in menu.locator("[data-admin-nav-count]").inner_text()
+                    expect(menu.locator("[data-admin-nav-count]")).to_contain_text("No matching",timeout=4000)
                     search.fill("")
                     group=menu.locator("[data-admin-nav-group]").first
                     group.locator(":scope > summary").click()
