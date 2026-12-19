@@ -66,7 +66,7 @@ assert.match(pages.get('/admin/waiver-archive'), /<input name="ticketId" require
 assert.match(pages.get('/admin/community-history'), /History data unavailable/);
 assert.doesNotMatch(pages.get('/admin/community-history'), /Active Passport identities: 0/);
 const navigationCss=await read('site/assets/css/admin-navigation.css');
-assert.match(navigationCss,/\\.topbar > \\.admin-directory\\[open\\]>summary \\{ position:fixed; z-index:1102;/,'The open mobile Admin menu trigger must remain above the fixed drawer.');
+assert.match(navigationCss,/\.topbar > \.admin-directory\[open\]>summary \{ position:fixed; z-index:1102;/,'The open mobile Admin menu trigger must remain above the fixed drawer.');
 console.log(`PASS: ${pages.size} admin pages each expose all ${expected.size} destinations.`);
 
 // Optional export for the offline browser geometry suite. No real records or credentials.
