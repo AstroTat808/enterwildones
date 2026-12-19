@@ -1,1 +1,18 @@
-:root{color-scheme:dark}body{margin:0;background:#100d08;color:#fffaf0;font:16px/1.5 system-ui}main{max-width:900px;margin:auto;padding:24px}a{color:#e8c78b}section{border:1px solid #69563b;border-radius:12px;margin:18px 0;padding:18px}label{display:block;margin:1rem 0;overflow-wrap:anywhere}input,button{box-sizing:border-box;font:inherit;max-width:100%}button{background:#e8c78b;color:#16100a;padding:.75rem 1rem;border:0;border-radius:6px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}dt{color:#e8c78b}dd{margin:0;font-weight:bold;font-size:1.3rem}.admin-directory nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.admin-directory nav strong,.admin-directory nav a{display:block}.eyebrow{letter-spacing:.16em;color:#e8c78b;font-size:.8rem}h1{line-height:1.1}
+/* Community-specific records and review controls. The shared admin surface is loaded last. */
+.eyebrow{letter-spacing:.16em;color:#e8c78b;font-size:.8rem;font-weight:700}
+main label{display:grid;gap:8px;margin:1rem 0;overflow-wrap:anywhere}
+main label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:10px}
+main label:has(input[type=checkbox]) input{flex:none;margin-top:2px}
+main input[type=search],main input[type=email],main input:not([type]),main input[type=file],main select{width:min(100%,32rem)}
+main dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;margin:1rem 0}
+main dt{color:#e8c78b;overflow-wrap:anywhere}
+main dd{margin:0;font-weight:bold;font-variant-numeric:tabular-nums}
+#communityCounts{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:12px}
+#communityCounts>div{border:1px solid #514533;border-radius:12px;background:#12100e;padding:14px;min-width:0}
+#communityCounts dd{font:32px/1.2 Georgia,serif;color:#fff1d9;padding-top:4px}
+#cohortMetrics,#campaignMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:1rem 0}
+#cohortMetrics p,#campaignMetrics p{margin:0;border:1px solid #514533;padding:12px;border-radius:10px;background:#12100e}
+#people>details,#cohortRows>label,#historyRows>details{border:1px solid #514533;border-radius:10px;background:#12100e;padding:10px 14px;margin:8px 0}
+#cohortRows>br{display:none}
+main button.secondary-action{background:#211b15;color:#f5cf9f;border-color:#a77d4c}
+main pre:empty{display:none}

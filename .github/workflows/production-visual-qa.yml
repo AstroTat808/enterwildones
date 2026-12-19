@@ -389,10 +389,44 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  logo-integrity:
+    name: Logo Integrity
+    needs: [source-audit, deploy-sync]
+    if: always() && needs.source-audit.result == 'success' && (github.event_name == 'pull_request' || needs.deploy-sync.result == 'success')
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned rendering and image validation dependencies
+        run: |
+          python -m pip install playwright==1.55.0 pillow==11.3.0
+          python -m playwright install chromium
+      - name: Verify artwork dimensions, decoding, clearance and approved hashes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python scripts/audit_logo_integrity.py
+          else
+            python scripts/audit_logo_integrity.py --hosted
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logo-integrity-report-${{ github.run_id }}
+          path: visual-results/logo-integrity/report.json
+          retention-days: 30
+          if-no-files-found: error
+
   production-qa-gate:
     name: Production QA Gate
     if: always()
-    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa]
+    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Enforce pre-merge critical gates
@@ -402,6 +436,7 @@ jobs:
           LIGHTHOUSE_RESULT: ${{ needs.lighthouse-ci.result }}
           MASTHEAD_BROWSER_RESULT: ${{ needs.masthead-browser-qa.result }}
           WEBKIT_MOBILE_RESULT: ${{ needs.webkit-mobile-contract.result }}
+          LOGO_RESULT: ${{ needs.logo-integrity.result }}
           TURNSTILE_FORMS_RESULT: ${{ needs.turnstile-form-qa.result }}
           IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -413,6 +448,8 @@ jobs:
           test "$VISUAL_RESULT" = "success"
           test "$LIGHTHOUSE_RESULT" = "success"
           test "$MASTHEAD_BROWSER_RESULT" = "success"
+          echo "Logo integrity: $LOGO_RESULT"
+          test "$LOGO_RESULT" = "success"
           if [ "$IS_PULL_REQUEST" = "true" ]; then
             test "$WEBKIT_MOBILE_RESULT" = "success"
             test "$TURNSTILE_FORMS_RESULT" = "success"
@@ -603,7 +640,7 @@ jobs:
   qa-summary:
     name: Production QA summary
     if: always() && github.event_name != 'pull_request'
-    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa]
+    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Publish summary
@@ -616,6 +653,7 @@ jobs:
             echo '| Source + build audit | ${{ needs.source-audit.result }} |'
             echo '| Approved screenshot regression | ${{ needs.visual-regression.result }} |'
             echo '| Lighthouse + lab Core Web Vitals | ${{ needs.lighthouse-ci.result }} |'
+            echo '| Logo integrity | ${{ needs.logo-integrity.result }} |'
             echo '| Production QA Gate | ${{ needs.production-qa-gate.result }} |'
             echo '| Production deploy sync | ${{ needs.deploy-sync.result }} |'
             echo '| HTTP + security smoke | ${{ needs.runtime-smoke.result }} |'
