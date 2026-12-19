@@ -11,7 +11,7 @@ export function eligible(profiles,all,blocked){
  for(const p of all)counts.set(address(p),(counts.get(address(p))||0)+1);
  return profiles.filter(p=>{
   const email=address(p),records=[...p.applications,...p.history].filter(a=>typeof a.marketingOptIn==='boolean');
-  return p.status==='active'&&!p.security?.suspended&&counts.get(email)===1&&!p.duplicates.length&&
+  return !p.staff?.blocked&&p.status==='active'&&!p.security?.suspended&&counts.get(email)===1&&!p.duplicates.length&&
    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&!blocked.has(digest(email))&&
    records.some(a=>a.marketingOptIn&&a.email?.trim().toLowerCase()===email)&&records.every(a=>a.marketingOptIn);
  });

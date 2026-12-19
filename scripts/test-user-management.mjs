@@ -59,3 +59,29 @@ test('CRM excludes shared, suppressed, withdrawn and unverified recipients',()=>
  assert.throws(()=>tags('<unsafe>'));
  const token=unsubscribeToken('fixture',hash(p.email));assert.ok(verifyToken('fixture',token));assert.ok(!verifyToken('changed',token));
 });
+import {trend,birthday,nextMessage,gateFlags} from '../netlify/functions/_crm-engagement.mjs';
+test('HST trends count distinct guests and live orders, including partial refunds',()=>{
+ const at='2027-02-01T02:00:00Z',order={...payment('cs_live_x'),paidAt:at,amountRefunded:7500};
+ const p={createdAt:at,applications:[{createdAt:at}],history:[],legacy:[],tickets:[],payments:[order,order,{...payment('cs_test_1'),paidAt:at}]};
+ const rows=trend([p],[],Date.parse('2027-02-05'));
+ assert.equal(rows.length,6);
+ assert.deepEqual(rows[4],{month:'2027-01',growth:1,revenue:8000,engaged:1});
+});
+test('HST birthdays, existing invitation and expired checkout timing',()=>{
+ const now=Date.parse('2027-02-28T19:00Z'),event={eventId:'e',ticketSalesOpen:true,startsAt:'2027-03-12'};
+ const guest={status:'active',staff:{birthday:birthday('02-29')},tickets:[],payments:[],invitations:[{eventId:'e',invitationId:'i',status:'active'}]};
+ assert.throws(()=>birthday('04-31'));
+ const run=(p,flags)=>nextMessage(p,[event],now,flags);
+ assert.equal(run(guest,{birthday:true}).kind,'birthday');
+ assert.equal(run(guest,{}),null);
+ assert.equal(run(guest,{invitation:true}).kind,'invitation');
+ assert.equal(run({...guest,staff:{blocked:true}},{invitation:true}),null);
+ const order={eventId:'e',paymentId:'cs_live_abc',purchaseType:'admission',invitationId:'i',status:'checkout_created',expiresAt:'2027-02-28T16:00Z'};
+ guest.payments=[order];assert.equal(run(guest,{checkout:true}).kind,'checkout');
+ guest.tickets=[{eventId:'e',status:'paid'}];assert.equal(run(guest,{checkout:true}),null);
+ guest.tickets=[];order.status='paid';assert.equal(run(guest,{checkout:true}),null);
+});
+test('gate response omits private profile and audit details',()=>{
+ assert.deepEqual(gateFlags({vip:true,alert:'Check with host',birthday:'02-28',blocked:false,history:['private']}),{vip:true,alert:'Check with host',blocked:false});
+ assert.equal(gateFlags({blocked:true}).blocked,true);assert.throws(()=>gateFlags({blocked:'yes'}));
+});
