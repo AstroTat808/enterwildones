@@ -1,0 +1,7 @@
+# PR #121 scoped visual review
+
+Reviewed immutable candidate `67484af170819d9517cd817807e8d9676bf29f2f`, workflow run `50551524932`, artifact `17335267860`, and `admin-launch-desktop.png` SHA-256 `4a60fc861c0a670ed5bded2d72a51197cd6ec1132bafd41e4b78fdab73abcc78`.
+
+The full Launch Control evidence preserves the existing NO-GO decision, hard gates, safe remediation, approved admission schedule, add-ons, capacity controls, commissioning controls, infrastructure status, AUREVA readiness, production systems, and launch blockers. The intentionally changed Commercial configuration panel adds exactly three AUREVA VIP cards: First Light Release `$155.00`, Full Radiance `$165.00`, and Zenith `$175.00`. First Light is visibly identified as the current VIP price; the note retains six prepaid drink credits, late checkout through 10:00 AM HST, shared admission inventory, and no additional seat. The cards are aligned, readable, unclipped, and free of horizontal overflow. All other 68 approved screenshot cases passed unchanged.
+
+Approval is limited to `admin-launch-desktop`. It does not alter comparison thresholds, browser coverage, any other approved screenshot, sales state, pricing values, capacity, production data, secrets, launch authorization, or email behavior. The rendered values are synthetic certification fixtures; they are not production-state evidence. Re-run every exact-SHA mandatory check after this approval commit.
