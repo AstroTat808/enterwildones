@@ -14,7 +14,7 @@
 
   // Diagnostic content uses only server-reported states and an explicit allowlist of actions.
   // A recheck or recovery drill never records a manual rehearsal as passed.
-  let latestData=null;
+  let latestData=null,loadGeneration=0,loading=false;
   const guide={
     'pricing':['Compare each configured tier, add-on and cutoff with approved prices. Replace placeholder or missing values in production configuration. Record owner approval only after comparing the actual amounts.','/admin/launch','Review pricing'],
     'inventory':['Run the historical ticket audit. Resolve unmatched tickets, payments, invitations, pending holds and capacity discrepancies. Commission only the exact approved capacity using the protected confirmation.','/admin/launch','Review inventory','audit'],
@@ -262,7 +262,20 @@
   function rehearsalRow(item,tester){const row=document.createElement('article');row.className='rehearsal-row';row.dataset.state=item.status;const copy=document.createElement('div');const h=document.createElement('strong');h.textContent=item.label;const p=document.createElement('p');p.textContent=item.detail;copy.append(makeDiagnostic(item.label,item.detail,item.status,item.id,[h,p]));const note=document.createElement('input');note.placeholder='Optional note';note.value=item.note||'';note.maxLength=500;note.setAttribute('aria-label',`${item.label} note`);const controls=document.createElement('div');controls.className='rehearsal-controls';const select=document.createElement('select');select.setAttribute('aria-label',`${item.label} status`);for(const [v,l] of [['pending','Pending'],['passed','Passed'],['failed','Failed']]){const o=document.createElement('option');o.value=v;o.textContent=l;select.append(o);}select.value=item.status;const save=document.createElement('button');save.type='button';save.textContent='Save';save.setAttribute('aria-label',`Save: ${item.label}`);save.addEventListener('click',async()=>{save.disabled=true;try{const data=await request({method:'POST',body:JSON.stringify({action:'set_rehearsal',eventId:eventSelect.value,itemId:item.id,status:select.value,note:note.value,tester})});await load();setStatus('Rehearsal item saved; launch status refreshed.');}catch(e){setStatus(e.message,true);}finally{save.disabled=false;}});controls.append(select,save);row.append(copy,note,controls);return row;}
   function renderRehearsal(r){const percent=document.querySelector('#rehearsalPercent'),summary=document.querySelector('#rehearsalSummary'),bar=document.querySelector('#rehearsalProgress'),list=document.querySelector('#rehearsalList'),tester=document.querySelector('#rehearsalTester');if(percent)percent.textContent=`${r.percent||0}%`;if(summary)summary.textContent=`${r.passed||0} passed · ${r.failed||0} failed · ${r.pending||0} pending`;if(bar)bar.style.setProperty('--progress',`${r.percent||0}%`);if(tester&&document.activeElement!==tester)tester.value=r.tester||'';if(list){list.replaceChildren();for(const item of r.items||[])list.append(rehearsalRow(item,tester?.value||r.tester||''));}}
   function renderRehearsalPage(data){renderDecision(data);renderIndicators(data);renderRehearsal(data.rehearsal||{});}
-  async function load(){if(safeFixRunning)return;refresh&&(refresh.disabled=true);setStatus('Refreshing command data…');try{const data=await request();latestData=data;populateEvents(data);syncRealm(data);document.querySelectorAll('[data-event-name]').forEach(n=>n.textContent=data.event?.name||'Wild Ones');if(page==='event-day')renderEventDay(data);if(page==='live')renderLive(data);if(page==='launch')renderLaunch(data);if(page==='rehearsal')renderRehearsalPage(data);setStatus(`Updated ${date(data.generatedAt)}.`);}catch(e){setStatus(e.message||'Dashboard could not load.',true);}finally{refresh&&(refresh.disabled=false);}}
+  async function load(){if(safeFixRunning)return;const run=++loadGeneration;loading=true;latestData=null;refresh&&(refresh.disabled=true);setStatus('Refreshing command data…');try{const data=await request();if(run!==loadGeneration)return;latestData=data;populateEvents(data);syncRealm(data);document.querySelectorAll('[data-event-name]').forEach(n=>n.textContent=data.event?.name||'Wild Ones');if(page==='event-day')renderEventDay(data);if(page==='live')renderLive(data);if(page==='launch')renderLaunch(data);if(page==='rehearsal')renderRehearsalPage(data);setStatus(`Updated ${date(data.generatedAt)}.`);}catch(e){if(run===loadGeneration)setStatus(e.message||'Dashboard could not load.',true);}finally{if(run===loadGeneration){loading=false;refresh&&(refresh.disabled=false);}}}
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(button?.closest('.command-shell')&&button!==refresh&&(loading||!latestData)){
+      event.preventDefault();event.stopImmediatePropagation();
+      setStatus('Refresh verified realm data before using this control.',true);
+    }
+  },true);
+  document.addEventListener('change',event=>{
+    if(event.target!==eventSelect&&event.target.closest('.rehearsal-controls')&&(loading||!latestData)){
+      event.preventDefault();event.stopImmediatePropagation();
+      setStatus('Refresh verified realm data before recording evidence.',true);
+    }
+  },true);
   refresh?.addEventListener('click',load);eventSelect?.addEventListener('change',()=>{showEvidence([]);document.querySelector('#safeFixResults')?.replaceChildren();const id=document.querySelector('#commissioningTicket');if(id)id.value='';load();});
   document.querySelector('#commissionInventory')?.addEventListener('click',async()=>{
     if(safeFixRunning)return;
