@@ -103,10 +103,10 @@ export function buildProfiles(data,events){
 }
 export function filterProfiles(profiles,f={}){
  const q=clean(f.q).toLowerCase().slice(0,200),min=clean(f.min)===''?0:Number(f.min);
- return profiles.filter(p=>(!q||[p.name,p.preferredName,p.email,p.original,p.phone,p.id,...p.social.map(s=>s.label)].some(v=>String(v).toLowerCase().includes(q)))&&
- (!f.status||p.status===f.status)&&(!f.realm||p.realms.some(r=>r.id===f.realm&&(r.applied||r.invited||r.ticket||r.attended)))&&
+ return profiles.filter(p=>(!q||[p.name,p.preferredName,p.email,p.original,p.phone,p.id,...p.social.map(s=>s.label),...Object.values(p.links||{})].some(v=>String(v).toLowerCase().includes(q)))&&
+ (!f.tag||p.crm?.tags.includes(clean(f.tag).toLowerCase()))&&(!f.status||p.status===f.status)&&(!f.realm||p.realms.some(r=>r.id===f.realm&&(r.applied||r.invited||r.ticket||r.attended)))&&
  (!f.activity||p.realms.some(r=>(!f.realm||r.id===f.realm)&&r[f.activity]===true))&&
- (!f.activation||(f.activation==='yes')===!!p.activation)&&(!f.social||(f.social==='yes')===(p.social.length>0))&&
+ (!f.activation||(f.activation==='yes')===!!p.activation)&&(!f.social||(f.social==='yes')===(p.social.length>0||Object.keys(p.links||{}).length>0))&&
  (!f.duplicate||p.duplicates.length>0)&&(!Number.isFinite(min)||min<=0||p.value.cents>=Math.round(min*100)));
 }
 export function csvCell(value){
@@ -116,6 +116,6 @@ export function csvCell(value){
  return '"'+s.replaceAll('"','""')+'"';
 }
 export function exportCsv(profiles,coverage={}){
- const header=['Passport ID','Full name','Preferred name','Login email','Original email','Phone','Status','Activation recorded','Instagram','Live net recorded USD','Unresolved payments','Realms attended','Duplicate candidates','Unavailable sources','Unlinked or ambiguous records'];
- return [header,...profiles.map(p=>[p.id,p.name,p.preferredName,p.email,p.original,p.phone,p.status,p.activation||'',p.social.map(s=>s.url||s.label).join(' | '),coverage.missing?.includes('payments')?'':(p.value.cents/100).toFixed(2),p.value.unresolved,p.realms.filter(r=>r.attended).map(r=>r.name).join(' | '),p.duplicates.length,(coverage.missing||[]).join(' | '),Number(coverage.ambiguous||0)+Number(coverage.unlinkedHistorical||0)])].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+ const header=['Passport ID','Full name','Preferred name','Login email','Original email','Phone','Status','Activation recorded','Instagram','Profile links','Tags','Live net recorded USD','Unresolved payments','Realms attended','Duplicate candidates','Unavailable sources','Unlinked or ambiguous records'];
+ return [header,...profiles.map(p=>[p.id,p.name,p.preferredName,p.email,p.original,p.phone,p.status,p.activation||'',p.social.map(s=>s.url||s.label).join(' | '),Object.values(p.links||{}).join(' | '),(p.crm?.tags||[]).join(' | '),coverage.missing?.includes('payments')?'':(p.value.cents/100).toFixed(2),p.value.unresolved,p.realms.filter(r=>r.attended).map(r=>r.name).join(' | '),p.duplicates.length,(coverage.missing||[]).join(' | '),Number(coverage.ambiguous||0)+Number(coverage.unlinkedHistorical||0)])].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

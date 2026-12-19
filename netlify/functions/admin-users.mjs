@@ -1,3 +1,6 @@
+import {randomUUID} from 'node:crypto';
+import {tags,address,digest,eligible,unsubscribeToken} from './_crm-policy.mjs';
+import {trackedEmail} from './_email-service.mjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
 import {verifyAdminSession} from './_admin-auth.mjs';
@@ -37,7 +40,7 @@ async function list(name,prefix=''){
 }
 async function snapshot(){
  const data={},missing=[];
- const defs={users:[STORES.users],addresses:['wildones-login-address'],applications:[STORES.applications],invitations:[STORES.invitations],tickets:[STORES.tickets],payments:[STORES.payments],entitlements:[STORES.entitlements],waivers:[STORES.waivers],checkins:[STORES.checkins],redemptions:[STORES.redemptions],legacy:[LEGACY_STORE,'member/'],members:['wildones-request-cohort-v1','member/'],activated:['wildones-request-cohort-v1','activated/'],loginEvidence:['wildones-passport-login-evidence-v1'],emails:[STORES.emailDeliveries],audit:[STORES.audit]};
+ const defs={crm:['wildones-crm-v1'],links:['wildones-profile-links-v1'],optouts:['wildones-crm-optouts'],users:[STORES.users],addresses:['wildones-login-address'],applications:[STORES.applications],invitations:[STORES.invitations],tickets:[STORES.tickets],payments:[STORES.payments],entitlements:[STORES.entitlements],waivers:[STORES.waivers],checkins:[STORES.checkins],redemptions:[STORES.redemptions],legacy:[LEGACY_STORE,'member/'],members:['wildones-request-cohort-v1','member/'],activated:['wildones-request-cohort-v1','activated/'],loginEvidence:['wildones-passport-login-evidence-v1'],emails:[STORES.emailDeliveries],audit:[STORES.audit]};
  await Promise.all(Object.entries(defs).map(async([k,args])=>{try{data[k]=await list(...args);}catch{missing.push(k);}}));
  if(!data.users)throw Error('User inventory unavailable');
  try{data.archive=await readArchive(blobStore('wildones-historical-requests'));if(!data.archive)missing.push('historical archive');}catch{missing.push('historical archive');}
@@ -49,7 +52,15 @@ async function snapshot(){
  }catch{missing.push('rewards','referrals','security');}
  const events=[...listEvents({includeHidden:true}),{eventId:LEGACY_EVENT,name:'NOCTURNE 2026 (historical)'}];
  const result=buildProfiles(data,events);
- return {...result,events,missing};
+ const crm=data.crm||[],docs=new Map(crm.map(x=>[x.key,x.row])),links=new Map((data.links||[]).map(x=>[x.key,x.row.links]));
+ for(const p of result.profiles){
+  p.crm=docs.get('profile/'+p.id)||{tags:[],notes:[],revision:''};
+  p.links=Object.fromEntries(Object.entries(links.get(p.id)||{}).filter(([k,v])=>['website','instagram','facebook','tiktok','spotify','soundcloud'].includes(k)&&typeof v==='string'&&/^https:\/\//i.test(v)));
+ }
+ const blocked=new Set((data.optouts||[]).map(x=>x.key));
+ for(const {row} of data.emails||[])if(['bounced','suppressed','complained','failed'].includes(row.status))blocked.add(row.recipientHash);
+ const deliveries=crm.filter(x=>x.key.startsWith('delivery/'));
+ return {...result,events,missing,blocked,deliveries,sent:new Set(deliveries.map(x=>x.key.slice(9))),segments:crm.filter(x=>x.key.startsWith('segment/')),campaigns:crm.filter(x=>x.key.startsWith('campaign/'))};
 }
 const select=(name,label,options,current='')=>'<label>'+esc(label)+'<select name="'+esc(name)+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const table=(head,items)=>'<div class="table"><table><thead><tr>'+head.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+items.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -61,15 +72,87 @@ const socials=p=>p.social.length?p.social.map(s=>s.url?'<a href="'+esc(s.url)+'"
 const formStart=(csrf,action,id='')=>'<form method="post" action="'+PATH+'">'+field('csrf',csrf)+field('action',action)+(id?field('user',id):'');
 const note=s=>'<p class="notice" role="status">'+esc(s)+'</p>';
 function coverage(s){return (s.missing.length?note('Partial data: '+s.missing.join(', ')+'. Missing sources are not counted as verified zeroes.'):'')+(s.ambiguous?note(s.ambiguous+' records could not be safely linked to a unique Passport. Review identity records; no automatic reassignment.'):'')+(s.unlinkedHistorical?'<p class="muted">'+s.unlinkedHistorical+' historical requests are not linked to a Passport. <a href="/admin/community">Review the original archive.</a></p>':'');}
+const crmStore=()=>blobStore('wildones-crm-v1');
+const crmGet=key=>crmStore().getWithMetadata(key,{type:'json',consistency:'strong'});
+const filterKeys=['q','status','realm','activity','activation','social','duplicate','min','tag'];
+const segment=b=>Object.fromEntries(filterKeys.map(k=>[k,String(b[k]||'').slice(0,200)]));
+const segmentFields=b=>Object.entries(segment(b)).map(([k,v])=>field(k,v)).join('');
+const stamp=()=>new Date().toISOString();
+function teamPanel(p,csrf){
+ const links=Object.entries(p.links||{}).map(([k,v])=>'<a target="_blank" rel="noopener noreferrer nofollow" href="'+esc(v)+'">'+esc(k)+' ↗</a>').join(' · ');
+ return section('Member-managed links',links||'No current links supplied.')+section('Private team notes and tags',
+ formStart(csrf,'crm',p.id)+field('revision',p.crm.revision||'')+'<label>Tags, separated by commas<input name="tags" maxlength="1200" value="'+esc(p.crm.tags.join(', '))+'"></label><label>Add an internal note<textarea name="note" rows="3" maxlength="2000"></textarea></label><button>Save tags and note</button></form>'+
+ safeTable(['Recorded','Internal note'],p.crm.notes.map(x=>[date(x.at),x.text])));
+}
+async function crmAction(b,s,p,csrf){
+ const store=crmStore();
+ if(b.action==='crm'){
+  if(!p||s.missing.includes('crm')||b.revision!==p.crm.revision||typeof b.note!=='string'||b.note.length>2000)return page(note('Reload the latest profile before editing.'),409);
+  let values;try{values=tags(b.tags)}catch{return page(note('Use up to 25 short tags with letters, spaces, numbers, hyphens or underscores.'),400)}
+  const key='profile/'+p.id,old=await crmGet(key);
+  if((old?.data.revision||'')!==b.revision)return page(note('Record changed. Reopen this profile.'),409);
+  const doc={revision:randomUUID(),tags:values,notes:[...(b.note.trim()?[{text:b.note.trim(),at:stamp()}]:[]),...p.crm.notes]};
+  await writeAudit({action:'crm.profile_save_requested',actor:'admin',targetType:'user',targetId:p.id,detail:{revision:doc.revision,addedNote:!!b.note.trim()},strict:true});
+  if(!(await store.setJSON(key,doc,old?{onlyIfMatch:old.etag}:{onlyIfNew:true}))?.modified)return page(note('Another administrator edited this profile. Reload.'),409);
+  return page(note('Saved privately.')+'<a href="'+esc(userLink(p.id))+'">Return to profile</a>');
+ }
+ const back='<p><a href="'+PATH+'">All users</a></p>';
+ if(b.action==='segment'){
+  const name=String(b.segmentName||'').trim();
+  if(!name||name.length>80)return page(note('Enter a segment name.')+back,400);
+  await store.setJSON('segment/'+randomUUID(),{name,filters:segment(b),at:stamp()},{onlyIfNew:true});
+  return page(note('Saved dynamic segment.')+back);
+ }
+ if(s.missing.length||!accountSecurityEnabled())return page(note('Campaign audience cannot be verified. Check security, consent and data source availability. '+s.missing.join(', '))+back,409);
+ const audience=f=>eligible(filterProfiles(s.profiles,f),s.profiles,s.blocked);
+ if(b.action==='preview'){
+  const recipients=audience(b),subject=String(b.subject||'').trim(),message=String(b.message||'').trim();
+  if(!subject||subject.length>140||/[\r\n]/.test(subject)||!message||message.length>5000||!s.events.some(e=>e.eventId===b.eventId&&e.eventId!==LEGACY_EVENT))return page(note('Enter a subject, message and current event.')+back,400);
+  const id=randomUUID(),draft={id,subject,message,eventId:b.eventId,filters:segment(b),created:stamp(),targets:recipients.map(x=>({id:x.id,hash:digest(address(x))}))};
+  if(!(await store.setJSON('campaign/'+id,draft,{onlyIfNew:true}))?.modified)throw Error('Draft failed');
+  b.campaign=id;
+ }
+ if(!/^[a-f0-9-]{36}$/.test(b.campaign||''))return page(back,400);
+ const draft=(await crmGet('campaign/'+b.campaign))?.data;
+ if(!draft)return page(back,404);
+ const current=new Map(audience(draft.filters).map(x=>[x.id,x]));
+ const pending=draft.targets.filter(t=>current.has(t.id)&&digest(address(current.get(t.id)))===t.hash&&!s.sent.has(draft.id+'/'+t.hash));
+ const footer=env('WILDONES_MARKETING_POSTAL_ADDRESS'),secret=env('WILDONES_ADMIN_SESSION_SECRET');
+ if(b.action==='send'){
+  if(!footer||!secret||!env('RESEND_API_KEY')||b.confirm!=='SEND CAMPAIGN'||b.review!==digest(JSON.stringify(pending)))return page(note('Delivery blocked. Verify the current audience, sender configuration and confirmation.')+back,409);
+  const batch=pending.slice(0,5);
+  await writeAudit({action:'crm.batch_authorized',actor:'admin',targetType:'campaign',targetId:draft.id,detail:{count:batch.length},strict:true});
+  const results=await Promise.all(batch.map(async t=>{
+   const key='delivery/'+draft.id+'/'+t.hash;
+   if(!(await store.setJSON(key,{status:'reserved',at:stamp()},{onlyIfNew:true}))?.modified)return 'already reserved';
+   let status='held';
+   try{
+    if(!await blobStore('wildones-crm-optouts').get(t.hash,{type:'json'})){
+     const url=ORIGIN+'/unsubscribe/wildones?token='+unsubscribeToken(secret,t.hash);
+     const result=await trackedEmail({eventId:draft.eventId,kind:'crm_campaign',to:address(current.get(t.id)),subject:draft.subject,text:draft.message+'\n\nWild Ones · '+footer+'\nUnsubscribe: '+url,key:'crm-'+draft.id+'-'+t.hash,sourceId:t.id});
+     status=result.sent?'accepted':'review';
+    }
+   }catch{status='review'}
+   await store.setJSON(key,{status,at:stamp()});return status;
+  }));
+  return page(note('Batch results — '+results.join(', '))+formStart(csrf,'draft')+field('campaign',draft.id)+'<button>Review remaining audience</button></form>'+back);
+ }
+ const states=s.deliveries.filter(x=>x.key.startsWith('delivery/'+draft.id+'/')).map(x=>x.row.status);
+ return page(back+section('Campaign review','<h3>'+esc(draft.subject)+'</h3><pre>'+esc(draft.message)+'</pre><p>Wild Ones · '+esc(footer||'Postal address missing')+' · Individual unsubscribe link</p>'+note(draft.targets.length+' original recipients · '+pending.length+' currently eligible and unsent · '+states.filter(x=>x==='accepted').length+' accepted · '+states.filter(x=>x!=='accepted').length+' held or need review')+safeTable(['Next recipients','Address'],pending.slice(0,5).map(t=>[current.get(t.id).name,current.get(t.id).email]))+(pending.length&&footer&&env('RESEND_API_KEY')?formStart(csrf,'send')+field('campaign',draft.id)+field('review',digest(JSON.stringify(pending)))+'<label>Type SEND CAMPAIGN to deliver the next '+Math.min(5,pending.length)+' emails<input required name="confirm" autocomplete="off" pattern="SEND CAMPAIGN"></label><button class="danger">Send reviewed batch</button></form>':note('No delivery available. Check audience and sender settings.'))));
+}
+function campaignPanel(s,f,csrf){
+ return '<details><summary>Segments and email campaigns</summary>'+s.segments.map(({row})=>formStart(csrf,'filter')+segmentFields(row.filters)+'<button class="secondary">'+esc(row.name)+'</button></form>').join('')+formStart(csrf,'segment')+segmentFields(f)+'<label>Save current filters as a segment<input name="segmentName" required maxlength="80"></label><button>Save segment</button></form>'+s.campaigns.map(({row})=>formStart(csrf,'draft')+field('campaign',row.id)+'<button class="secondary">'+esc(row.subject)+' · '+esc(date(row.created))+'</button></form>').join('')+formStart(csrf,'preview')+segmentFields(f)+'<h3>Compose for the applied filters</h3><p>Only confirmed opt-ins with unique addresses qualify. Apply filters before composing.</p>'+select('eventId','Campaign event',s.events.filter(e=>e.eventId!==LEGACY_EVENT).map(e=>[e.eventId,e.name]))+'<label>Subject<input name="subject" maxlength="140" required></label><label>Plain text message<textarea name="message" rows="5" maxlength="5000" required></textarea></label><button>Save and preview audience</button></form></details>';
+}
+
 function directory(s,f,csrf){
  const matched=filterProfiles(s.profiles,f),offset=Math.min(Math.max(0,Number.isSafeInteger(Number(f.offset))?Number(f.offset):0),Math.max(0,Math.floor((matched.length-1)/PAGE_SIZE)*PAGE_SIZE));
  const value=s.profiles.reduce((n,p)=>n+p.value.cents,0),unresolved=s.profiles.reduce((n,p)=>n+p.value.unresolved,0);
  const statuses=[...new Set(s.profiles.map(p=>p.status))];
- const filters='<form class="panel" method="post" action="'+PATH+'">'+field('csrf',csrf)+'<div class="filters"><label>Search name, email, phone, ID or Instagram <input type="search" name="q" maxlength="200" value="'+esc(f.q||'')+'"></label>'+select('status','Account status',[['','All'],...statuses.map(x=>[x,x])],f.status)+select('realm','Realm',[['','All'],...s.events.map(e=>[e.eventId,e.name])],f.realm)+select('activity','Participation',[['','Any'],['applied','Applied'],['invited','Invited'],['ticket','Active ticket'],['attended','Verified attendance']],f.activity)+select('activation','Activation',[['','All'],['yes','Recorded'],['no','Not recorded']],f.activation)+select('social','Instagram',[['','All'],['yes','Provided'],['no','Not provided']],f.social)+select('duplicate','Possible duplicates',[['','All'],['yes','Shared contact']],f.duplicate)+'<label>Minimum lifetime spend (USD)<input type="number" min="0" step="0.01" name="min" value="'+esc(f.min||'')+'"></label></div><button name="action" value="filter">Apply filters</button><button class="secondary" name="action" value="export">Export matching users CSV</button> <a href="'+PATH+'">Clear filters</a></form>';
+ const filters='<form class="panel" method="post" action="'+PATH+'">'+field('csrf',csrf)+'<div class="filters"><label>Search name, email, phone, ID or Instagram <input type="search" name="q" maxlength="200" value="'+esc(f.q||'')+'"></label>'+select('status','Account status',[['','All'],...statuses.map(x=>[x,x])],f.status)+select('realm','Realm',[['','All'],...s.events.map(e=>[e.eventId,e.name])],f.realm)+select('activity','Participation',[['','Any'],['applied','Applied'],['invited','Invited'],['ticket','Active ticket'],['attended','Verified attendance']],f.activity)+select('activation','Activation',[['','All'],['yes','Recorded'],['no','Not recorded']],f.activation)+select('social','Instagram',[['','All'],['yes','Provided'],['no','Not provided']],f.social)+select('duplicate','Possible duplicates',[['','All'],['yes','Shared contact']],f.duplicate)+'<label>Tag<input name="tag" maxlength="48" value="'+esc(f.tag||'')+'"></label><label>Minimum lifetime spend (USD)<input type="number" min="0" step="0.01" name="min" value="'+esc(f.min||'')+'"></label></div><button name="action" value="filter">Apply filters</button><button class="secondary" name="action" value="export">Export matching users CSV</button> <a href="'+PATH+'">Clear filters</a></form>';
  const listRows=matched.slice(offset,offset+PAGE_SIZE).map(p=>['<a href="'+esc(userLink(p.id))+'"><strong>'+esc(p.name)+'</strong></a><br><span class="muted">'+esc(p.id)+'</span>',esc(p.email)+'<br>'+esc(p.phone),esc(p.status)+(p.duplicates.length?' <span class="tag">Review duplicate</span>':''),socials(p),esc(s.missing.includes('payments')?'Unavailable':money(p.value.cents))+(p.value.unresolved?' <span class="tag">Review</span>':''),esc(p.realms.filter(r=>r.attended).length+' verified'),'<a href="'+esc(userLink(p.id))+'">View profile</a>']);
  let nav='';
- for(const [next,label] of [[offset-PAGE_SIZE,'Previous'],[offset+PAGE_SIZE,'Next']])if(next>=0&&next<matched.length)nav+=formStart(csrf,'filter')+Object.entries(f).filter(([k])=>['q','status','realm','activity','activation','social','duplicate','min'].includes(k)).map(([k,v])=>field(k,v)).join('')+field('offset',next)+'<button class="secondary">'+label+'</button></form>';
- return '<p class="muted">All registered Passport identities. Select a person for their connected records and protected actions.</p>'+coverage(s)+'<div class="tiles">'+tile('Passport records',s.profiles.length)+tile('Active identities',s.profiles.filter(p=>p.status==='active').length)+tile('Active admission holders',s.profiles.filter(p=>p.realms.some(r=>r.ticket)).length)+tile('Activation recorded',s.profiles.filter(p=>p.activation).length)+tile('Recorded live net spend',s.missing.includes('payments')?'Unavailable':money(value))+tile('Payments requiring review',unresolved)+'</div><p class="muted">Spend is recorded live USD receipts less settled refunds; sandbox, comps, unresolved orders and off-platform historical sales are excluded. Not a Stripe settlement statement.</p><section><h2>Realm participation</h2>'+safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],s.events.map(e=>[e.name,...['applied','invited','ticket','attended'].map(k=>s.profiles.filter(p=>p.realms.some(r=>r.id===e.eventId&&r[k])).length)]))+'</section>'+filters+'<p role="status">'+matched.length+' matching Passport records'+(matched.length?' · showing '+(offset+1)+'–'+Math.min(offset+PAGE_SIZE,matched.length):'')+'</p>'+(listRows.length?table(['User','Contact','Status','Instagram','Lifetime value','Attendance','Profile'],listRows):'<p>No matching users.</p>')+'<div class="actions">'+nav+'</div>';
+ for(const [next,label] of [[offset-PAGE_SIZE,'Previous'],[offset+PAGE_SIZE,'Next']])if(next>=0&&next<matched.length)nav+=formStart(csrf,'filter')+Object.entries(f).filter(([k])=>['q','status','realm','activity','activation','social','duplicate','min','tag'].includes(k)).map(([k,v])=>field(k,v)).join('')+field('offset',next)+'<button class="secondary">'+label+'</button></form>';
+ return '<p class="muted">All registered Passport identities. Select a person for their connected records and protected actions.</p>'+coverage(s)+'<div class="tiles">'+tile('Passport records',s.profiles.length)+tile('Active identities',s.profiles.filter(p=>p.status==='active').length)+tile('Active admission holders',s.profiles.filter(p=>p.realms.some(r=>r.ticket)).length)+tile('Activation recorded',s.profiles.filter(p=>p.activation).length)+tile('Recorded live net spend',s.missing.includes('payments')?'Unavailable':money(value))+tile('Payments requiring review',unresolved)+'</div><p class="muted">Spend is recorded live USD receipts less settled refunds; sandbox, comps, unresolved orders and off-platform historical sales are excluded. Not a Stripe settlement statement.</p><section><h2>Realm participation</h2>'+safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],s.events.map(e=>[e.name,...['applied','invited','ticket','attended'].map(k=>s.profiles.filter(p=>p.realms.some(r=>r.id===e.eventId&&r[k])).length)]))+'</section>'+filters+campaignPanel(s,f,csrf)+'<p role="status">'+matched.length+' matching Passport records'+(matched.length?' · showing '+(offset+1)+'–'+Math.min(offset+PAGE_SIZE,matched.length):'')+'</p>'+(listRows.length?table(['User','Contact','Status','Instagram','Lifetime value','Attendance','Profile'],listRows):'<p>No matching users.</p>')+'<div class="actions">'+nav+'</div>';
 }
 function section(title,body){return '<section><h2>'+esc(title)+'</h2>'+body+'</section>';}
 function recordTable(records,cols){return safeTable(cols.map(x=>x[0]),records.map(r=>cols.map(([_,key])=>typeof key==='function'?key(r):r[key]??'—')));}
@@ -87,7 +170,7 @@ async function profile(p,s,csrf,message=''){
  const appDetail=[...p.applications,...p.history].map(r=>'<details><summary>'+esc(r.eventId||'NOCTURNE archive')+' · '+esc(r.status)+' · submitted responses</summary><dl>'+[['Why attend',r.whyAttend||r.whyNocturne],['Community',r.community],['Group',r.groupNames]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('')+'</dl></details>').join('');
  const tickets=p.tickets.length?table(['Realm','Ticket','Status','Issued','Manage'],p.tickets.map(r=>[esc(r.eventId),esc(r.ticketId),esc(r.status),esc(date(r.issuedAt)),'<a href="'+esc(operationsLink(r,'tickets',r.ticketId))+'">Manage ticket</a> · <a href="'+esc(operationsLink(r,'addons',r.ticketId))+'">Add-ons</a>'])):'<p>No linked tickets.</p>';
  const invites=p.invitations.length?table(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
- return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
+ return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
 }
 const reasonOk=r=>typeof r==='string'&&r.trim().length>=8&&r.length<=500;
 export default async req=>{
@@ -101,12 +184,13 @@ export default async req=>{
   if(req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site')return page('<p>Same-origin request required.</p>',403);
   try{b=Object.fromEntries((await req.formData()).entries());}catch{return page('<p>Invalid form.</p>',400);}
   if(!validToken(b.csrf,csrf))return page('<p>Session verification failed.</p>',403);
-  if(!['filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
-  if(['edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
+  if(!['crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
+  if(['crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
  }
  try{
   const s=await snapshot(),id=b.user||url.searchParams.get('user'),p=s.profiles.find(x=>x.id===id);
   if(id&&!p)return page('<p>No matching Passport.</p><a href="'+PATH+'">All users</a>',404);
+  if(['crm','segment','draft','preview','send'].includes(b.action))return await crmAction(b,s,p,csrf);
   if(b.action==='export'){
    const matched=filterProfiles(s.profiles,b);
    if(s.missing.includes('addresses')||s.missing.includes('payments'))return page(note('Export blocked: login addresses or payment records are unavailable. Resolve the reported sources first.')+directory(s,b,csrf),409);
