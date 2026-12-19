@@ -30,7 +30,7 @@ const post=(values,origin='https://enterwildones.com')=>handler(new Request(url,
 test('authorization, no-store and production only',async()=>{
  assert.equal((await get('','')).status,401);
  globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await get()).status,403);globalThis.Netlify.context.deploy.context='production';
- const response=await get();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);assert.match(response.headers.get('content-security-policy'), /script-src https:\/\/enterwildones\.com\/assets\/js\/admin-sidebar\.js;/);assert.doesNotMatch(response.headers.get('content-security-policy'),/unsafe-eval/);assert.match(await response.text(),/&lt;script&gt;alert/);
+ const response=await get();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);assert.match(response.headers.get('content-security-policy'), /script-src https:\/\/enterwildones\.com\/assets\/js\/admin-sidebar\.js https:\/\/enterwildones\.com\/assets\/js\/crm-studio\.js;/);assert.doesNotMatch(response.headers.get('content-security-policy'),/unsafe-eval/);assert.match(await response.text(),/&lt;script&gt;alert/);
 });
 test('profile, protected edit and export are authenticated and versioned',async()=>{
  const r=await get('?user=usr_fixture');assert.equal(r.status,200);const html=await r.text();assert.match(html,/Update|UPDATE PROFILE/);assert.doesNotMatch(html,/<script>alert/);

@@ -172,6 +172,10 @@ export async function updateDeliveryEvent(event) {
   if (!getEvent(eventId)) return { ignored: true };
   const old = await store.get(index.recordKey, { type: 'json' }).catch(() => null);
   const incomingAt = String(event.created_at || new Date().toISOString());
+  const observedType=type.slice('email.'.length);
+  if(old?.kind==='crm_campaign'&&['delivered','opened','clicked','bounced','complained','suppressed'].includes(observedType)){
+    await store.setJSON(eventKey(eventId,'campaign-event/'+sha256(index.recordKey)+'/'+observedType),{recordKey:index.recordKey,observedType,recipientHash:old.recipientHash},{onlyIfNew:true});
+  }
   if (old?.lastEventAt && Date.parse(old.lastEventAt) > Date.parse(incomingAt))
     return { ignored: true, stale: true };
   const status = type.slice('email.'.length);

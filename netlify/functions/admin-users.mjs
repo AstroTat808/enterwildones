@@ -1,3 +1,4 @@
+import {loyalty,design,render,scheduleTime} from './_crm-studio.mjs';
 import {birthday,trend} from './_crm-engagement.mjs';
 import {randomUUID} from 'node:crypto';
 import {tags,address,digest,eligible,unsubscribeToken} from './_crm-policy.mjs';
@@ -27,9 +28,9 @@ const date=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('en-US',
 const field=(name,value)=>'<input type="hidden" name="'+esc(name)+'" value="'+esc(value)+'">';
 const token=s=>createHmac('sha256',s).update('wildones:user-management:v1').digest('hex');
 const validToken=(v,t)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)&&timingSafeEqual(Buffer.from(v,'hex'),Buffer.from(t,'hex'));
-const headers={'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src data:; script-src https://enterwildones.com/assets/js/admin-sidebar.js; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+const headers={'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src https://enterwildones.com/assets/js/admin-sidebar.js https://enterwildones.com/assets/js/crm-studio.js; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const css=`.trend{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;margin:10px 0;font-variant-numeric:tabular-nums}body{margin:0;background:#100d08;color:#fffaf0;font:16px/1.5 system-ui}main{max-width:1280px;margin:auto;padding:24px}a{color:#eed19a;text-underline-offset:.2em}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:1rem 0}.muted{color:#c7bca9}section,form.panel{border:1px solid #69563b;border-radius:12px;padding:18px;margin:18px 0;background:#19150e}.tiles,.filters,.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.tile{border:1px solid #69563b;padding:14px;border-radius:8px}.tile strong{display:block;font-size:1.5rem}.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:12px;border-bottom:1px solid #564732;vertical-align:top;overflow-wrap:anywhere}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;box-sizing:border-box;border-radius:5px;padding:9px}input,select,textarea{width:100%;border:1px solid #88724f;background:#100d08;color:#fffaf0}button{cursor:pointer;border:1px solid #e8c78b;background:#e8c78b;color:#17110a;margin:8px 6px 4px 0}button.secondary{background:transparent;color:#e8c78b}button.danger{background:#782c30;color:#fff;border-color:#ae6064}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:3px}dd{margin:0 0 12px;overflow-wrap:anywhere}dt{color:#c7bca9}details{margin:10px 0}summary{cursor:pointer}.notice{border-left:4px solid #e8c78b;padding:12px;background:#272013}.bad{color:#ffb8b8}.tag{display:inline-block;border:1px solid #786442;border-radius:20px;padding:2px 8px;margin:2px;font-size:.85rem}.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}pre{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:600px){main{padding:12px}section,form.panel{padding:12px}td,th{padding:8px}} `+adminDirectoryStyles;
-function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1>'+body+'</main></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 async function list(name,prefix=''){
  const store=blobStore(name),out=[];
  for await(const page of store.list({prefix,paginate:true})){
@@ -55,13 +56,15 @@ export async function snapshot(){
  const result=buildProfiles(data,events);
  const crm=data.crm||[],docs=new Map(crm.map(x=>[x.key,x.row])),links=new Map((data.links||[]).map(x=>[x.key,x.row.links]));
  for(const p of result.profiles){
+  p.loyalty=missing.some(k=>['tickets','payments','checkins','legacy'].includes(k))||p.value.unresolved?null:loyalty(p,events);
   p.staff=docs.get('staff/'+p.id);p.crm=docs.get('profile/'+p.id)||{tags:[],notes:[],revision:''};
   p.links=Object.fromEntries(Object.entries(links.get(p.id)||{}).filter(([k,v])=>['website','instagram','facebook','tiktok','spotify','soundcloud'].includes(k)&&typeof v==='string'&&/^https:\/\//i.test(v)));
  }
  const blocked=new Set((data.optouts||[]).map(x=>x.key));
  for(const {row} of data.emails||[])if(['bounced','suppressed','complained','failed'].includes(row.status))blocked.add(row.recipientHash);
+ for(const {row} of data.emails||[])if(['bounced','complained','suppressed'].includes(row.observedType)&&row.recipientHash)blocked.add(row.recipientHash);
  const deliveries=crm.filter(x=>x.key.startsWith('delivery/'));
- return {...result,events,missing,blocked,deliveries,sent:new Set(deliveries.map(x=>x.key.slice(9))),segments:crm.filter(x=>x.key.startsWith('segment/')),campaigns:crm.filter(x=>x.key.startsWith('campaign/'))};
+ return {...result,mail:data.emails||[],events,missing,blocked,deliveries,sent:new Set(deliveries.map(x=>x.key.slice(9))),segments:crm.filter(x=>x.key.startsWith('segment/')),campaigns:crm.filter(x=>x.key.startsWith('campaign/'))};
 }
 const select=(name,label,options,current='')=>'<label>'+esc(label)+'<select name="'+esc(name)+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const table=(head,items)=>'<div class="table"><table><thead><tr>'+head.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+items.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -75,7 +78,7 @@ const note=s=>'<p class="notice" role="status">'+esc(s)+'</p>';
 function coverage(s){return (s.missing.length?note('Partial data: '+s.missing.join(', ')+'. Missing sources are not counted as verified zeroes.'):'')+(s.ambiguous?note(s.ambiguous+' records could not be safely linked to a unique Passport. Review identity records; no automatic reassignment.'):'')+(s.unlinkedHistorical?'<p class="muted">'+s.unlinkedHistorical+' historical requests are not linked to a Passport. <a href="/admin/community">Review the original archive.</a></p>':'');}
 const crmStore=()=>blobStore('wildones-crm-v1');
 const crmGet=key=>crmStore().getWithMetadata(key,{type:'json',consistency:'strong'});
-const filterKeys=['q','status','realm','activity','activation','social','duplicate','min','tag','service'];
+const filterKeys=['q','status','realm','activity','activation','social','duplicate','min','tag','service','tier'];
 const segment=b=>Object.fromEntries(filterKeys.map(k=>[k,String(b[k]||'').slice(0,200)]));
 const segmentFields=b=>Object.entries(segment(b)).map(([k,v])=>field(k,v)).join('');
 const stamp=()=>new Date().toISOString();
@@ -130,6 +133,58 @@ function teamPanel(p,csrf){
  formStart(csrf,'crm',p.id)+field('revision',p.crm.revision||'')+'<label>Tags, separated by commas<input name="tags" maxlength="1200" value="'+esc(p.crm.tags.join(', '))+'"></label><label>Add an internal note<textarea name="note" rows="3" maxlength="2000"></textarea></label><button>Save tags and note</button></form>'+
  safeTable(['Recorded','Internal note'],p.crm.notes.map(x=>[date(x.at),x.text])));
 }
+const studio='<div id="studio"><input type="hidden" name="design"><div class="columns"><div><label>Brand theme<select id="theme"><option value="gold">First Light · invitation</option><option value="violet">Night · announcement</option><option value="ocean">Balance · thank you</option></select></label><button type="button" id="applyTemplate">Load template</button><p>Drag headings to reorder or use Up and Down. Use {{name}} for the guest’s preferred name.</p><div id="blocks"></div><label>New block<select id="kind"><option value="heading">Heading</option><option value="paragraph">Text</option><option value="passport">Passport button</option><option value="events">Realms button</option><option value="divider">Divider</option></select></label><button type="button" id="insert">Add block</button></div><div><h3>Preview · sample guest</h3><div id="mailView" style="padding:24px;background:#100f15;overflow-wrap:anywhere"></div></div></div></div>';
+function getAudience(s,draft){
+ const members=eligible(filterProfiles(s.profiles,draft.filters),s.profiles,s.blocked);
+ const current=new Map(members.map(p=>[p.id,p]));
+ const pending=draft.targets.filter(t=>current.has(t.id)&&digest(address(current.get(t.id)))===t.hash&&!s.sent.has(draft.id+'/'+t.hash));
+ return {current,pending};
+}
+function performance(s,draft){
+ const keys=new Set(draft.targets.map(t=>draft.eventId+'/send/'+digest('crm-'+draft.id+'-'+t.hash)));
+ const rows=s.mail.filter(x=>keys.has(x.key)).map(x=>x.row);
+ const observed=new Set(s.mail.filter(x=>x.row.observedType).map(x=>x.row.recordKey+'/'+x.row.observedType));
+ const events=['delivered','opened','clicked','bounced','complained','suppressed'];
+ return '<div class="tiles">'+events.map(k=>tile(k,rows.filter(r=>r.status===k||observed.has(r.recordKey+'/'+k)).length)).join('')+'</div><p>Unique provider events per recipient. Missing tracking events cannot establish whether a guest read the message.</p>';
+}
+function schedulePanel(draft,job,pending,csrf){
+ const current=job?.data;
+ const info=current?note(current.state+' · '+date(new Date(current.due).toISOString())):'';
+ if(current?.state==='scheduled')return info+formStart(csrf,'cancel')+field('campaign',draft.id)+field('version',job.etag)+'<button>Cancel remaining scheduled emails</button></form>';
+ if(!pending.length)return info;
+ return info+formStart(csrf,'schedule')+field('campaign',draft.id)+field('review',digest(JSON.stringify(pending)))+field('version',job?.etag||'')+'<label>Delivery start in Hawaiʻi time<input type="datetime-local" name="when" required></label><p>Up to 25 per five-minute run. Eligibility is rechecked at delivery.</p><label>Type SCHEDULE CAMPAIGN for up to '+pending.length+' guests<input name="confirm" required pattern="SCHEDULE CAMPAIGN"></label><button>Schedule campaign</button></form>';
+}
+export async function runScheduled(s,job){
+ const draft=(await crmGet('campaign/'+job.data.id))?.data;
+ if(!draft)return;
+ const {current,pending}=getAudience(s,draft);
+ const approved=new Set(job.data.hashes);
+ const queue=pending.filter(t=>approved.has(t.hash));
+ const batch=queue.slice(0,25);
+ for(let i=0;i<batch.length;i+=5){
+  const latest=await crmGet('schedule/'+draft.id);
+  if(latest?.etag!==job.etag||latest.data.state!=='scheduled')return;
+  await sendBatch(draft,batch.slice(i,i+5),current);
+ }
+ if(queue.length<=25)await crmStore().setJSON('schedule/'+draft.id,{...job.data,state:'finished'},{onlyIfMatch:job.etag});
+}
+async function sendBatch(draft,batch,current){
+ const store=crmStore(),secret=env('WILDONES_ADMIN_SESSION_SECRET'),footer=env('WILDONES_MARKETING_POSTAL_ADDRESS');
+  return Promise.all(batch.map(async t=>{
+   const key='delivery/'+draft.id+'/'+t.hash;
+   if(!(await store.setJSON(key,{status:'reserved',at:stamp()},{onlyIfNew:true}))?.modified)return 'already reserved';
+   let status='held';
+   try{
+    if(!await blobStore('wildones-crm-optouts').get(t.hash,{type:'json'})){
+     const url=ORIGIN+'/unsubscribe/wildones?token='+unsubscribeToken(secret,t.hash);
+     const person=current.get(t.id),body=draft.layout?render(draft.layout,person.preferredName||person.name,footer,url):{message:draft.message};
+     const result=await trackedEmail({eventId:draft.eventId,kind:'crm_campaign',to:address(current.get(t.id)),subject:draft.subject,html:body.html,text:body.message+'\n\nWild Ones · '+footer+'\nUnsubscribe: '+url,key:'crm-'+draft.id+'-'+t.hash,sourceId:t.id});
+     status=result.sent?'accepted':'review';
+    }
+   }catch{status='review'}
+   await store.setJSON(key,{status,at:stamp()});return status;
+  }));
+}
 async function crmAction(b,s,p,csrf){
  const store=crmStore();
  if(b.action==='crm'){
@@ -149,60 +204,70 @@ async function crmAction(b,s,p,csrf){
   await store.setJSON('segment/'+randomUUID(),{name,filters:segment(b),at:stamp()},{onlyIfNew:true});
   return page(note('Saved dynamic segment.')+back);
  }
+ if(b.action==='cancel'){
+  if(!/^[a-f0-9-]{36}$/.test(b.campaign))return page(back,400);
+  const key='schedule/'+b.campaign,job=await crmGet(key);
+  if(!job||job.etag!==b.version||job.data.state!=='scheduled')return page(note('Reload schedule.')+back,409);
+  await writeAudit({action:'crm.cancel_requested',actor:'admin',targetId:b.campaign,strict:true});
+  if(!(await store.setJSON(key,{...job.data,state:'cancelled'},{onlyIfMatch:job.etag}))?.modified)return page(back,409);
+  return page(note('Cancelled remaining batches. In-flight messages may still arrive.')+back);
+ }
+ if((s.missing.length||!accountSecurityEnabled())&&b.action==='draft'&&/^[a-f0-9-]{36}$/.test(b.campaign)){
+  const job=await crmGet('schedule/'+b.campaign);
+  if(job?.data.state==='scheduled')return page(note('Audience verification unavailable. Delivery is paused.')+schedulePanel({id:b.campaign},job,[],csrf)+back);
+ }
  if(s.missing.length||!accountSecurityEnabled())return page(note('Campaign audience cannot be verified. Check security, consent and data source availability. '+s.missing.join(', '))+back,409);
  const audience=f=>eligible(filterProfiles(s.profiles,f),s.profiles,s.blocked);
  if(b.action==='preview'){
-  const recipients=audience(b),subject=String(b.subject||'').trim(),message=String(b.message||'').trim();
+  let layout;try{layout=design(b.design)}catch{return page(note('Review your blocks. Use 1–20 blocks and up to 4,800 characters.')+back,400)}
+  const recipients=audience(b),subject=String(b.subject||'').trim(),message=layout?render(layout,'Kai','','').message:String(b.message||'').trim();
   if(!subject||subject.length>140||/[\r\n]/.test(subject)||!message||message.length>5000||!s.events.some(e=>e.eventId===b.eventId&&e.eventId!==LEGACY_EVENT))return page(note('Enter a subject, message and current event.')+back,400);
-  const id=randomUUID(),draft={id,subject,message,eventId:b.eventId,filters:segment(b),created:stamp(),targets:recipients.map(x=>({id:x.id,hash:digest(address(x))}))};
+  const id=randomUUID(),draft={id,subject,message,layout,eventId:b.eventId,filters:segment(b),created:stamp(),targets:recipients.map(x=>({id:x.id,hash:digest(address(x))}))};
   if(!(await store.setJSON('campaign/'+id,draft,{onlyIfNew:true}))?.modified)throw Error('Draft failed');
   b.campaign=id;
  }
  if(!/^[a-f0-9-]{36}$/.test(b.campaign||''))return page(back,400);
  const draft=(await crmGet('campaign/'+b.campaign))?.data;
  if(!draft)return page(back,404);
- const current=new Map(audience(draft.filters).map(x=>[x.id,x]));
- const pending=draft.targets.filter(t=>current.has(t.id)&&digest(address(current.get(t.id)))===t.hash&&!s.sent.has(draft.id+'/'+t.hash));
+ const {current,pending}=getAudience(s,draft);
+ const job=await crmGet('schedule/'+draft.id);
  const footer=env('WILDONES_MARKETING_POSTAL_ADDRESS'),secret=env('WILDONES_ADMIN_SESSION_SECRET');
+ if(b.action==='schedule'){
+  let due;try{due=scheduleTime(b.when)}catch{return page(note('Choose a future Hawaiʻi date and time.')+back,400)}
+  if(!secret||!footer||!env('RESEND_API_KEY')||!pending.length||b.confirm!=='SCHEDULE CAMPAIGN'||b.review!==digest(JSON.stringify(pending))||job?.data.state==='scheduled'||(job?.etag||'')!==b.version)return page(note('Check sender configuration and reload the latest audience.')+back,409);
+  await writeAudit({action:'crm.schedule_authorized',actor:'admin',targetType:'campaign',targetId:draft.id,detail:{due,count:pending.length},strict:true});
+  const saved=await store.setJSON('schedule/'+draft.id,{id:draft.id,state:'scheduled',due,hashes:pending.map(t=>t.hash)},job?{onlyIfMatch:job.etag}:{onlyIfNew:true});
+  return page(note(saved?.modified?'Scheduled. Reopen the campaign for delivery status or cancellation.':'Schedule changed. Reopen this campaign.')+back,saved?.modified?200:409);
+ }
  if(b.action==='send'){
+  if(job?.data.state==='scheduled')return page(note('Cancel scheduled delivery before sending manually.')+back,409);
   if(!footer||!secret||!env('RESEND_API_KEY')||b.confirm!=='SEND CAMPAIGN'||b.review!==digest(JSON.stringify(pending)))return page(note('Delivery blocked. Verify the current audience, sender configuration and confirmation.')+back,409);
   const batch=pending.slice(0,5);
   await writeAudit({action:'crm.batch_authorized',actor:'admin',targetType:'campaign',targetId:draft.id,detail:{count:batch.length},strict:true});
-  const results=await Promise.all(batch.map(async t=>{
-   const key='delivery/'+draft.id+'/'+t.hash;
-   if(!(await store.setJSON(key,{status:'reserved',at:stamp()},{onlyIfNew:true}))?.modified)return 'already reserved';
-   let status='held';
-   try{
-    if(!await blobStore('wildones-crm-optouts').get(t.hash,{type:'json'})){
-     const url=ORIGIN+'/unsubscribe/wildones?token='+unsubscribeToken(secret,t.hash);
-     const result=await trackedEmail({eventId:draft.eventId,kind:'crm_campaign',to:address(current.get(t.id)),subject:draft.subject,text:draft.message+'\n\nWild Ones · '+footer+'\nUnsubscribe: '+url,key:'crm-'+draft.id+'-'+t.hash,sourceId:t.id});
-     status=result.sent?'accepted':'review';
-    }
-   }catch{status='review'}
-   await store.setJSON(key,{status,at:stamp()});return status;
-  }));
+  const results=await sendBatch(draft,batch,current);
   return page(note('Batch results — '+results.join(', '))+formStart(csrf,'draft')+field('campaign',draft.id)+'<button>Review remaining audience</button></form>'+back);
  }
  const states=s.deliveries.filter(x=>x.key.startsWith('delivery/'+draft.id+'/')).map(x=>x.row.status);
- return page(back+section('Campaign review','<h3>'+esc(draft.subject)+'</h3><pre>'+esc(draft.message)+'</pre><p>Wild Ones · '+esc(footer||'Postal address missing')+' · Individual unsubscribe link</p>'+note(draft.targets.length+' original recipients · '+pending.length+' currently eligible and unsent · '+states.filter(x=>x==='accepted').length+' accepted · '+states.filter(x=>x!=='accepted').length+' held or need review')+safeTable(['Next recipients','Address'],pending.slice(0,5).map(t=>[current.get(t.id).name,current.get(t.id).email]))+(pending.length&&footer&&env('RESEND_API_KEY')?formStart(csrf,'send')+field('campaign',draft.id)+field('review',digest(JSON.stringify(pending)))+'<label>Type SEND CAMPAIGN to deliver the next '+Math.min(5,pending.length)+' emails<input required name="confirm" autocomplete="off" pattern="SEND CAMPAIGN"></label><button class="danger">Send reviewed batch</button></form>':note('No delivery available. Check audience and sender settings.'))));
+ return page(back+section('Campaign review',performance(s,draft)+schedulePanel(draft,job,pending,csrf)+'<h3>'+esc(draft.subject)+'</h3><pre>'+esc(draft.message)+'</pre><p>Wild Ones · '+esc(footer||'Postal address missing')+' · Individual unsubscribe link</p>'+note(draft.targets.length+' original recipients · '+pending.length+' currently eligible and unsent · '+states.filter(x=>x==='accepted').length+' accepted · '+states.filter(x=>x!=='accepted').length+' held or need review')+safeTable(['Next recipients','Address'],pending.slice(0,5).map(t=>[current.get(t.id).name,current.get(t.id).email]))+(job?.data.state!=='scheduled'&&pending.length&&footer&&env('RESEND_API_KEY')?formStart(csrf,'send')+field('campaign',draft.id)+field('review',digest(JSON.stringify(pending)))+'<label>Type SEND CAMPAIGN to deliver the next '+Math.min(5,pending.length)+' emails<input required name="confirm" autocomplete="off" pattern="SEND CAMPAIGN"></label><button class="danger">Send reviewed batch</button></form>':note('No delivery available. Check audience and sender settings.'))));
 }
 function campaignPanel(s,f,csrf){
- return '<details><summary>Segments and email campaigns</summary>'+s.segments.map(({row})=>formStart(csrf,'filter')+segmentFields(row.filters)+'<button class="secondary">'+esc(row.name)+'</button></form>').join('')+formStart(csrf,'segment')+segmentFields(f)+'<label>Save current filters as a segment<input name="segmentName" required maxlength="80"></label><button>Save segment</button></form>'+s.campaigns.map(({row})=>formStart(csrf,'draft')+field('campaign',row.id)+'<button class="secondary">'+esc(row.subject)+' · '+esc(date(row.created))+'</button></form>').join('')+formStart(csrf,'preview')+segmentFields(f)+'<h3>Compose for the applied filters</h3><p>Only confirmed opt-ins with unique addresses qualify. Apply filters before composing.</p>'+select('eventId','Campaign event',s.events.filter(e=>e.eventId!==LEGACY_EVENT).map(e=>[e.eventId,e.name]))+'<label>Subject<input name="subject" maxlength="140" required></label><label>Plain text message<textarea name="message" rows="5" maxlength="5000" required></textarea></label><button>Save and preview audience</button></form></details>';
+ return '<details><summary>Segments and email campaigns</summary>'+s.segments.map(({row})=>formStart(csrf,'filter')+segmentFields(row.filters)+'<button class="secondary">'+esc(row.name)+'</button></form>').join('')+formStart(csrf,'segment')+segmentFields(f)+'<label>Save current filters as a segment<input name="segmentName" required maxlength="80"></label><button>Save segment</button></form>'+s.campaigns.map(({row})=>formStart(csrf,'draft')+field('campaign',row.id)+'<button class="secondary">'+esc(row.subject)+' · '+esc(date(row.created))+'</button></form>').join('')+formStart(csrf,'preview')+segmentFields(f)+'<h3>Compose for the applied filters</h3><p>Only confirmed opt-ins with unique addresses qualify. Apply filters before composing.</p>'+select('eventId','Campaign event',s.events.filter(e=>e.eventId!==LEGACY_EVENT).map(e=>[e.eventId,e.name]))+'<label>Subject<input name="subject" maxlength="140" required></label>'+studio+'<button>Save and preview audience</button></form></details>';
 }
 
 function directory(s,f,csrf){
- const matched=filterProfiles(s.profiles,f),offset=Math.min(Math.max(0,Number.isSafeInteger(Number(f.offset))?Number(f.offset):0),Math.max(0,Math.floor((matched.length-1)/PAGE_SIZE)*PAGE_SIZE));
+ const matched=filterProfiles(s.profiles,f).sort((a,b)=>(b.loyalty?.score??-1)-(a.loyalty?.score??-1)),offset=Math.min(Math.max(0,Number.isSafeInteger(Number(f.offset))?Number(f.offset):0),Math.max(0,Math.floor((matched.length-1)/PAGE_SIZE)*PAGE_SIZE));
  const value=s.profiles.reduce((n,p)=>n+p.value.cents,0),unresolved=s.profiles.reduce((n,p)=>n+p.value.unresolved,0);
  const statuses=[...new Set(s.profiles.map(p=>p.status))];
- const filters='<form class="panel" method="post" action="'+PATH+'">'+field('csrf',csrf)+'<div class="filters"><label>Search name, email, phone, ID or Instagram <input type="search" name="q" maxlength="200" value="'+esc(f.q||'')+'"></label>'+select('status','Account status',[['','All'],...statuses.map(x=>[x,x])],f.status)+select('realm','Realm',[['','All'],...s.events.map(e=>[e.eventId,e.name])],f.realm)+select('activity','Participation',[['','Any'],['applied','Applied'],['invited','Invited'],['ticket','Active ticket'],['attended','Verified attendance']],f.activity)+select('activation','Activation',[['','All'],['yes','Recorded'],['no','Not recorded']],f.activation)+select('social','Instagram',[['','All'],['yes','Provided'],['no','Not provided']],f.social)+select('duplicate','Possible duplicates',[['','All'],['yes','Shared contact']],f.duplicate)+''+select('service','Guest service',[['','All'],['vip','VIP'],['blocked','Blocked'],['alert','Staff alert']],f.service)+'<label>Tag<input name="tag" maxlength="48" value="'+esc(f.tag||'')+'"></label><label>Minimum lifetime spend (USD)<input type="number" min="0" step="0.01" name="min" value="'+esc(f.min||'')+'"></label></div><button name="action" value="filter">Apply filters</button><button class="secondary" name="action" value="export">Export matching users CSV</button> <a href="'+PATH+'">Clear filters</a></form>';
- const listRows=matched.slice(offset,offset+PAGE_SIZE).map(p=>['<a href="'+esc(userLink(p.id))+'"><strong>'+esc(p.name)+'</strong></a><br><span class="muted">'+esc(p.id)+'</span>',esc(p.email)+'<br>'+esc(p.phone),esc(p.status)+(p.staff?.blocked?' · Blocked':'')+(p.staff?.vip?' · VIP':'')+(p.staff?.alert?' · Staff alert':'')+(p.duplicates.length?' <span class="tag">Review duplicate</span>':''),socials(p),esc(s.missing.includes('payments')?'Unavailable':money(p.value.cents))+(p.value.unresolved?' <span class="tag">Review</span>':''),esc(p.realms.filter(r=>r.attended).length+' verified'),'<a href="'+esc(userLink(p.id))+'">View profile</a>']);
+ const filters='<form class="panel" method="post" action="'+PATH+'">'+field('csrf',csrf)+'<div class="filters"><label>Search name, email, phone, ID or Instagram <input type="search" name="q" maxlength="200" value="'+esc(f.q||'')+'"></label>'+select('status','Account status',[['','All'],...statuses.map(x=>[x,x])],f.status)+select('realm','Realm',[['','All'],...s.events.map(e=>[e.eventId,e.name])],f.realm)+select('activity','Participation',[['','Any'],['applied','Applied'],['invited','Invited'],['ticket','Active ticket'],['attended','Verified attendance']],f.activity)+select('activation','Activation',[['','All'],['yes','Recorded'],['no','Not recorded']],f.activation)+select('social','Instagram',[['','All'],['yes','Provided'],['no','Not provided']],f.social)+select('duplicate','Possible duplicates',[['','All'],['yes','Shared contact']],f.duplicate)+''+select('tier','Loyalty tier',[['','All'],...['Champion','Regular','Engaged','Emerging'].map(t=>[t,t])],f.tier)+select('service','Guest service',[['','All'],['vip','VIP'],['blocked','Blocked'],['alert','Staff alert']],f.service)+'<label>Tag<input name="tag" maxlength="48" value="'+esc(f.tag||'')+'"></label><label>Minimum lifetime spend (USD)<input type="number" min="0" step="0.01" name="min" value="'+esc(f.min||'')+'"></label></div><button name="action" value="filter">Apply filters</button><button class="secondary" name="action" value="export">Export matching users CSV</button> <a href="'+PATH+'">Clear filters</a></form>';
+ const listRows=matched.slice(offset,offset+PAGE_SIZE).map(p=>['<a href="'+esc(userLink(p.id))+'"><strong>'+esc(p.name)+'</strong></a><br><span class="muted">'+esc(p.id)+'</span>',esc(p.email)+'<br>'+esc(p.phone),esc(p.status)+(p.staff?.blocked?' · Blocked':'')+(p.staff?.vip?' · VIP':'')+(p.staff?.alert?' · Staff alert':'')+(p.duplicates.length?' <span class="tag">Review duplicate</span>':''),socials(p),esc(p.loyalty?p.loyalty.score+' · '+p.loyalty.tier:'Review'),esc(s.missing.includes('payments')?'Unavailable':money(p.value.cents))+(p.value.unresolved?' <span class="tag">Review</span>':''),esc(p.realms.filter(r=>r.attended).length+' verified'),'<a href="'+esc(userLink(p.id))+'">View profile</a>']);
  let nav='';
- for(const [next,label] of [[offset-PAGE_SIZE,'Previous'],[offset+PAGE_SIZE,'Next']])if(next>=0&&next<matched.length)nav+=formStart(csrf,'filter')+Object.entries(f).filter(([k])=>['q','status','realm','activity','activation','social','duplicate','min','tag','service'].includes(k)).map(([k,v])=>field(k,v)).join('')+field('offset',next)+'<button class="secondary">'+label+'</button></form>';
- return '<p class="muted">All registered Passport identities. Select a person for their connected records and protected actions.</p>'+coverage(s)+'<div class="tiles">'+tile('Passport records',s.profiles.length)+tile('Active identities',s.profiles.filter(p=>p.status==='active').length)+tile('Active admission holders',s.profiles.filter(p=>p.realms.some(r=>r.ticket)).length)+tile('Activation recorded',s.profiles.filter(p=>p.activation).length)+tile('Recorded live net spend',s.missing.includes('payments')?'Unavailable':money(value))+tile('Payments requiring review',unresolved)+'</div><p class="muted">Spend is recorded live USD receipts less settled refunds; sandbox, comps, unresolved orders and off-platform historical sales are excluded. Not a Stripe settlement statement.</p><section><h2>Realm participation</h2>'+safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],s.events.map(e=>[e.name,...['applied','invited','ticket','attended'].map(k=>s.profiles.filter(p=>p.realms.some(r=>r.id===e.eventId&&r[k])).length)]))+'</section>'+filters+charts(s,matched,csrf)+campaignPanel(s,f,csrf)+'<p role="status">'+matched.length+' matching Passport records'+(matched.length?' · showing '+(offset+1)+'–'+Math.min(offset+PAGE_SIZE,matched.length):'')+'</p>'+(listRows.length?table(['User','Contact','Status','Instagram','Lifetime value','Attendance','Profile'],listRows):'<p>No matching users.</p>')+'<div class="actions">'+nav+'</div>';
+ for(const [next,label] of [[offset-PAGE_SIZE,'Previous'],[offset+PAGE_SIZE,'Next']])if(next>=0&&next<matched.length)nav+=formStart(csrf,'filter')+Object.entries(f).filter(([k])=>['q','status','realm','activity','activation','social','duplicate','min','tag','service','tier'].includes(k)).map(([k,v])=>field(k,v)).join('')+field('offset',next)+'<button class="secondary">'+label+'</button></form>';
+ return '<p class="muted">All registered Passport identities. Select a person for their connected records and protected actions.</p>'+coverage(s)+'<div class="tiles">'+tile('Passport records',s.profiles.length)+tile('Active identities',s.profiles.filter(p=>p.status==='active').length)+tile('Active admission holders',s.profiles.filter(p=>p.realms.some(r=>r.ticket)).length)+tile('Activation recorded',s.profiles.filter(p=>p.activation).length)+tile('Recorded live net spend',s.missing.includes('payments')?'Unavailable':money(value))+tile('Payments requiring review',unresolved)+'</div><p class="muted">Spend is recorded live USD receipts less settled refunds; sandbox, comps, unresolved orders and off-platform historical sales are excluded. Not a Stripe settlement statement.</p><section><h2>Realm participation</h2>'+safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],s.events.map(e=>[e.name,...['applied','invited','ticket','attended'].map(k=>s.profiles.filter(p=>p.realms.some(r=>r.id===e.eventId&&r[k])).length)]))+'</section>'+filters+charts(s,matched,csrf)+section('Loyalty ranking','<p>1 point per $10 in net spend (40 max), 10 per verified event (40 max), plus 20, 15, 10 or 5 for the latest purchase or attendance within 30, 90, 180 or 365 days. Champions start at 75, Regular at 50 and Engaged at 20.</p>')+campaignPanel(s,f,csrf)+'<p role="status">'+matched.length+' matching Passport records'+(matched.length?' · showing '+(offset+1)+'–'+Math.min(offset+PAGE_SIZE,matched.length):'')+'</p>'+(listRows.length?table(['User','Contact','Status','Instagram','Loyalty / 100','Lifetime value','Attendance','Profile'],listRows):'<p>No matching users.</p>')+'<div class="actions">'+nav+'</div>';
 }
 function section(title,body){return '<section><h2>'+esc(title)+'</h2>'+body+'</section>';}
 function recordTable(records,cols){return safeTable(cols.map(x=>x[0]),records.map(r=>cols.map(([_,key])=>typeof key==='function'?key(r):r[key]??'—')));}
 async function profile(p,s,csrf,message=''){
+ const member=await blobStore('wildones-member-profile-v1').get(p.id,{type:'json'});
  if(p.staff?.photo){
   const photo=await blobStore('wildones-private-photos').get(p.staff.photo,{type:'json'});
   if(photo?.userId===p.id)p.photo=photo.data;
@@ -220,7 +285,7 @@ async function profile(p,s,csrf,message=''){
  const appDetail=[...p.applications,...p.history].map(r=>'<details><summary>'+esc(r.eventId||'NOCTURNE archive')+' · '+esc(r.status)+' · submitted responses</summary><dl>'+[['Why attend',r.whyAttend||r.whyNocturne],['Community',r.community],['Group',r.groupNames]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('')+'</dl></details>').join('');
  const tickets=p.tickets.length?table(['Realm','Ticket','Status','Issued','Manage'],p.tickets.map(r=>[esc(r.eventId),esc(r.ticketId),esc(r.status),esc(date(r.issuedAt)),'<a href="'+esc(operationsLink(r,'tickets',r.ticketId))+'">Manage ticket</a> · <a href="'+esc(operationsLink(r,'addons',r.ticketId))+'">Add-ons</a>'])):'<p>No linked tickets.</p>';
  const invites=p.invitations.length?table(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
- return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
+ return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+section('Loyalty',p.loyalty?esc(p.loyalty.tier+' · '+p.loyalty.score+'/100 · Spend '+p.loyalty.spend+' · Attendance '+p.loyalty.attendance+' · Recency '+p.loyalty.recent):'Review payment or attendance data')+(member?section('Guest-managed profile',(member.photo?'<img alt="Guest photo" width="112" height="112" src="'+esc(member.photo)+'">':'')+'<p>Birthday · '+esc(member.birthday||'Cleared')+' · Takes precedence over staff entry</p>'):'')+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
 }
 const reasonOk=r=>typeof r==='string'&&r.trim().length>=8&&r.length<=500;
 export default async req=>{
@@ -234,14 +299,14 @@ export default async req=>{
   if(req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site')return page('<p>Same-origin request required.</p>',403);
   try{b=Object.fromEntries((await req.formData()).entries());}catch{return page('<p>Invalid form.</p>',400);}
   if(!validToken(b.csrf,csrf))return page('<p>Session verification failed.</p>',403);
-  if(!['staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
-  if(['staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
+  if(!['schedule','cancel','staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
+  if(['schedule','cancel','staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
  }
  try{
   const s=await snapshot(),id=b.user||url.searchParams.get('user'),p=s.profiles.find(x=>x.id===id);
   if(id&&!p)return page('<p>No matching Passport.</p><a href="'+PATH+'">All users</a>',404);
   if(b.action==='staff')return await saveStaff(b,p,s);
-  if(['staff','crm','segment','draft','preview','send'].includes(b.action))return await crmAction(b,s,p,csrf);
+  if(['schedule','cancel','staff','crm','segment','draft','preview','send'].includes(b.action))return await crmAction(b,s,p,csrf);
   if(b.action==='export'){
    const matched=filterProfiles(s.profiles,b);
    if(s.missing.includes('addresses')||s.missing.includes('payments'))return page(note('Export blocked: login addresses or payment records are unavailable. Resolve the reported sources first.')+directory(s,b,csrf),409);

@@ -85,3 +85,19 @@ test('gate response omits private profile and audit details',()=>{
  assert.deepEqual(gateFlags({vip:true,alert:'Check with host',birthday:'02-28',blocked:false,history:['private']}),{vip:true,alert:'Check with host',blocked:false});
  assert.equal(gateFlags({blocked:true}).blocked,true);assert.throws(()=>gateFlags({blocked:'yes'}));
 });
+import {loyalty,design,render,scheduleTime} from '../netlify/functions/_crm-studio.mjs';
+test('loyalty uses capped net dollars, verified participation and recent activity',()=>{
+ const p={value:{cents:90000},payments:[payment('cs_live_demo',{paidAt:'2027-01-01'})],realms:Array(6).fill({attended:true}),tickets:[],legacy:[]};
+ assert.equal(loyalty(p,[],Date.parse('2027-01-13')).score,100);
+ assert.equal(loyalty({...p,value:{cents:0},payments:[],realms:[]},[],Date.now()).score,0);
+ assert.equal(loyalty({...p,payments:[],realms:[]},[],Date.now()).tier,'Engaged');
+});
+test('campaign renderer escapes personalization, restricts buttons and honors HST',()=>{
+ const doc=design(JSON.stringify({theme:'violet',blocks:[{type:'heading',text:'Aloha {{name}}'},{type:'passport',text:'Open'}]}));
+ const out=render(doc,'<img src=x>','Hawaii','https://example.org');
+ assert.ok(!out.html.includes('<img'));assert.match(out.html,/&lt;img/);assert.match(out.html,/enterwildones.com\/passport/);assert.match(out.html,/Unsubscribe/);
+ assert.throws(()=>design('{"theme":"gold","blocks":[{"type":"javascript","text":"x"}]}'));
+ assert.equal(scheduleTime('2027-01-01T09:00',0),Date.parse('2027-01-01T19:00Z'));
+ assert.throws(()=>scheduleTime('2027-02-30T10:00',0));
+ assert.throws(()=>scheduleTime('2027-02-01T10:00',Date.parse('2027-03-01')));
+});
