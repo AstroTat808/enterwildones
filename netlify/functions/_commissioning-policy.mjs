@@ -7,7 +7,7 @@ export const TEST_SESSION=/^cs_test_[A-Za-z0-9_]+$/;
 export const LIVE_SESSION=/^cs_live_[A-Za-z0-9_]+$/;
 export const TICKET_ID=/^WLD-AUR-TKT-[A-F0-9]{16}$/;
 export const REQUIRED_WORKFLOWS=Object.freeze(['Build Check','Launch Certification','Production visual QA','Release Certification']);
-export const REQUIRED_RELEASE_JOBS=Object.freeze(['Release · Build Check','Release · Production QA Gate','Release · Payment Tests','Release · Launch Readiness','Release · Security Source Audit','Release · Wallet Browser QA','Release · Production Security Smoke','Release · Hosted Browser Matrix','Release Certification']);
+export const REQUIRED_RELEASE_JOBS=Object.freeze(['Release · Build Check','Release · Admin Interface QA','Release · Production QA Gate','Release · Payment Tests','Release · Launch Readiness','Release · Security Source Audit','Release · Wallet Browser QA','Release · Production Security Smoke','Release · Hosted Browser Matrix','Release Certification']);
 export const HOSTED_JOBS=Object.freeze([...['public','transactional','admin'].flatMap(x=>[x+' · chromium',...[0,1,2,3].map(n=>x+' · webkit · shard'+n)]),'staff · chromium','staff · webkit','Production HTTP + security smoke','Production QA Gate']);
 export function exactCommercialTerms(pricing,inventory){
   const phases=pricing?.ticketPhases||[];

@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "label": "AUREVA optimized lockup",
+      "path": "/assets/images/realms/aureva-1200.webp",
+      "width": 1200,
+      "height": 1200,
+      "padding": 5,
+      "file": "site/assets/images/realms/aureva-1200.webp",
+      "kind": "public",
+      "sha256": "faccb0868573280b010fdb4249ebe05a4d5f6382b6f87f4505adbeff2c3dffe1"
+    },
+    {
+      "label": "AUREVA legacy SVG",
+      "path": "/assets/images/realms/aureva.svg",
+      "width": 384,
+      "height": 384,
+      "padding": 1,
+      "file": "site/assets/images/realms/aureva.svg",
+      "kind": "public",
+      "sha256": "ea289cae215ad8678b38b8d4cfbc70cab4199527fb848138f93dbff0257a637b"
+    },
+    {
+      "label": "HALORA optimized lockup",
+      "path": "/assets/images/realms/halora-1200.webp",
+      "width": 1200,
+      "height": 1200,
+      "padding": 5,
+      "file": "site/assets/images/realms/halora-1200.webp",
+      "kind": "public",
+      "sha256": "21afa615a0711f7a947d44d6e49b31121475ec95aaf97e913d1d3c7d8b48a0e2"
+    },
+    {
+      "label": "HALORA legacy SVG",
+      "path": "/assets/images/realms/halora.svg",
+      "width": 384,
+      "height": 384,
+      "padding": 1,
+      "file": "site/assets/images/realms/halora.svg",
+      "kind": "public",
+      "sha256": "f50355e2812abc87ee95975e7687c906544524a9dda6a1d17804fb403049abf6"
+    },
+    {
+      "label": "SUNVEIL optimized lockup",
+      "path": "/assets/images/realms/sunveil-1200.webp",
+      "width": 1200,
+      "height": 1200,
+      "padding": 5,
+      "file": "site/assets/images/realms/sunveil-1200.webp",
+      "kind": "public",
+      "sha256": "544fab8f4d5fb4949bc965de957b6bdbb687f2f2cdd7c3cd8ac2678240a688f1"
+    },
+    {
+      "label": "SUNVEIL legacy SVG",
+      "path": "/assets/images/realms/sunveil.svg",
+      "width": 384,
+      "height": 384,
+      "padding": 1,
+      "file": "site/assets/images/realms/sunveil.svg",
+      "kind": "public",
+      "sha256": "ba0aa610910c85c8b5f3e630062f36532025a33683fad8cf1e3dfb6564ecc130"
+    },
+    {
+      "label": "NOCTURNE optimized lockup",
+      "path": "/assets/images/realms/nocturne-1200.webp",
+      "width": 1200,
+      "height": 1200,
+      "padding": 5,
+      "file": "site/assets/images/realms/nocturne-1200.webp",
+      "kind": "public",
+      "sha256": "a39ec36b46d6ee522012022c7e4cd6147f9beaeadfbd156998ddd07b885353aa"
+    },
+    {
+      "label": "NOCTURNE legacy SVG",
+      "path": "/assets/images/realms/nocturne.svg",
+      "width": 384,
+      "height": 384,
+      "padding": 1,
+      "file": "site/assets/images/realms/nocturne.svg",
+      "kind": "public",
+      "sha256": "89492aa9840d5d1366b5a0c116ed071b611d42d2f83c6114c39af4e58463b952"
+    },
+    {
+      "label": "Four Realms optimized lockup",
+      "path": "/assets/images/realms/enter-wild-ones-1200.webp",
+      "width": 1200,
+      "height": 1200,
+      "padding": 5,
+      "file": "site/assets/images/realms/enter-wild-ones-1200.webp",
+      "kind": "public",
+      "sha256": "8d02bca126f60004e999dbc0d264b37c8e33cc1515617accddd5a8417174e9cf"
+    },
+    {
+      "label": "Four Realms legacy SVG",
+      "path": "/assets/images/realms/enter-wild-ones.svg",
+      "width": 512,
+      "height": 512,
+      "padding": 1,
+      "file": "site/assets/images/realms/enter-wild-ones.svg",
+      "kind": "public",
+      "sha256": "2a4f61501d89f615438b6f0ad0a341fd50409f0f57056114031d88103f138d6e"
+    },
+    {
+      "label": "Shared header emblem",
+      "path": "/assets/images/realms/enter-wild-ones-emblem.svg",
+      "width": 960,
+      "height": 735,
+      "padding": 4,
+      "file": "site/assets/images/realms/enter-wild-ones-emblem.svg",
+      "kind": "public",
+      "sha256": "2f9e931b675e7c36ed2aa7cd05957b83eba6d309f5361165291979087e1ff400"
+    },
+    {
+      "label": "Transactional email logo",
+      "path": "/assets/images/brand/enter-wild-ones-email.png",
+      "width": 540,
+      "height": 150,
+      "padding": 1,
+      "file": "site/assets/images/brand/enter-wild-ones-email.png",
+      "kind": "public",
+      "sha256": "8100dd458c744a7ee2d1b0777e561b80e1ea94941c98d7437405446d3ee2e426"
+    },
+    {
+      "label": "Browser favicon",
+      "path": "/favicon.svg",
+      "width": 64,
+      "height": 64,
+      "padding": 0,
+      "file": "site/favicon.svg",
+      "kind": "public",
+      "sha256": "3eb39a90f50755e231740bedecfb4ae5ee011beca27a552fd731f7312ae61e4d"
+    },
+    {
+      "label": "AUREVA social preview",
+      "path": "/assets/images/social/aureva-og.svg",
+      "width": 1200,
+      "height": 630,
+      "padding": 0,
+      "file": "site/assets/images/social/aureva-og.svg",
+      "kind": "public",
+      "sha256": "b5f37fc393738fa00cdb436fe6a3a8881c296af4be0d976a5ddc002a7c7e07e5"
+    },
+    {
+      "label": "HALORA social preview",
+      "path": "/assets/images/social/halora-og.svg",
+      "width": 1200,
+      "height": 630,
+      "padding": 0,
+      "file": "site/assets/images/social/halora-og.svg",
+      "kind": "public",
+      "sha256": "c1554e12013456fbaf5179205f36d9d23c8a0151b9c8c6aedb41fd0f86fa676d"
+    },
+    {
+      "label": "SUNVEIL social preview",
+      "path": "/assets/images/social/sunveil-og.svg",
+      "width": 1200,
+      "height": 630,
+      "padding": 0,
+      "file": "site/assets/images/social/sunveil-og.svg",
+      "kind": "public",
+      "sha256": "8b173049b5ab308180a6e8c62f78f637ce142680059c93c684e54cf06b8dabac"
+    },
+    {
+      "label": "NOCTURNE social preview",
+      "path": "/assets/images/social/nocturne-og.svg",
+      "width": 1200,
+      "height": 630,
+      "padding": 0,
+      "file": "site/assets/images/social/nocturne-og.svg",
+      "kind": "public",
+      "sha256": "f85fe71ac2abfc2b35fabed0d8967ad3e8db9693c396f38d6eea5749b70d9273"
+    },
+    {
+      "label": "Four Realms social preview",
+      "path": "/assets/images/social/enter-wild-ones-og.svg",
+      "width": 1200,
+      "height": 630,
+      "padding": 0,
+      "file": "site/assets/images/social/enter-wild-ones-og.svg",
+      "kind": "public",
+      "sha256": "d570d42be7a3d1d5c6e4183e93cae03c8a8930a50f109db18ae73754eeb9e14e"
+    },
+    {
+      "label": "Wallet icon.png",
+      "name": "icon.png",
+      "width": 29,
+      "height": 29,
+      "file": "netlify/functions/wallet-assets/icon.png",
+      "kind": "wallet",
+      "padding": 0,
+      "sha256": "ed621705a80617df0a46d4c1e2ff7a5d8ad65848c61127db3e3a1762da4ca18a"
+    },
+    {
+      "label": "Wallet icon@2x.png",
+      "name": "icon@2x.png",
+      "width": 58,
+      "height": 58,
+      "file": "netlify/functions/wallet-assets/icon@2x.png",
+      "kind": "wallet",
+      "padding": 0,
+      "sha256": "e8d52603fc2809142cf7992a5d37db95c6f63d8d2fbf9a2789eb3eacce8164fe"
+    },
+    {
+      "label": "Wallet icon@3x.png",
+      "name": "icon@3x.png",
+      "width": 87,
+      "height": 87,
+      "file": "netlify/functions/wallet-assets/icon@3x.png",
+      "kind": "wallet",
+      "padding": 0,
+      "sha256": "0f0f2ff471cfd58bd2d88a7605aacdb064fc86de63f16ac822c44c9ff77551f7"
+    },
+    {
+      "label": "Wallet logo.png",
+      "name": "logo.png",
+      "width": 180,
+      "height": 50,
+      "file": "netlify/functions/wallet-assets/logo.png",
+      "kind": "wallet",
+      "padding": 1,
+      "sha256": "da7c54540849ebe126041d227428ce97381454ff0eb10f224f40120941447e32"
+    },
+    {
+      "label": "Wallet logo@2x.png",
+      "name": "logo@2x.png",
+      "width": 360,
+      "height": 100,
+      "file": "netlify/functions/wallet-assets/logo@2x.png",
+      "kind": "wallet",
+      "padding": 1,
+      "sha256": "cbdc2e69a0113a0429c2278eae92e59d6f60d7e7091d1b97744412e23896858f"
+    },
+    {
+      "label": "Wallet logo@3x.png",
+      "name": "logo@3x.png",
+      "width": 540,
+      "height": 150,
+      "file": "netlify/functions/wallet-assets/logo@3x.png",
+      "kind": "wallet",
+      "padding": 1,
+      "sha256": "8100dd458c744a7ee2d1b0777e561b80e1ea94941c98d7437405446d3ee2e426"
+    }
+  ]
+}

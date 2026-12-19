@@ -11,25 +11,80 @@
   let pageActive=true,signingOut=false;
   const api=()=>window.turnstile&&typeof window.turnstile.render==='function'?window.turnstile:null;
 
-  async function security(){
-    if(securityPromise)return securityPromise;
-    securityPromise=(async()=>{
+  let settingsData=null,settingsOpen=false,settingsVerifyReady=false,settingsWidget=null,settingsBusy=false,passwordBusy=false,verificationBusy=false;
+  let turnstileReadyPromise=null;
+  async function turnstileReady(){
+    if(turnstileReadyPromise)return turnstileReadyPromise;
+    turnstileReadyPromise=(async()=>{
       const r=await fetch('/api/passport/config'),d=await r.json();
       q('#passwordLoginControls').hidden=d.passwordEnabled!==true;
       if(!r.ok||!d.turnstileSiteKey)throw new Error('Passport sign-in is not configured yet.');
       if(!api())await new Promise((resolve,reject)=>{
-        const s=document.createElement('script');
-        s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;
-        s.onload=()=>api()?resolve():reject(new Error('Security verification could not initialize.'));
-        s.onerror=()=>reject(new Error('Security verification could not load. Please refresh.'));
-        document.head.append(s);
+        const script=document.createElement('script');
+        script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.defer=true;
+        script.onload=()=>api()?resolve():reject(new Error('Security verification could not initialize.'));
+        script.onerror=()=>reject(new Error('Security verification could not load. Please refresh.'));
+        document.head.append(script);
       });
-      // At narrow widths, the 300px widget would exceed the Passport panel.
-      // Cloudflare's compact widget keeps verification fully visible and usable.
-      const availableWidth=q('#passport-turnstile-widget').getBoundingClientRect().width;
-      widget=api().render('#passport-turnstile-widget',{sitekey:d.turnstileSiteKey,action:'passport_login',theme:'dark',size:Math.min(availableWidth,Math.max(0,document.documentElement.clientWidth-40))<300?'compact':'normal'});
+      return d;
     })();
-    return securityPromise;
+    try{return await turnstileReadyPromise;}catch(error){turnstileReadyPromise=null;throw error;}
+  }
+  function renderSecurity(target,config){
+    const availableWidth=q(target).getBoundingClientRect().width;
+    return api().render(target,{sitekey:config.turnstileSiteKey,action:'passport_login',theme:'dark',size:Math.min(availableWidth,Math.max(0,document.documentElement.clientWidth-40))<300?'compact':'normal'});
+  }
+  async function security(){
+    if(securityPromise)return securityPromise;
+    securityPromise=(async()=>{widget=renderSecurity('#passport-turnstile-widget',await turnstileReady());})();
+    try{return await securityPromise;}catch(error){securityPromise=null;throw error;}
+  }
+
+  function resetEmailSettings(){
+    q('#settingsEmailCodes').hidden=q('#settingsEmailCodes').disabled=true;
+    q('#settingsSendCodes').hidden=false;
+    q('#settingsNewEmail').readOnly=false;
+    for(const selector of ['#settingsNewEmail','#settingsCurrentCode','#settingsNewCode'])q(selector).value='';
+    q('#settingsEmailStatus').textContent='';
+  }
+  function closeSettings(focus=true){
+    settingsOpen=false;settingsVerifyReady=false;
+    q('#passportSettings').hidden=true;q('#passportCredentialView').hidden=false;
+    q('#passportSettingsOpen').setAttribute('aria-expanded','false');
+    q('#passwordVerifyForm').hidden=true;
+    if(settingsWidget!==null&&api()){api().reset(settingsWidget);}
+    resetEmailSettings();q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
+    q('#passwordEnrollStatus').textContent='';
+    if(settingsData)syncSettings(settingsData);
+    if(focus)q('#passportSettingsOpen').focus();
+  }
+  function syncSettings(data){
+    settingsData=data;
+    q('#emailSettingsCard').hidden=data.emailSettings!==true;
+    q('#settingsCurrentEmail').textContent=data.user.email||'Unavailable';
+    const enabled=data.passwordEnabled===true, fresh=enabled&&data.passwordEnrollmentAvailable===true;
+    const configured=data.passwordSet===true, unknown=data.passwordSet!==true&&data.passwordSet!==false;
+    q('#settingsPasswordState').textContent=!enabled?'Email sign-in only':configured?'Password created':unknown?'Password status unavailable':'No password created';
+    q('#settingsPasswordHelp').textContent=!enabled?'Password sign-in is not enabled. Your secure email sign-in remains available.':fresh?'Your email is verified for this session. Choose a password with 15–128 characters.':(configured?'To change your password,':'To create a password,')+' first verify your sign-in email with a fresh one-time link.';
+    q('#passwordEnroll').hidden=!fresh;
+    q('#settingsVerifyPassword').hidden=!enabled||fresh||settingsVerifyReady;
+    if(!enabled||fresh){q('#passwordVerifyForm').hidden=true;settingsVerifyReady=false;}
+    q('#settingsSavePassword').textContent=configured?'Change password':'Create password';
+    q('#settingsVerifyPassword').textContent=configured?'Verify email to change password':'Verify email to set password';
+    if(!fresh){q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';}
+  }
+  function openSettings(){
+    if(!settingsData)return;
+    syncSettings(settingsData);settingsOpen=true;
+    q('#passportCredentialView').hidden=true;q('#passportSettings').hidden=false;
+    q('#passportSettingsOpen').setAttribute('aria-expanded','true');
+    q('#passportSettingsTitle').focus();
+    q('#passportSettings').scrollIntoView?.({block:'start'});
+  }
+  function returnFromVerification(data){
+    try{if(data.passwordEnrollmentAvailable===true&&sessionStorage.getItem('wildones-passport-settings-return')==='1'){
+      sessionStorage.removeItem('wildones-passport-settings-return');openSettings();
+    }}catch{}
   }
 
   async function openPurchase(eventSlug,button){
@@ -351,17 +406,17 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable});
+    const snapshot=JSON.stringify({user:d.user,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;
     // An unchanged response must not replace controls or disturb keyboard focus.
     if(snapshot===renderedSnapshot)return;
     const focused=focusedCredentialAction();
-    if(activeUserId&&userId!==activeUserId)selectedRealm='cycle';
+    if(activeUserId&&userId!==activeUserId){selectedRealm='cycle';closeSettings(false);settingsData=null;}
     activeUserId=userId;
     records=d.realms;member=d.membership||null;
-    q('#passwordEnroll').hidden=d.passwordEnrollmentAvailable!==true;
+    syncSettings(d);
     const endorsementForm=q('#endorsementForm'),endorsementEvent=q('#endorsementEvent');
     const openEvents=d.realms.filter(r=>r.event.ticketSalesOpen&&Date.parse(r.event.startsAt)>Date.now());
     const canEndorse=Boolean(member?.complete&&member.rewards?.endorsements?.some(r=>r.state==='available'||r.state==='reserved')&&openEvents.length);
@@ -374,25 +429,7 @@
     renderedSnapshot=snapshot;
     detectCompletionTransitions(activeUserId);
     login.hidden=true;account.hidden=false;
-    if(d.emailSettings&&!q('#changeLoginEmail')){
-      const settings=document.createElement('details');settings.id='changeLoginEmail';
-      settings.innerHTML='<summary>Account settings · Change email</summary><p></p><form><label>New sign-in email <input type="email" name="email" autocomplete="off" required></label><button type="submit">Send verification codes</button><fieldset hidden disabled><label>Current inbox code <input name="current" inputmode="numeric" pattern="[0-9]{8}" required></label><label>New inbox code <input name="next" inputmode="numeric" pattern="[0-9]{8}" required></label><button type="submit">Confirm email change</button><button type="button">Start over</button></fieldset><p role="status"></p></form>';
-      settings.querySelector('p').textContent='Signed in as '+d.user.email+'. Changing your login signs out existing sessions. Historical event records stay unchanged.';
-      account.append(settings);
-      const form=settings.querySelector('form'),fields=form.querySelector('fieldset'),start=form.querySelector('button'),notice=form.querySelector('p');
-      form.querySelector('button[type=button]').onclick=()=>{fields.hidden=fields.disabled=true;start.hidden=false;form.elements.email.readOnly=false;form.reset();notice.textContent='';};
-      form.onsubmit=async e=>{
-        e.preventDefault();const button=e.submitter||start;button.disabled=true;
-        try{
-          const action=fields.disabled?'request':'confirm';
-          const response=await fetch('/api/passport/change-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...Object.fromEntries(new FormData(form))})});
-          const result=await response.json();notice.textContent=result.message||result.error;
-          if(!response.ok)return;
-          if(action==='request'){fields.hidden=fields.disabled=false;start.hidden=true;form.elements.email.readOnly=true;form.elements.current.focus();}
-          else{form.reset();location.replace('/passport');}
-        }catch{notice.textContent='Refresh to check your account before retrying.';}finally{button.disabled=false;}
-      };
-    }
+    returnFromVerification(d);
     q('#welcome').textContent='Welcome, '+(d.user.preferredName||d.user.fullName||'Wild One')+'.';
     updateCycle(d.cycle);
     updateLoyalty(d.loyalty);
@@ -407,7 +444,7 @@
     restoreCredentialFocus(focused);
   }
 
-  function clearAccount(){q('#changeLoginEmail')?.remove();
+  function clearAccount(){closeSettings(false);settingsData=null;try{sessionStorage.removeItem('wildones-passport-settings-return');}catch{}
     try{localStorage.removeItem('wildones-wallet-offline-v1');}catch{}
     q('#endorsementForm').hidden=true;q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;
     q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
@@ -479,11 +516,81 @@
     try{await security();const token=widget!==null&&api()?api().getResponse(widget):'';if(!token)throw Error('Complete the security verification.');const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',email:email.value,password:password.value,turnstileToken:token})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed.');location.reload();}
     catch(err){status.textContent=err.message||'Sign-in failed.';}finally{password.value='';button.disabled=false;q('#send').disabled=false;if(api()&&widget!==null)api().reset(widget);}
   });
+  q('#passportSettingsOpen').addEventListener('click',openSettings);
+  q('#passportSettingsBack').addEventListener('click',()=>{if(!settingsBusy&&!passwordBusy&&!verificationBusy)closeSettings();});
+  q('#settingsResetEmail').addEventListener('click',()=>{if(!settingsBusy){resetEmailSettings();q('#settingsNewEmail').focus();}});
+  q('#changeLoginEmail').addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(settingsBusy||!settingsData||settingsData.emailSettings!==true)return;
+    const form=e.currentTarget;
+    if(!form.reportValidity())return;
+    const fields=q('#settingsEmailCodes'),action=fields.disabled?'request':'confirm',notice=q('#settingsEmailStatus');
+    const email=q('#settingsNewEmail').value.trim(),current=q('#settingsCurrentCode'),next=q('#settingsNewCode');
+    if(action==='request'&&email.toLowerCase()===String(settingsData.user.email||'').toLowerCase()){notice.textContent='Enter a different email address.';return;}
+    const body=action==='request'?{action,email}:{action,email,current:current.value,next:next.value};
+    const controls=['#settingsSendCodes','#settingsConfirmEmail','#settingsResetEmail','#passportSettingsBack'].map(q);
+    settingsBusy=true;controls.forEach(x=>x.disabled=true);
+    notice.textContent=action==='request'?'Sending verification codes…':'Verifying both codes…';
+    try{
+      const r=await fetch('/api/passport/change-email',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();
+      if(!r.ok)throw Error(d.error||'Email could not be changed.');
+      if(action==='request'){
+        fields.hidden=fields.disabled=false;q('#settingsSendCodes').hidden=true;q('#settingsNewEmail').readOnly=true;
+        notice.textContent=d.message||'Check both inboxes.';current.focus();
+      }else{
+        // API clears the verified session and invalidates old login-address versions.
+        signingOut=true;stopRefresh(true);clearAccount();signingOut=false;
+        q('#email').value=email;status.textContent='Email changed. Sign in using your new address.';
+        await security();q('#email').focus();
+      }
+    }catch(error){notice.textContent=error.message||'Refresh your Passport before retrying.';}
+    finally{settingsBusy=false;controls.forEach(x=>x.disabled=false);if(action==='confirm'){current.value='';next.value='';}}
+  });
+  q('#settingsVerifyPassword').addEventListener('click',async()=>{
+    if(!settingsData?.passwordEnabled||verificationBusy)return;
+    const button=q('#settingsVerifyPassword'),msg=q('#passwordEnrollStatus');
+    button.disabled=true;verificationBusy=true;
+    try{
+      settingsVerifyReady=true;q('#passwordVerifyForm').hidden=false;button.hidden=true;
+      const config=await turnstileReady();
+      if(config.passwordEnabled!==true)throw Error('Password sign-in is not available.');
+      if(settingsWidget===null)settingsWidget=renderSecurity('#passwordVerifyWidget',config);
+      msg.textContent='Complete security verification, then send your link.';
+      q('#passwordVerifySend').focus();
+    }catch(error){settingsVerifyReady=false;q('#passwordVerifyForm').hidden=true;button.hidden=false;msg.textContent=error.message;}
+    finally{verificationBusy=false;button.disabled=false;}
+  });
+  q('#passwordVerifyForm').addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(verificationBusy||!settingsData?.passwordEnabled)return;
+    const button=q('#passwordVerifySend'),msg=q('#passwordEnrollStatus'),email=settingsData.user.email;
+    verificationBusy=true;button.disabled=true;q('#passportSettingsBack').disabled=true;
+    try{
+      const token=settingsWidget!==null&&api()?api().getResponse(settingsWidget):'';
+      if(!token)throw Error('Complete the security verification first.');
+      const r=await fetch('/api/passport/request',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,turnstileToken:token})}),d=await r.json();
+      if(!r.ok)throw Error(d.error||'Verification link could not be requested.');
+      try{sessionStorage.setItem('wildones-passport-settings-return','1');}catch{}
+      msg.textContent='Check your current inbox. Open the one-time sign-in link, then return to Passport Settings to set your password.';
+    }catch(error){msg.textContent=error.message;}
+    finally{verificationBusy=false;button.disabled=false;q('#passportSettingsBack').disabled=false;if(settingsWidget!==null&&api())api().reset(settingsWidget);}
+  });
   q('#passwordEnroll').addEventListener('submit',async e=>{
-    e.preventDefault();const form=e.currentTarget,button=form.querySelector('button'),a=q('#newPassportPassword'),b=q('#confirmPassportPassword'),msg=q('#passwordEnrollStatus');
-    if(a.value!==b.value){msg.textContent='Passwords do not match.';return;}button.disabled=true;
-    try{const r=await fetch('/api/passport/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'enroll',password:a.value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Password could not be saved.');msg.textContent='Password saved. You can now sign in without an email link.';button.textContent='Password saved';}
-    catch(err){msg.textContent=err.message;button.disabled=false;}finally{a.value='';b.value='';}
+    e.preventDefault();
+    if(passwordBusy||!settingsData?.passwordEnabled||!settingsData.passwordEnrollmentAvailable)return;
+    const form=e.currentTarget,button=q('#settingsSavePassword'),a=q('#newPassportPassword'),b=q('#confirmPassportPassword'),msg=q('#passwordEnrollStatus');
+    if(!form.reportValidity())return;
+    if(a.value!==b.value){msg.textContent='Passwords do not match.';b.focus();return;}
+    passwordBusy=true;button.disabled=true;q('#passportSettingsBack').disabled=true;
+    msg.textContent='Saving your password…';
+    try{
+      const r=await fetch('/api/passport/password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'enroll',password:a.value})}),d=await r.json();
+      if(!r.ok)throw Error(d.error||'Password could not be saved.');
+      syncSettings({...settingsData,passwordSet:true,passwordEnrollmentAvailable:false});
+      msg.textContent='Password saved. You can sign in using your email and password.';
+      renderedSnapshot='';await load();
+    }catch(error){msg.textContent=error.message||'Password could not be saved.';}
+    finally{a.value='';b.value='';passwordBusy=false;button.disabled=false;q('#passportSettingsBack').disabled=false;}
   });
   q('#endorsementForm').addEventListener('submit',async e=>{
     e.preventDefault();const b=e.currentTarget.querySelector('button'),msg=q('#endorsementStatus');b.disabled=true;

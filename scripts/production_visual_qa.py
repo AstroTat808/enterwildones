@@ -164,7 +164,7 @@ def fixtures(page,state):
  elif state=="command":
   page.route("**/api/admin/readiness*",lambda r:fulfill(r,READINESS)); page.route("**/api/admin/auth",lambda r:fulfill(r,{"authenticated":True}))
  elif state=="check-in": page.route("**/api/check-in",lambda r:fulfill(r,{"event":REALMS[0]}))
- elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"event":REALMS[0]}))
+ elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"authenticated":True,"event":REALMS[0]}))
 
 def same_origin(url):
  return urlparse(url).netloc==urlparse(BASE).netloc
@@ -748,7 +748,9 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-state-checks suite={suite} case={case.name} viewport={vp} failures={len(checks)}",flush=True)
      if not images_ready:checks.append("visible images did not finish decoding within 10 seconds")
      if browser_name=="webkit":print(f"WEBKIT_STAGE before-dom-menu suite={suite} case={case.name} viewport={vp}",flush=True)
-     audit=dom(page);menu=mobile_menu(page,w,browser_name)
+     audit=dom(page)
+     audit["buttonGeometry"]=page.evaluate((Path(__file__).with_name("button_geometry.js")).read_text(encoding="utf-8"))
+     menu=mobile_menu(page,w,browser_name)
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-dom-menu suite={suite} case={case.name} viewport={vp} menu={menu}",flush=True)
      rep.update(audit);rep.update({"pageErrors":errors,"consoleErrors":console,"requestFailures":reqfail,"assetFailures":assetfail,"stateFailures":checks,"mobileMenuOk":menu})
      rep["failed"]=any([rep["status"]>=400,errors,console,reqfail,assetfail,audit["overflow"],audit["dups"],audit["unlabeled"],audit["unnamed"],audit["broken"],audit["missingAlt"],not audit["title"],not audit["h1"],audit["text"]<20,checks,menu is False])
@@ -819,7 +821,10 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
  expected=len(groups)*len(cases)+1
  if len(results)!=expected: raise RuntimeError(f"Missing browser cases: expected {expected}, got {len(results)}")
- failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results)},indent=2))
+ button_findings=[f for r in results for f in r.get("buttonGeometry",{}).get("findings",[])]
+ button_counts={severity:sum(f["severity"]==severity for f in button_findings) for severity in ("high","review")}
+ if button_counts["high"]:print(f'::warning::Live button geometry scan reported {button_counts["high"]} high-priority findings; inspect report.json.')
+ failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results),"buttonGeometryFindings":button_counts},indent=2))
  if failures:print(json.dumps(failures[:12],indent=2))
  return 1 if failures else 0
 
