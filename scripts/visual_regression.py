@@ -519,6 +519,23 @@ def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
         if case["name"]=="passport-auth-desktop" or case in PASSPORT_PURCHASE_CASES:
           page.evaluate("document.fonts.ready")
           page.locator(".passport-card-logo").evaluate_all("async images => { await Promise.all(images.map(image => image.decode())); }")
+        if case["path"] == "/passport" and page.locator("#account").is_visible():
+          wallet = page.locator('.passport-member-main a[href="/wallet/"]')
+          assert wallet.is_visible(), "Passport Wallet action is missing"
+          metrics = wallet.evaluate("""e => {
+            const range = document.createRange(); range.selectNodeContents(e);
+            const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+            const host = e.parentElement.getBoundingClientRect();
+            const logout = document.querySelector('#logout').getBoundingClientRect();
+            return {height:box.height, width:box.width, hostWidth:host.width,
+              lines:range.getClientRects().length, within:
+                text.left >= box.left && text.right <= box.right &&
+                box.left >= host.left-1 && box.right <= host.right+1,
+              separated:box.bottom <= logout.top+1 || box.right <= logout.left+1};
+          }""")
+          assert metrics["height"] >= 48 and metrics["lines"] == 1 and metrics["within"] and metrics["separated"], f"Wallet action geometry: {metrics}"
+          if w <= 980:
+            assert abs(metrics["width"] - metrics["hostWidth"]) <= 1, f"Wallet must span the mobile member card: {metrics}"
         if not case.get("preserve_scroll") and not case.get("target"):
           page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
           page.wait_for_timeout(140)

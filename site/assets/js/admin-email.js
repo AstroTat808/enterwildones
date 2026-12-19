@@ -1,17 +1,23 @@
 const el = (id) => document.getElementById(id);
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const status = el('emailStatus');
+let generation = 0;
 async function refresh() {
+  const run = ++generation;
+  el('emailRows').replaceChildren();
+  el('emailSummary').replaceChildren();
   status.textContent = 'Loading verified email activity…';
   const eventId = el('emailEvent').value;
   try {
     const response = await fetch('/api/admin/email-health?eventId=' + encodeURIComponent(eventId), { credentials: 'same-origin', cache: 'no-store' });
+    if (run !== generation) return;
     if (response.status === 401) {
       el('emailPanel').classList.add('hidden');
       el('loginNote').classList.remove('hidden');
       return;
     }
     const data = await response.json();
+    if (run !== generation) return;
     if (!response.ok) throw new Error(data.error || 'Unable to load email health');
     el('loginNote').classList.add('hidden');
     el('emailPanel').classList.remove('hidden');
@@ -29,7 +35,7 @@ async function refresh() {
       (m.error ? '<span>' + escape(m.error) + '</span>' : '') + '</div></article>'
     ).join('') : '<div class="empty-state">No messages have been tracked for this realm yet.</div>';
     status.textContent = 'Showing ' + data.messages.length + ' recent events. Delivery is confirmed only for messages marked delivered.';
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) { if (run === generation) { el('emailPanel').classList.remove('hidden'); status.textContent = 'Email health unavailable. Refresh to retry. ' + error.message; } }
 }
 el('emailEvent').addEventListener('change', refresh);
 el('emailRefresh').addEventListener('click', refresh);

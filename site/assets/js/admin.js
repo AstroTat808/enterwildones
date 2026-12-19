@@ -12,6 +12,7 @@ const statusFilter=document.getElementById('adminStatusFilter');
 const empty=document.getElementById('adminEmpty');
 const visibleCount=document.getElementById('adminVisibleCount');
 
+let generation=0,actionPending=false;
 const uiState={applications:[],selectedId:null,event:null,events:[]};
 
 function esc(v=''){return String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
@@ -27,12 +28,18 @@ function contactLink(label,href){return `<a href="${esc(href)}"${/^https:/i.test
 function state(){return fetch('/api/admin/auth').then(r=>r.json().catch(()=>({}))).then(d=>d.authenticated===true);}
 
 async function login(){
+  const submit=loginForm.querySelector('button[type=submit]');
+  if(submit?.disabled)return;
+  if(submit)submit.disabled=true;
   loginStatus.textContent='Authenticating...';
+  try{
   const r=await fetch('/api/admin/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:adminKey.value})});
   const d=await r.json().catch(()=>({}));
   if(!r.ok){loginStatus.textContent=d.error||'Authentication failed.';adminKey.focus();adminKey.select();return;}
   loginStatus.textContent='';
+  adminKey.value='';
   await enter();
+  }catch{loginStatus.textContent='Authentication unavailable. Check your connection and retry.';}finally{if(submit)submit.disabled=false;}
 }
 
 async function enter(){
@@ -111,11 +118,17 @@ function renderDetail(){
 }
 
 async function load(id){
+  const run=++generation;
   clearMsg();
+  uiState.applications=[];
+  counts([]);
+  renderDetail();
+  try{
   list.innerHTML='<div class="admin-loading">Loading passage requests…</div>';
   const r=await fetch(`/api/admin/applications${id?`?eventId=${encodeURIComponent(id)}`:''}`);
-  if(r.status===401){location.reload();return;}
   const d=await r.json().catch(()=>({}));
+  if(run!==generation)return;
+  if(r.status===401){location.reload();return;}
   if(!r.ok){list.innerHTML=`<div class="notice error">${esc(d.error||'Could not load applications.')}</div>`;return;}
   uiState.applications=d.applications||[];
   uiState.event=d.event;
@@ -127,37 +140,38 @@ async function load(id){
   if(!uiState.selectedId||!uiState.applications.some(a=>a.applicationId===uiState.selectedId))uiState.selectedId=uiState.applications[0]?.applicationId||null;
   renderList();
   renderDetail();
+  }catch{if(run===generation)list.innerHTML='<div class="notice error">Applications unavailable. Refresh to retry.</div>';}
 }
 
 async function act(button){
   const a=uiState.applications.find(x=>x.applicationId===uiState.selectedId);
-  if(!a)return;
-  button.disabled=true;
+  if(!a||actionPending||eventSelect.value!==uiState.event?.eventId)return;
+  actionPending=true;
+  const eventId=eventSelect.value;
+  eventSelect.disabled=true;
+  detail.querySelectorAll('[data-action]').forEach(b=>b.disabled=true);
   try{
-    const r=await fetch('/api/admin/applications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:eventSelect.value,applicationId:a.applicationId,action:button.dataset.action,maxTickets:detail.querySelector('[data-max]')?.value||1})});
+    const r=await fetch('/api/admin/applications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId,applicationId:a.applicationId,action:button.dataset.action,maxTickets:detail.querySelector('[data-max]')?.value||1})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||'Application update failed.');
+    await load(eventId);
     if(d.invite){
-      const x=detail.querySelector('[data-result]');
-      x.classList.remove('hidden');
-      const delivery=d.email?.sent?'EMAIL SENT':'EMAIL NOT CONFIRMED';
-      x.innerHTML=`ONE-TIME INVITE: <strong>${esc(d.invite.code)}</strong><br>Expires: ${esc(formatDateTime(d.invite.expiresAt))}<br>${delivery}${d.email?.error?`: ${esc(d.email.error)}`:''}`;
-      msg(d.email?.sent?'Invitation generated and emailed.':'Invitation generated, but email delivery failed. Copy the code now and keep Launch Control RED until delivery is verified.',d.email?.sent?'success':'error');
-      await load(eventSelect.value);
+      const delivery=d.email?.sent?'Email sent.':'Email delivery not confirmed. Copy the code now.';
+      msg('One-time invitation: '+d.invite.code+' · Expires '+formatDateTime(d.invite.expiresAt)+' · '+delivery,d.email?.sent?'success':'error');
     }else{
       msg('Application updated.','success');
-      await load(eventSelect.value);
     }
-  }catch(e){msg(e.message,'error');button.disabled=false;}
+  }catch(e){msg(e.message||'Update unconfirmed. Refresh the application before retrying.','error');}
+  finally{actionPending=false;eventSelect.disabled=false;detail.querySelectorAll('[data-action]').forEach(b=>b.disabled=false);}
 }
 
 loginForm.addEventListener('submit',e=>{e.preventDefault();if(!adminKey.value.trim()){loginStatus.textContent='Enter the admin key.';adminKey.focus();return;}login();});
 eventSelect.addEventListener('change',()=>{if(eventSelect.value==='archive'){eventSelect.value=uiState.event?.eventId||eventSelect.options[0].value;location.assign('/admin/community');return;}uiState.selectedId=null;load(eventSelect.value);});
-document.getElementById('refreshButton').addEventListener('click',()=>load(eventSelect.value));
-document.getElementById('logoutLink').addEventListener('click',async e=>{e.preventDefault();await fetch('/api/admin/auth',{method:'DELETE'});location.reload();});
+document.getElementById('refreshButton').addEventListener('click',()=>{if(!actionPending)load(eventSelect.value);});
+document.getElementById('logoutLink').addEventListener('click',async e=>{e.preventDefault();try{const r=await fetch('/api/admin/auth',{method:'DELETE'});if(r.ok)location.reload();else msg('Sign-out unconfirmed. Retry before leaving the device unattended.','error');}catch{msg('Sign-out unavailable. Check the connection.','error');}});
 searchInput.addEventListener('input',renderList);
 statusFilter.addEventListener('change',renderList);
 list.addEventListener('click',e=>{const row=e.target.closest('[data-select-id]');if(!row)return;uiState.selectedId=row.dataset.selectId;renderList();renderDetail();});
 detail.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)act(b);});
 
-(async()=>{if(await state())await enter();})();
+(async()=>{try{if(await state())await enter();}catch{loginStatus.textContent='Session could not be verified. Check the connection.';}})();

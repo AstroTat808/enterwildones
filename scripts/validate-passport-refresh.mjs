@@ -24,7 +24,7 @@ purchased.realms[0].entitlements=[{addonType:'drink_package',status:'active'},{a
 // lifecycle events and returned account data drive the tests; no client state
 // or private functions are exported for the harness.
 function harness(initial=invited){
-  let now=1_000_000,timerId=0,server=clone(initial),getOverride=null,deleteOverride=null,reloads=0;
+  let now=1_000_000,timerId=0,server=clone(initial),getOverride=null,deleteOverride=null,mutationOverride=null,reloads=0;
   const timers=new Map(),requests=[],storage=new Map(),nodes=new Map();
   const handlers=()=>({listeners:new Map(),addEventListener(type,callback){
     if(!this.listeners.has(type))this.listeners.set(type,[]);
@@ -80,11 +80,14 @@ function harness(initial=invited){
     closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
     focus(){document.activeElement=this;}
     getBoundingClientRect(){return {width:390};}
+    reportValidity(){return true;}
+    scrollIntoView(){}
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
+  nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
     querySelector:selector=>nodes.get(selector)||null,createElement:tag=>new Element(tag),
     body:new Element('body'),head:new Element('head')};
@@ -97,7 +100,11 @@ function harness(initial=invited){
   const response=(data,status=200)=>({ok:status>=200&&status<300,status,json:async()=>clone(data)});
   const fetch=async(url,options={})=>{
     requests.push({url,...options});
-    if(url==='/api/passport/config')return response({turnstileSiteKey:'test-sitekey'});
+    if(url==='/api/passport/config')return response({turnstileSiteKey:'test-sitekey',passwordEnabled:server.passwordEnabled===true});
+    if(['/api/passport/change-email','/api/passport/password','/api/passport/request'].includes(url)){
+      assert.equal(options.method,'POST');assert.equal(options.credentials,'same-origin');
+      return mutationOverride?mutationOverride(url,JSON.parse(options.body)):response({error:'Unconfigured test mutation'},503);
+    }
     if(url==='/api/passport/ticket-access'){
       assert.equal(options.method,'POST');
       return response({nextUrl:'/ticket-access?event=aureva'});
@@ -119,11 +126,12 @@ function harness(initial=invited){
   runInNewContext(client,{window,document,location,fetch,AbortController,Promise,console,
     Date:class extends Date{static now(){return now;}},
     localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
+    sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     requestAnimationFrame:callback=>callback(),matchMedia:()=>({matches:true}),
     setTimeout:(callback,delay)=>{const id=++timerId;timers.set(id,{callback,at:now+delay});return id;},
     clearTimeout:id=>timers.delete(id)});
   return {document,window,nodes,requests,timers,navigations,settle,advance,response,
-    setServer:value=>{server=clone(value);},setGet:value=>{getOverride=value;},setDelete:value=>{deleteOverride=value;},
+    setServer:value=>{server=clone(value);},setGet:value=>{getOverride=value;},setDelete:value=>{deleteOverride=value;},setMutation:value=>{mutationOverride=value;},
     get calls(){return requests.filter(x=>x.url==='/api/passport'&&!x.method).length;},
     get reloads(){return reloads;},get cards(){return nodes.get('#realms');},
     get selected(){return nodes.get('#realmFilter').children.find(x=>x.attributes['aria-pressed']==='true')?.dataset.realm;}
@@ -284,3 +292,45 @@ function harness(initial=invited){
 }
 
 console.log('Passport refresh: verified payment transition, delayed issuance, filter/focus retention, lifecycle deduplication, bounded polling, timeout recovery, expired sessions and stale-response sign-out safety.');
+
+{
+  const initial={...clone(invited),emailSettings:true,passwordEnabled:true,passwordSet:false,passwordEnrollmentAvailable:false};
+  initial.user.email='current@example.invalid';
+  const h=harness(initial);await h.settle();
+  const n=id=>h.nodes.get('#'+id);
+  n('passportSettingsOpen').click();await h.settle();
+  assert.equal(n('passportSettings').hidden,false);assert.equal(n('passportCredentialView').hidden,true);
+  assert.equal(n('settingsCurrentEmail').textContent,'current@example.invalid');
+  assert.equal(n('settingsPasswordState').textContent,'No password created');assert.equal(n('passwordEnroll').hidden,true);
+  h.setMutation((url,body)=>{
+    assert.equal(url,'/api/passport/change-email');
+    assert.deepEqual(body,{action:'request',email:'new@example.invalid'});
+    return h.response({message:'Check both inboxes.'});
+  });
+  n('settingsNewEmail').value='new@example.invalid';
+  n('changeLoginEmail').emit('submit',{preventDefault(){}});await h.settle();
+  assert.equal(n('settingsEmailCodes').hidden,false);assert.equal(n('settingsNewEmail').readOnly,true);
+  assert.equal(n('settingsEmailStatus').textContent,'Check both inboxes.');
+  const count=h.requests.length;n('settingsResetEmail').click();
+  assert.equal(n('settingsEmailCodes').disabled,true);assert.equal(n('settingsNewEmail').value,'');
+  assert.equal(h.requests.length,count,'Start over must not send another email.');
+  n('settingsVerifyPassword').click();await h.settle();
+  assert.equal(n('passwordVerifyForm').hidden,false);
+  h.setMutation((url,body)=>{assert.equal(url,'/api/passport/request');assert.deepEqual(body,{email:'current@example.invalid',turnstileToken:'test-token'});return h.response({ok:true});});
+  n('passwordVerifyForm').emit('submit',{preventDefault(){}});await h.settle();
+  assert.match(n('passwordEnrollStatus').textContent,/Check your current inbox/);
+  const verified={...initial,passwordEnrollmentAvailable:true};
+  h.setServer(verified);await h.advance(5000);
+  assert.equal(n('passwordEnroll').hidden,false);
+  assert.equal(n('settingsSavePassword').textContent,'Create password');
+  n('newPassportPassword').value='a securely long password';n('confirmPassportPassword').value='mismatch';
+  const before=h.requests.length;n('passwordEnroll').emit('submit',{preventDefault(){}});await h.settle();
+  assert.equal(h.requests.length,before);assert.match(n('passwordEnrollStatus').textContent,/do not match/);
+  n('confirmPassportPassword').value=n('newPassportPassword').value;
+  h.setMutation((url,body)=>{assert.equal(url,'/api/passport/password');assert.equal(body.action,'enroll');assert.equal(body.password,'a securely long password');h.setServer({...initial,passwordSet:true});return h.response({ok:true});});
+  n('passwordEnroll').emit('submit',{preventDefault(){}});await h.settle();
+  assert.equal(n('settingsPasswordState').textContent,'Password created');assert.equal(n('passwordEnroll').hidden,true);
+  assert.equal(n('newPassportPassword').value,'');assert.equal(n('confirmPassportPassword').value,'');
+  n('passportSettingsBack').click();assert.equal(n('passportCredentialView').hidden,false);
+  console.log('Passport settings verified: account view, email request/reset, email verification, matching password and secure enrollment.');
+}

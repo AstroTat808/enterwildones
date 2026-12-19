@@ -2,6 +2,7 @@ import {milestones,rewardStore} from './_reward-rules.mjs';
 import {guestLoyalty,salePhase,currentRules} from './_champion-access.mjs';
 import {recordVerifiedPassportLoad} from './_passport-login-evidence.mjs';
 import {loginAddress} from './_passport-auth.mjs';
+import {passwordsEnabled,credentialState} from './_password-store.mjs';
 import {pilotStep} from './_passport-cohort.mjs';
 import { rewardState,claimedEndorsement } from './_cycle-rewards.mjs';
 import { aurevaVipUpgrade } from './_addons.mjs';
@@ -80,6 +81,8 @@ export default async(req)=>{
   const completed=member?member.completed:realms.filter(r=>r.checkedIn).length;
   await pilotStep(user,"loaded");
   await recordVerifiedPassportLoad(user,session);
-  return json({authenticated:true,emailSettings:true,passwordEnrollmentAvailable:session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
+  const passwordEnabled=passwordsEnabled();
+  const passwordSet=passwordEnabled?await credentialState(user.userId).then(state=>state.passwordSet).catch(()=>null):null;
+  return json({authenticated:true,emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
