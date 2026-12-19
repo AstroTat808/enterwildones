@@ -42,6 +42,8 @@ def audit(browser_type, options, output, engine):
                 health_requests.append((request.method,path))
             if parsed.netloc!="enterwildones.com":
                 route.abort();return
+            if path=="/admin/interface-health" and parsed.query=="format=wallet-logos":
+                return fulfill(route,{"assets":[{"name":name,"state":"passed","detail":"Synthetic valid PNG"} for name in ("icon.png","icon@2x.png","icon@3x.png","logo.png","logo@2x.png","logo@3x.png")]})
             if path=="/admin/interface-health" and parsed.query:
                 return fulfill(route,{"sha":"a"*40,"state":"passed","reason":"Synthetic exact-build evidence","findings":[]})
             if path=="/admin/community" and parsed.query:
@@ -107,7 +109,7 @@ def audit(browser_type, options, output, engine):
                     menu.locator('nav a[href="/admin/passport-health"]').wait_for(state="visible")
                     assert not menu.locator('nav a[href="/admin/waivers"]').is_visible(), "Sidebar search did not hide unrelated links"
                     search.fill("no-matching-page-qa")
-                    assert "No matching" in menu.locator("[data-admin-nav-count]").inner_text()
+                    expect(menu.locator("[data-admin-nav-count]")).to_contain_text("No matching",timeout=4000)
                     search.fill("")
                     group=menu.locator("[data-admin-nav-group]").first
                     group.locator(":scope > summary").click()
@@ -125,6 +127,9 @@ def audit(browser_type, options, output, engine):
                     page.locator("#health-run").click()
                     expect(page.locator("#health-status")).to_have_text(re.compile(r"^Scan complete"),timeout=15000)
                     assert int(page.locator("#health-ok").inner_text())>0
+                    assert page.locator('[data-kind="logo"]').count()>=13
+                    assert page.locator('[data-kind="wallet-logo"] .health-state').get_attribute("data-state")=="reachable"
+                    assert page.locator('[data-kind="logo"] .health-state[data-state="pending"]').count()==0
                     assert not any(method!="GET" for method,_ in health_requests), "Health scan made a non-GET request"
                     assert not any(p in {"/api/admin/create-invites","/api/admin/passport-cohort","/api/admin/request-archive","/api/admin/legacy-migration","/api/admin/community-launch","/api/check-in","/api/bar"} for _,p in health_requests), "Health scan attempted a protected action"
                     page.locator("#health-filter").fill("Passport")

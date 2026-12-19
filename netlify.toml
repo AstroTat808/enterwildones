@@ -9,6 +9,9 @@
 [functions."ticket-wallet"]
   included_files = ["netlify/functions/wallet-assets/**"]
 
+[functions."admin-interface-health"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+
 [[redirects]]
   from = "https://www.enterwildones.com/*"
   to = "https://enterwildones.com/:splat"

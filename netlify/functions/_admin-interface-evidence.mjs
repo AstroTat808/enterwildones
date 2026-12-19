@@ -37,3 +37,31 @@ async function github(path){
   if(!response.ok)throw Error('GitHub evidence unavailable');
   return response.json();
 }
+
+export const LOGO_INTEGRITY_JOB='Logo Integrity';
+const MAX_LOGO_AGE_MS=36*60*60*1000;
+export async function readLogoIntegrityEvidence({sha,production,read=github,now=Date.now()}){
+ const unknown=reason=>({sha:sha||null,state:'unverified',reason,findings:[]});
+ if(!production||! /^[a-f0-9]{40}$/.test(sha||''))return unknown('Exact published production SHA is unavailable.');
+ try{
+  const runs=await completeGithubListing(read,'actions/workflows/production-visual-qa.yml/runs?head_sha='+sha+'&branch=main','workflow_runs');
+  const run=runs.filter(x=>x.name==='Production visual QA'&&x.head_branch==='main'&&x.head_sha===sha&&['push','schedule','workflow_dispatch'].includes(x.event)).sort((a,b)=>Number(b.run_number)-Number(a.run_number))[0];
+  if(!run)return unknown('No daily or deployment logo integrity scan for the exact published commit.');
+  const jobs=await completeGithubListing(read,'actions/runs/'+run.id+'/jobs?filter=latest','jobs');
+  const job=jobs.filter(x=>x.name===LOGO_INTEGRITY_JOB).sort((a,b)=>b.id-a.id)[0];
+  if(!job)return unknown('The latest production scan has not recorded a logo integrity job.');
+  const checkedAt=job.completed_at||null, when=Date.parse(checkedAt);
+  let state=job.status!=='completed'?'pending':job.conclusion==='success'?'passed':'failed';
+  if(state==='passed'&&(!Number.isFinite(when)||when>now||now-when>MAX_LOGO_AGE_MS))state='stale';
+  const url='https://github.com/'+REPO+'/actions/runs/'+run.id+'/job/'+job.id;
+  let findings=[];
+  if(state==='failed'){
+   const match=String(job.check_run_url||'').match(/^https:\/\/api\.github\.com\/repos\/AstroTat808\/enterwildones\/check-runs\/([1-9][0-9]*)$/i);
+   if(match)try{
+    const rows=await read('check-runs/'+match[1]+'/annotations?per_page=100&page=1');
+    if(Array.isArray(rows))findings=rows.filter(x=>typeof x.message==='string'&&x.message.startsWith('LOGO_INTEGRITY: ')).slice(0,40).map(x=>x.message.slice(16,816));
+   }catch{}
+  }
+  return {sha,state,checkedAt,event:run.event,url,findings,reason:({passed:'Exact-production logo integrity scan passed. Public artwork and repository Wallet package verified.',failed:'Latest exact-production logo integrity job did not pass.',pending:'Latest exact-production logo scan is pending.',stale:'The last passing logo scan is more than 36 hours old or has an invalid timestamp.'})[state]};
+ }catch{return unknown('Daily logo integrity evidence could not be verified.');}
+}
