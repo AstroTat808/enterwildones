@@ -30,3 +30,8 @@
 .passport-page #passwordVerifyWidget{justify-content:center;margin:0;min-width:0}
 @media(max-width:680px){.passport-page .passport-settings-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:450px){.passport-page .passport-settings-actions{display:grid}.passport-page .passport-settings-card{padding:18px}.passport-page .passport-settings .button{width:100%}}
+
+.passport-page .passport-settings-links{grid-column:1/-1}
+.passport-page .passport-settings-links fieldset{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+.passport-page .passport-settings-links .button{grid-column:1/-1;justify-self:start}
+@media(max-width:680px){.passport-page .passport-settings-links fieldset{grid-template-columns:minmax(0,1fr)}.passport-page .passport-settings-links .button{grid-column:auto;justify-self:stretch}}
