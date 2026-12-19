@@ -303,6 +303,47 @@
     if(selected==='cycle')requestAnimationFrame(runPendingCeremonies);
   }
 
+  function updateWallet(d){
+    q('#rewardWallet')?.remove();
+    if(d.benefits===undefined)return;
+    const panel=document.createElement('section');
+    panel.id='rewardWallet';panel.setAttribute('aria-label','Rewards wallet');
+    panel.style.cssText='text-align:left;padding:1rem;border:1px solid #ad905866;border-radius:16px;margin:1rem 0';
+    const add=(tag,text,parent=panel)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
+    add('h3','Rewards wallet');
+    const items=d.benefits||[],cycle=d.membership?.rewards;
+    const other=[...(cycle?.credits||[]).map(r=>({label:'$'+(r.amount_cents/100).toFixed(2)+' admission credit',status:r.state})),
+      ...(cycle?.endorsements||[]).map(r=>({label:'Guest endorsement',status:r.state}))];
+    const all=[...items,...other];
+    if(!d.benefits)add('p','Event rewards temporarily unavailable.');
+    else if(!all.length)add('p','Your event rewards will appear here when earned.');
+    if(all.length)add('p',all.length+' earned · '+all.filter(x=>x.status==='available').length+' available · '+all.filter(x=>['redeemed','claimed'].includes(x.status)).length+' redeemed');
+    for(const x of all){
+      const row=add('div','');row.style.cssText='padding:.9rem 0;border-top:1px solid #ad905866';
+      add('strong',[x.event,x.label,x.item].filter(Boolean).join(' · '),row);
+      const status=add('p',({pickup:'Ready for pickup · Show ID to staff',processing:'Processing · Contact staff if this persists',claimed:'Redeemed'})[x.status]||x.status,row);
+      status.setAttribute('role','status');
+      if(x.earned)add('small','Earned '+new Date(x.earned).toLocaleDateString('en-US',{timeZone:'Pacific/Honolulu'}),row);
+      if(!x.kind||x.status!=='available')continue;
+      add('p',({vip:'Priority service only. Paid add-ons are separate.',merch:'Reserve now and collect at the event.',admission:'Requires a redeemed invitation, open sales and remaining capacity. Waivers still apply.'})[x.kind],row);
+      const btn=add('button',x.kind==='merch'?'Reserve pickup':'Redeem reward',row);
+      btn.type='button';btn.className='button';
+      btn.onclick=async()=>{
+        if(!confirm('Claim '+x.label+' for '+x.event+'?'))return;
+        btn.disabled=true;
+        try{
+          const response=await fetch('/api/passport/benefit',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:x.eventId,kind:x.kind})});
+          const result=await response.json();
+          if(!response.ok||!result.ok)throw Error(result.error||'Check your wallet before retrying.');
+          status.textContent='Claim recorded. Refreshing your wallet…';
+          if(loadPromise)await loadPromise;
+          await load();
+        }catch(e){status.textContent=e.message;btn.disabled=false}
+      };
+    }
+    (q('#passportLoyalty')||q('#cycleNodes')).after(panel);
+  }
+
   function updateLoyalty(value,awards){
     q('#passportLoyalty')?.remove();
     if(value===undefined)return;
@@ -417,7 +458,7 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,awards:d.awards,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
+    const snapshot=JSON.stringify({user:d.user,benefits:d.benefits,awards:d.awards,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;
@@ -444,6 +485,7 @@
     q('#welcome').textContent='Welcome, '+(d.user.preferredName||d.user.fullName||'Wild One')+'.';
     updateCycle(d.cycle);
     updateLoyalty(d.loyalty,d.awards);
+    updateWallet(d);
     const filters=[{realm:'cycle',name:'All Realms'},...records.map(x=>x.event)];
     const nextFilters=JSON.stringify(filters.map(e=>[e.realm,e.name]));
     if(nextFilters!==filterSnapshot){
@@ -460,6 +502,7 @@
     q('#endorsementForm').hidden=true;q('#endorsementEmail').value='';q('#endorsementPermission').checked=false;
     q('#passwordEnroll').hidden=true;q('#newPassportPassword').value='';q('#confirmPassportPassword').value='';
     member=null;if(q('#membershipCredential'))q('#membershipCredential').hidden=true;
+    q('#rewardWallet')?.remove();q('#passportLoyalty')?.remove();
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
     pendingUnlockRealms=[];pendingMasterUnlock=false;refreshDeadline=0;
     q('#realms').replaceChildren();q('#realmFilter').replaceChildren();

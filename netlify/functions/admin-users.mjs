@@ -1,3 +1,4 @@
+import {benefits,leaderboard,plan,batchKey,claimKey,read as readBenefit} from './_benefits.mjs';
 import {rules,loadRules,policyKey,rewardStore,tiers} from './_reward-rules.mjs';
 import {loyalty,design,render,scheduleTime} from './_crm-studio.mjs';
 import {birthday,trend} from './_crm-engagement.mjs';
@@ -31,7 +32,7 @@ const token=s=>createHmac('sha256',s).update('wildones:user-management:v1').dige
 const validToken=(v,t)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)&&timingSafeEqual(Buffer.from(v,'hex'),Buffer.from(t,'hex'));
 const headers={'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src https://enterwildones.com/assets/js/admin-sidebar.js https://enterwildones.com/assets/js/crm-studio.js; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const css=`.trend{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;margin:10px 0;font-variant-numeric:tabular-nums}body{margin:0;background:#100d08;color:#fffaf0;font:16px/1.5 system-ui}main{max-width:1280px;margin:auto;padding:24px}a{color:#eed19a;text-underline-offset:.2em}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:1rem 0}.muted{color:#c7bca9}section,form.panel{border:1px solid #69563b;border-radius:12px;padding:18px;margin:18px 0;background:#19150e}.tiles,.filters,.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.tile{border:1px solid #69563b;padding:14px;border-radius:8px}.tile strong{display:block;font-size:1.5rem}.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:12px;border-bottom:1px solid #564732;vertical-align:top;overflow-wrap:anywhere}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;box-sizing:border-box;border-radius:5px;padding:9px}input,select,textarea{width:100%;border:1px solid #88724f;background:#100d08;color:#fffaf0}button{cursor:pointer;border:1px solid #e8c78b;background:#e8c78b;color:#17110a;margin:8px 6px 4px 0}button.secondary{background:transparent;color:#e8c78b}button.danger{background:#782c30;color:#fff;border-color:#ae6064}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:3px}dd{margin:0 0 12px;overflow-wrap:anywhere}dt{color:#c7bca9}details{margin:10px 0}summary{cursor:pointer}.notice{border-left:4px solid #e8c78b;padding:12px;background:#272013}.bad{color:#ffb8b8}.tag{display:inline-block;border:1px solid #786442;border-radius:20px;padding:2px 8px;margin:2px;font-size:.85rem}.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}pre{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:600px){main{padding:12px}section,form.panel{padding:12px}td,th{padding:8px}} `+adminDirectoryStyles;
-function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1><p><a href="/admin/users">Guest directory</a> · <a href="/admin/users?rewards=1">Rewards dashboard</a></p>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1><p><a href="/admin/users">Guest directory</a> · <a href="/admin/users?rewards=1">Rewards dashboard</a> · <a href="/admin/users?board=1">Leaderboard and pickups</a></p>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 async function list(name,prefix=''){
  const store=blobStore(name),out=[];
  for await(const page of store.list({prefix,paginate:true})){
@@ -290,6 +291,58 @@ async function profile(p,s,csrf,message=''){
  const invites=p.invitations.length?table(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
  return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+section('Loyalty',p.loyalty?esc(p.loyalty.tier+' · '+p.loyalty.score+'/100 · Spend '+p.loyalty.spend+' · Attendance '+p.loyalty.attendance+' · Recency '+p.loyalty.recent):'Review payment or attendance data')+(member?section('Guest-managed profile',(member.photo?'<img alt="Guest photo" width="112" height="112" src="'+esc(member.photo)+'">':'')+'<p>Birthday · '+esc(member.birthday||'Cleared')+' · Takes precedence over staff entry</p>'):'')+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
 }
+async function board(b,csrf){
+ const store=blobStore(rewardStore),s=await snapshot(),events=listEvents({includeHidden:true});
+ const event=events.find(e=>e.eventId===b.eventId)||events[0];
+ const back='<a href="/admin/users?board=1">Back to leaderboard</a>';
+ if(!event||s.missing.some(k=>['crm','addresses','tickets','payments','checkins','legacy','security','rewards policy','applications','invitations'].includes(k))||!accountSecurityEnabled())return page(note('Full profile, ticket and security data required before ranking guests.')+coverage(s),503);
+ const ranked=leaderboard(s,event.cycleId);
+ const tableRows=rows=>'<div class="table"><table><thead><tr><th>Rank</th><th>Guest</th><th>Realms</th><th>Points</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td><a href="'+esc(userLink(r.id))+'">'+esc(r.name)+'</a></td><td>'+r.count+' / 4</td><td>'+r.score+'</td></tr>').join('')+'</tbody></table></div>';
+ if(b.action){
+  if(event.eventId!==b.eventId||!Object.hasOwn(benefits,b.kind))return page(back,400);
+  if(b.action==='pickup'){
+   const key=claimKey(event.eventId,'merch',b.user);
+   const record=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
+   const guest=s.profiles.find(p=>p.id===b.user);
+   if(b.kind!=='merch'||b.confirm!=='PICKED UP'||!guest||guest.status!=='active'||guest.staff?.blocked||guest.security?.suspended||!record?.etag||record.etag!==b.version||record.data.status!=='pickup')return page(note('Check identity and pickup status.')+back,409);
+   await writeAudit({action:'rewards.pickup_requested',actor:'admin',eventId:event.eventId,targetType:'user',targetId:b.user,strict:true});
+   if(!(await store.setJSON(key,{status:'redeemed',at:stamp()},{onlyIfMatch:record.etag}))?.modified)return page(back,409);
+   return page(note('Pickup recorded.')+back);
+  }
+  const {kind,item}=b;
+  if(!(Date.now()<Date.parse(kind==='merch'?event.endsAt:event.startsAt)))return page(note('Choose a future reward window.')+back,400);
+  let preview;
+  try{preview=plan(s,event,kind,Number(b.limit),Number(b.min),item)}catch{return page(note('Check the limit, realm count and merchandise description.')+back,400)}
+  const {rows,batch,version}=preview;
+  if(!rows.length)return page(note('No eligible guests.')+back);
+  const key=batchKey(event.eventId,kind);
+  if(b.action==='publishAwards'){
+   if(b.confirm!=='ISSUE REWARDS'||version!==b.version||!reasonOk(b.reason))return page(note('Review the current recipients and confirm the award.')+back,409);
+   await writeAudit({actor:'admin',eventId:event.eventId,action:'rewards.batch_requested',targetType:'batch',targetId:version,detail:{count:rows.length,kind,reason:b.reason},strict:true});
+   if(!(await store.setJSON(key,{...batch,at:stamp(),version},{onlyIfNew:true}))?.modified)return page(note('Already issued for this event.')+back,409);
+   return page(note('Added awards to '+rows.length+' Passports.')+back);
+  }
+  return page(back+'<h2>Review '+esc(event.name)+' · '+esc(benefits[kind])+'</h2><p>'+rows.length+' awards · '+esc(batch.item)+'</p>'+tableRows(rows)+formStart(csrf,'publishAwards')+
+   ['eventId','kind','limit','min','item'].map(k=>field(k,batch[k])).join('')+field('version',version)+
+   '<p>This permanently publishes one batch of this benefit for this event. Verify physical stock first. No admission is reserved until claimed.</p><label>Reason<input name="reason" required minlength="8"></label><label>Type ISSUE REWARDS<input name="confirm" required></label><button>Issue rewards</button></form>');
+ }
+ let issued='';
+ for(const e of events)for(const [kind,label] of Object.entries(benefits)){
+  const batch=await readBenefit(store,batchKey(e.eventId,kind));
+  if(!batch)continue;
+  issued+='<h3>'+esc(e.name)+' · '+esc(label)+' '+esc(batch.item)+'</h3>';
+  for(const id of batch.winners){
+   const claim=await store.getWithMetadata(claimKey(e.eventId,kind,id),{type:'json',consistency:'strong'});
+   const p=s.profiles.find(x=>x.id===id);
+   issued+='<p><a href="'+esc(userLink(id))+'">'+esc(p?.name||id)+'</a> · '+esc(claim?.data.status||'earned')+'</p>';
+   if(kind==='merch'&&claim?.data.status==='pickup')issued+=formStart(csrf,'pickup',id)+field('eventId',e.eventId)+field('kind',kind)+field('version',claim.etag)+'<label>Verify ID and handoff, then type PICKED UP<input required name="confirm"></label><button>Confirm pickup</button></form>';
+  }
+ }
+ return page('<h2>Four Realms leaderboard</h2><p>Verified distinct realms first, then loyalty points. Exact ties use a stable draw per cycle. Historical NOCTURNE counts once toward Night in the founding cycle.</p>'+
+ formStart(csrf,'previewAwards')+select('eventId','Event',events.map(e=>[e.eventId,e.name]))+select('kind','Benefit',Object.entries(benefits))+
+ '<label>Merchandise item if applicable<input name="item" maxlength="80"></label><label>Minimum distinct realms<input name="min" type="number" min="1" max="4" value="1" required></label><label>Maximum winners<input name="limit" type="number" min="1" max="200" value="1" required></label><p>Admission requires an approved, redeemed invitation at claim. VIP service requires a standard ticket and excludes the paid bundle.</p><button>Preview eligible winners</button></form>'+
+ '<h2>Issued benefits and pickups</h2>'+ (issued||'<p>No awards issued.</p>')+'<h2>Current standings</h2>'+tableRows(ranked));
+}
 async function rewardsDashboard(b,csrf){
  const store=blobStore(rewardStore);
  const old=await store.getWithMetadata(policyKey,{type:'json',consistency:'strong'});
@@ -334,10 +387,11 @@ export default async req=>{
   if(req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site')return page('<p>Same-origin request required.</p>',403);
   try{b=Object.fromEntries((await req.formData()).entries());}catch{return page('<p>Invalid form.</p>',400);}
   if(!validToken(b.csrf,csrf))return page('<p>Session verification failed.</p>',403);
-  if(!['rewards','schedule','cancel','staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
-  if(['rewards','schedule','cancel','staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
+  if(!['previewAwards','publishAwards','pickup','rewards','schedule','cancel','staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
+  if(['previewAwards','publishAwards','pickup','rewards','schedule','cancel','staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
  }
  try{
+  if(['previewAwards','publishAwards','pickup'].includes(b.action)||req.method==='GET'&&url.searchParams.get('board')==='1')return await board(b,csrf);
   if(b.action==='rewards'||req.method==='GET'&&url.searchParams.get('rewards')==='1')return await rewardsDashboard(b,csrf);
   const s=await snapshot(),id=b.user||url.searchParams.get('user'),p=s.profiles.find(x=>x.id===id);
   if(id&&!p)return page('<p>No matching Passport.</p><a href="'+PATH+'">All users</a>',404);
