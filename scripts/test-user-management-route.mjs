@@ -11,7 +11,7 @@ const stubs={
  '@neondatabase/serverless':'export const neon=()=>async()=>[];',
  './_admin-auth.mjs':'export const verifyAdminSession=(s)=>s==="fixture";',
  './_security.mjs':'export const parseCookies=r=>({wildones_admin:r.headers.get("cookie")||""});',
- './_blob-store.mjs':`export const blobStore=name=>({list:()=> (async function*(){yield {blobs:name==='users'? [{key:'usr_fixture'}]:[]};})(),get:async()=>name==='users'?globalThis.fixtureUser:null,getWithMetadata:async()=>({data:globalThis.fixtureUser,etag:'revision'}),setJSON:async(id,row,opts)=>{globalThis.fixtureWrite.push({name,id,row,opts});return {modified:true};}});`,
+ './_blob-store.mjs':`export const blobStore=name=>({list:()=> (async function*(){yield {blobs:name==='users'? [{key:'usr_fixture'}]:[]};})(),get:async()=>name==='users'?globalThis.fixtureUser:null,getWithMetadata:async()=>name==='wildones-loyalty-v1'?null:({data:globalThis.fixtureUser,etag:'revision'}),setJSON:async(id,row,opts)=>{globalThis.fixtureWrite.push({name,id,row,opts});return {modified:true};}});`,
  './_stores.mjs':`import {createHash} from 'node:crypto';export const STORES=Object.fromEntries(['users','applications','invitations','tickets','payments','entitlements','waivers','checkins','redemptions','emailDeliveries','audit'].map(k=>[k,k]));export const sha256=v=>createHash('sha256').update(v).digest('hex');`,
  './_env.mjs':'export const env=()=>"";',
  './_events.mjs':'export const listEvents=()=>[];',
@@ -66,6 +66,8 @@ test('exclusive window enforces boundaries, live score, identity and staff block
   assert.equal(salePhase(event,at-86400001).phase,'waiting');
   assert.equal(salePhase(event,at-86400000).phase,'champion');
   assert.equal(salePhase(event,at).phase,'ordinary');
+  assert.equal(salePhase(event,at-36*3600000,{hours:48,access:'Regular'}).phase,'champion');
+  assert.equal(salePhase(event,at-3600000,null).phase,'invalid');
   assert.equal(await windowAllowed(null,event,user,session),false);
   for(const eventId of ['a','b']){
    const ticket={eventId,ticketId:eventId,userId:user.userId,checkedInAt:'2026-01-01T01:00:00Z',ticketSource:'comp',status:'checked_in'};
@@ -80,4 +82,63 @@ test('exclusive window enforces boundaries, live score, identity and staff block
   data.payments[0].amountRefunded=40000;
   assert.equal(await windowAllowed(null,event,user,session),false);
  }finally{hook.deregister();delete process.env[config];delete globalThis.rewardFixtures}
+});
+
+test('dashboard requires a valid session, CSRF, ordered thresholds and current version',async()=>{
+ assert.equal((await get('?rewards=1','')).status,401);
+ const view=await get('?rewards=1');
+ assert.equal(view.status,200);
+ assert.match(await view.text(),/Minimum eligible tier/);
+ const form={csrf,action:'rewards',Engaged:'10',Regular:'40',Champion:'85',access:'Regular',hours:'48',email:'off',version:'',reason:'Festival pilot',confirm:'SAVE REWARDS',perkRegular:'Meet the artists'};
+ const before=globalThis.fixtureWrite.length;
+ for(const [patch,status] of [[{csrf:''},403],[{hours:'0'},400],[{Champion:'40'},400],[{confirm:''},400],[{version:'outdated'},409]]){
+  assert.equal((await post({...form,...patch})).status,status);
+ }
+ assert.equal(globalThis.fixtureWrite.length,before);
+ assert.equal((await post(form)).status,200);
+ const {opts,row}=globalThis.fixtureWrite.at(-1);
+ assert.equal(opts.onlyIfNew,true);
+ assert.equal(row.email,false);
+ assert.equal(row.hours,48);
+ assert.equal(row.benefits.Regular,'Meet the artists');
+ assert.equal(row.history[0].previous.Champion,75);
+});
+
+test('notification worker seeds quietly, checks opt-outs, sends only once and requires presale eligibility',async()=>{
+ const {rules,defaults}=await import('../netlify/functions/_reward-rules.mjs');
+ const policy=rules({...defaults,email:true}),user=globalThis.fixtureUser;
+ const p={id:user.userId,email:user.email,status:'active',applications:[{marketingOptIn:true,email:user.email}],history:[],duplicates:[],payments:[],tickets:[],loyalty:{tier:'Regular',presale:false}};
+ const db=new Map([['wildones-loyalty-v1/settings',policy]]);
+ const f=globalThis.noticeTest={p,user,db,mail:[],events:[{eventId:'fixture',name:'Test realm',startsAt:'2099-01-01'}],active:false,snapshot:{policy,profiles:[p],missing:[],blocked:new Set()}};
+ const mocks={
+  './admin-users.mjs':'export const snapshot=async()=>f.snapshot',
+  './_env.mjs':'export const env=()=>"test"',
+  './_stores.mjs':'export const STORES={ticketIndexes:"tickets"},eventKey=(id,key)=>id+key',
+  './_blob-store.mjs':`export const blobStore=name=>({get:async key=>f.db.get(name+'/'+key),setJSON:async(key,v,opts)=>{const k=name+'/'+key;if(opts?.onlyIfNew&&f.db.has(k))return {modified:false};f.db.set(k,v);return {modified:true}}})`,
+  './_events.mjs':'export const listEvents=()=>f.events',
+  './_sales-control.mjs':'export const runtimeEvent=async e=>e',
+  './_password-store.mjs':'export const accountSecurityEnabled=()=>true,accountAllowed=async()=>true',
+  './_passport-auth.mjs':'export const loginUser=async()=>f.user',
+  './_email-service.mjs':'export const trackedEmail=async m=>{f.mail.push(m);return {sent:true}}',
+  './_champion-access.mjs':'export const salePhase=()=>({phase:f.active?"champion":"ordinary"}),guestLoyalty=async()=>({score:f.p.loyalty,eligible:f.p.loyalty.presale})',
+  './_checkout-access.mjs':'export const findRedeemedInvitationForUser=async()=>f.invite',
+  './_community.mjs':'export const communityEnabled=()=>false,currentMembership=async()=>null,communityInvitationAllowed=async()=>true',
+  './_cycle-rewards.mjs':'export const claimedEndorsement=async()=>null'
+ };
+ const hook=registerHooks({resolve(spec,ctx,next){
+  if(ctx.parentURL?.endsWith('/loyalty-notifications.mjs')&&Object.hasOwn(mocks,spec))return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent('const f=globalThis.noticeTest;'+mocks[spec])};
+  return next(spec,ctx);
+ }});
+ try{
+  const {default:run}=await import('../netlify/functions/loyalty-notifications.mjs');
+  await run();assert.equal(f.mail.length,0);
+  p.loyalty={tier:'Champion',presale:true};
+  p.applications[0].marketingOptIn=false;await run();assert.equal(f.mail.length,0);
+  p.applications[0].marketingOptIn=true;await Promise.all([run(),run()]);
+  assert.equal(f.mail.length,1);assert.match(f.mail[0].subject,/Champion/);
+  for(const key of db.keys())if(key.includes('/daily/'))db.delete(key);
+  f.active=true;await run();assert.equal(f.mail.length,1);
+  f.invite={status:'redeemed'};await run();await run();
+  assert.equal(f.mail.length,2);assert.match(f.mail[1].subject,/early access/);
+ }finally{hook.deregister();delete globalThis.noticeTest}
 });

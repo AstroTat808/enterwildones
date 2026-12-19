@@ -1,3 +1,4 @@
+import {rules,loadRules,policyKey,rewardStore,tiers} from './_reward-rules.mjs';
 import {loyalty,design,render,scheduleTime} from './_crm-studio.mjs';
 import {birthday,trend} from './_crm-engagement.mjs';
 import {randomUUID} from 'node:crypto';
@@ -30,7 +31,7 @@ const token=s=>createHmac('sha256',s).update('wildones:user-management:v1').dige
 const validToken=(v,t)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)&&timingSafeEqual(Buffer.from(v,'hex'),Buffer.from(t,'hex'));
 const headers={'Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src https://enterwildones.com/assets/js/admin-sidebar.js https://enterwildones.com/assets/js/crm-studio.js; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const css=`.trend{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13px;margin:10px 0;font-variant-numeric:tabular-nums}body{margin:0;background:#100d08;color:#fffaf0;font:16px/1.5 system-ui}main{max-width:1280px;margin:auto;padding:24px}a{color:#eed19a;text-underline-offset:.2em}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:1rem 0}.muted{color:#c7bca9}section,form.panel{border:1px solid #69563b;border-radius:12px;padding:18px;margin:18px 0;background:#19150e}.tiles,.filters,.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.tile{border:1px solid #69563b;padding:14px;border-radius:8px}.tile strong{display:block;font-size:1.5rem}.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:12px;border-bottom:1px solid #564732;vertical-align:top;overflow-wrap:anywhere}label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;max-width:100%;box-sizing:border-box;border-radius:5px;padding:9px}input,select,textarea{width:100%;border:1px solid #88724f;background:#100d08;color:#fffaf0}button{cursor:pointer;border:1px solid #e8c78b;background:#e8c78b;color:#17110a;margin:8px 6px 4px 0}button.secondary{background:transparent;color:#e8c78b}button.danger{background:#782c30;color:#fff;border-color:#ae6064}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:3px}dd{margin:0 0 12px;overflow-wrap:anywhere}dt{color:#c7bca9}details{margin:10px 0}summary{cursor:pointer}.notice{border-left:4px solid #e8c78b;padding:12px;background:#272013}.bad{color:#ffb8b8}.tag{display:inline-block;border:1px solid #786442;border-radius:20px;padding:2px 8px;margin:2px;font-size:.85rem}.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}pre{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:600px){main{padding:12px}section,form.panel{padding:12px}td,th{padding:8px}} `+adminDirectoryStyles;
-function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1><p><a href="/admin/users">Guest directory</a> · <a href="/admin/users?rewards=1">Rewards dashboard</a></p>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 async function list(name,prefix=''){
  const store=blobStore(name),out=[];
  for await(const page of store.list({prefix,paginate:true})){
@@ -53,10 +54,11 @@ export async function snapshot(){
   await Promise.all(Object.entries(queries).map(async([k,get])=>{try{data[k]=await get();}catch{missing.push(k);}}));
  }catch{missing.push('rewards','referrals','security');}
  const events=[...listEvents({includeHidden:true}),{eventId:LEGACY_EVENT,name:'NOCTURNE 2026 (historical)'}];
+ const policy=await loadRules(blobStore(rewardStore)).catch(()=>{missing.push('rewards policy');return null});
  const result=buildProfiles(data,events);
  const crm=data.crm||[],docs=new Map(crm.map(x=>[x.key,x.row])),links=new Map((data.links||[]).map(x=>[x.key,x.row.links]));
  for(const p of result.profiles){
-  p.loyalty=missing.some(k=>['tickets','payments','checkins','legacy'].includes(k))||p.value.unresolved?null:loyalty(p,events);
+  p.loyalty=!policy||missing.some(k=>['tickets','payments','checkins','legacy'].includes(k))||p.value.unresolved?null:loyalty(p,events,Date.now(),policy);
   p.staff=docs.get('staff/'+p.id);p.crm=docs.get('profile/'+p.id)||{tags:[],notes:[],revision:''};
   p.links=Object.fromEntries(Object.entries(links.get(p.id)||{}).filter(([k,v])=>['website','instagram','facebook','tiktok','spotify','soundcloud'].includes(k)&&typeof v==='string'&&/^https:\/\//i.test(v)));
  }
@@ -64,7 +66,7 @@ export async function snapshot(){
  for(const {row} of data.emails||[])if(['bounced','suppressed','complained','failed'].includes(row.status))blocked.add(row.recipientHash);
  for(const {row} of data.emails||[])if(['bounced','complained','suppressed'].includes(row.observedType)&&row.recipientHash)blocked.add(row.recipientHash);
  const deliveries=crm.filter(x=>x.key.startsWith('delivery/'));
- return {...result,mail:data.emails||[],events,missing,blocked,deliveries,sent:new Set(deliveries.map(x=>x.key.slice(9))),segments:crm.filter(x=>x.key.startsWith('segment/')),campaigns:crm.filter(x=>x.key.startsWith('campaign/'))};
+ return {...result,policy,mail:data.emails||[],events,missing,blocked,deliveries,sent:new Set(deliveries.map(x=>x.key.slice(9))),segments:crm.filter(x=>x.key.startsWith('segment/')),campaigns:crm.filter(x=>x.key.startsWith('campaign/'))};
 }
 const select=(name,label,options,current='')=>'<label>'+esc(label)+'<select name="'+esc(name)+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const table=(head,items)=>'<div class="table"><table><thead><tr>'+head.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+items.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -288,6 +290,38 @@ async function profile(p,s,csrf,message=''){
  const invites=p.invitations.length?table(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
  return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+section('Loyalty',p.loyalty?esc(p.loyalty.tier+' · '+p.loyalty.score+'/100 · Spend '+p.loyalty.spend+' · Attendance '+p.loyalty.attendance+' · Recency '+p.loyalty.recent):'Review payment or attendance data')+(member?section('Guest-managed profile',(member.photo?'<img alt="Guest photo" width="112" height="112" src="'+esc(member.photo)+'">':'')+'<p>Birthday · '+esc(member.birthday||'Cleared')+' · Takes precedence over staff entry</p>'):'')+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
 }
+async function rewardsDashboard(b,csrf){
+ const store=blobStore(rewardStore);
+ const old=await store.getWithMetadata(policyKey,{type:'json',consistency:'strong'});
+ const policy=rules(old?.data),history=old?.data.history||[];
+ const link='<a href="/admin/users?rewards=1">Reload Rewards</a>';
+ if(b.action==='rewards'){
+  if(b.confirm!=='SAVE REWARDS'||!reasonOk(b.reason)||!['on','off'].includes(b.email))return page(note('Confirm the update and enter a reason of at least eight characters.')+link,400);
+  if(b.version!==(old?.etag||''))return page(note('Settings changed. Review the latest values.')+link,409);
+  let next;
+  try{
+   const values=Object.fromEntries(['Engaged','Regular','Champion','hours'].map(k=>[k,/^\d{1,3}$/.test(b[k])?Number(b[k]):NaN]));
+   next=rules({...values,access:b.access,email:b.email==='on',benefits:Object.fromEntries(tiers.slice(1).map(t=>[t,b['perk'+t]||'']))});
+  }catch{return page(note('Use increasing whole thresholds from 1 to 100, 1–168 hours and valid benefit descriptions.')+link,400)}
+  const change={at:stamp(),reason:b.reason.trim(),previous:policy,revision:randomUUID()};
+  await writeAudit({action:'rewards.update_requested',actor:'admin',targetType:'rewards',targetId:change.revision,detail:{...change,next},strict:true});
+  const saved=await store.setJSON(policyKey,{...next,history:[change,...history].slice(0,30)},old?{onlyIfMatch:old.etag}:{onlyIfNew:true});
+  if(!saved?.modified)return page(note('Another administrator saved first.')+link,409);
+  return page(note('Reward settings saved.')+link);
+ }
+ const number=(key,label,max)=>'<label>'+label+'<input type="number" min="1" max="'+max+'" step="1" required name="'+key+'" value="'+policy[key]+'"></label>';
+ const levels=tiers.slice(1);
+ return page('<h2>Rewards</h2><p>Changes apply immediately to current scores and scheduled windows. Earned gold badges stay permanent. Existing ticket and sales requirements remain in force.</p>'+
+ '<div class="tiles">'+tile('Champion',policy.Champion+' points')+tile('Presale',policy.hours+' hours')+tile('Minimum tier',policy.access)+tile('Email alerts',policy.email?'Enabled':'Off')+'</div>'+
+ formStart(csrf,'rewards')+field('version',old?.etag||'')+
+ '<h3>Tier benefits</h3><p>Emerging starts at zero. Describe a staff-honored benefit for each tier. Only guests currently in that tier see its description. These descriptions do not issue discounts or change ticket prices.</p><div class="columns">'+
+ levels.map(t=>'<section>'+number(t,t+' minimum',100)+'<label>Passport benefit<input maxlength="180" name="perk'+t+'" value="'+esc(policy.benefits[t])+'"></label></section>').join('')+'</div>'+
+ '<h3>Early access</h3>'+select('access','Minimum eligible tier',levels.map(t=>[t,t]),policy.access)+number('hours','Hours before the configured general sale',168)+
+ '<h3>Notifications</h3><p>Passport notices are automatic. Email only reaches verified, opted-in recipients. Enabling starts a baseline without sending historical tier announcements. Active eligible presales can trigger email immediately.</p>'+
+ select('email','Reward emails',[['off','Off'],['on','On']],policy.email?'on':'off')+
+ '<label>Reason<input required minlength="8" maxlength="500" name="reason"></label><label>Type SAVE REWARDS<input required name="confirm" autocomplete="off"></label><button>Save rewards</button></form>'+
+ '<h3>Recent changes</h3>'+history.map(x=>'<p>'+esc(date(x.at))+' · '+esc(x.reason)+'</p>').join(''));
+}
 const reasonOk=r=>typeof r==='string'&&r.trim().length>=8&&r.length<=500;
 export default async req=>{
  const session=parseCookies(req).wildones_admin||'';
@@ -300,10 +334,11 @@ export default async req=>{
   if(req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site')return page('<p>Same-origin request required.</p>',403);
   try{b=Object.fromEntries((await req.formData()).entries());}catch{return page('<p>Invalid form.</p>',400);}
   if(!validToken(b.csrf,csrf))return page('<p>Session verification failed.</p>',403);
-  if(!['schedule','cancel','staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
-  if(['schedule','cancel','staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
+  if(!['rewards','schedule','cancel','staff','crm','segment','draft','preview','send','filter','export','edit','security','duplicate'].includes(b.action))return page('<p>Unknown action.</p>',400);
+  if(['rewards','schedule','cancel','staff','crm','segment','preview','send','edit','security','duplicate','export'].includes(b.action)&&!verifyAdminSession(session,{maxAgeSeconds:1800}))return page('<p>For this sensitive action, sign in again to Master Admin and reopen the profile.</p><a href="/admin">Master Admin</a>',403);
  }
  try{
+  if(b.action==='rewards'||req.method==='GET'&&url.searchParams.get('rewards')==='1')return await rewardsDashboard(b,csrf);
   const s=await snapshot(),id=b.user||url.searchParams.get('user'),p=s.profiles.find(x=>x.id===id);
   if(id&&!p)return page('<p>No matching Passport.</p><a href="'+PATH+'">All users</a>',404);
   if(b.action==='staff')return await saveStaff(b,p,s);
