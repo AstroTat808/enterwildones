@@ -1,0 +1,61 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {buildProfiles,lifetimeValue,filterProfiles,socialProfile,csvCell,exportCsv} from '../netlify/functions/_user-management-model.mjs';
+const wrap=(row,key)=>({key,row});
+const hash=s=>createHash('sha256').update(s).digest('hex');
+const event={eventId:'aureva',name:'AUREVA',startsAt:'2027-01-23T19:00:00-10:00',endsAt:'2027-01-24T03:00:00-10:00'};
+const historic={eventId:'nocturne-2026-09-06',name:'NOCTURNE 2026'};
+const future={eventId:'nocturne-2027',name:'NOCTURNE 2027',slug:'nocturne'};
+const payment=(id,extra={})=>({paymentId:id,status:'paid',currency:'usd',amountTotal:15500,...extra});
+test('only live settled net value, no double refund, unresolved amounts flagged',()=>{
+ assert.deepEqual(lifetimeValue([
+  payment('cs_live_1',{partialRefunds:[{status:'succeeded',amount:7500,refundId:'re_1'}],amountRefunded:7500}),
+  payment('cs_test_2'),payment('cs_live_3',{status:'refunded'}),payment('cs_live_4',{status:'refund_pending'}),
+  payment('cs_live_5',{partialRefunds:[{status:'pending',amount:2500}]}),
+  payment('cs_live_6',{currency:'eur'}),payment('cs_live_7',{partialRefund:true}),
+  payment('cs_live_8',{amountTotal:2500}),payment('cs_live_8',{amountTotal:2500}),
+ ]),{cents:10500,unresolved:5});
+});
+test('Instagram data never creates arbitrary or executable links',()=>{
+ assert.equal(socialProfile('@wild.ones').url,'https://www.instagram.com/wild.ones/');
+ assert.equal(socialProfile('https://instagram.com/wild.ones/?igsh=abc').label,'@wild.ones');
+ for(const value of ['javascript:alert(1)','https://instagram.com.evil.example/abc','https://instagram.com/p/abc','https://someone@instagram.com/abc','<img onerror=alert(1)>'])assert.equal(socialProfile(value).url,null);
+ assert.equal(socialProfile(''),null);
+});
+test('profile uses explicit verified record links, preserves duplicates and archive boundaries',()=>{
+ const records={users:[wrap({userId:'a',fullName:'Ada',email:'a@example.test',phone:'8085551000',status:'active'},'a'),wrap({userId:'b',fullName:'Ben',email:'b@example.test',phone:'8085551000',status:'active'},'b')],
+ addresses:[wrap({email:'login@example.test'},'a')],
+ applications:[wrap({applicationId:'app1',userId:'a',eventId:event.eventId,instagram:'@ada'},'aureva/app1')],
+ tickets:[wrap({ticketId:'t1',applicationId:'app1',userId:'a',eventId:event.eventId,status:'checked_in',paymentId:'cs_live_1',checkedInAt:'2027-01-23T19:30:00-10:00'},'aureva/t1'),wrap({ticketId:'conflict',applicationId:'app1',userId:'b',eventId:event.eventId},'conflict')],
+ checkins:[wrap({ticketId:'t1',eventId:event.eventId,userId:'a',checkedInAt:'2027-01-23T19:30:00-10:00'},'t1')],
+ payments:[wrap(payment('cs_live_1',{ticketId:'t1',eventId:event.eventId,userId:'a'}),'p1')],
+ archive:{records:[{sourceId:'linked',email:'a@example.test',instagram:'past_ada'},{sourceId:'unlinked',email:'a@example.test',instagram:'not_ada'}]},
+ members:[wrap({id:'a',source:hash('linked')},'member/a')],
+ legacy:[wrap({userId:'a',sourceEvent:historic.eventId,attendance:'verified',ticketId:'legacy1',checkedInAt:'2026-09-06T16:00:00-10:00'},'member/a')]};
+ const {profiles,unlinkedHistorical,ambiguous}=buildProfiles(records,[event,historic,future]);
+ const [a,b]=profiles;
+ assert.equal(a.email,'login@example.test');assert.deepEqual(a.duplicates,['b']);assert.deepEqual(b.duplicates,['a']);
+ assert.equal(a.value.cents,15500);assert.equal(b.value.cents,0);assert.equal(b.tickets.length,0);
+ assert.deepEqual(a.social.map(s=>s.label),['@ada','@past_ada']);assert.equal(unlinkedHistorical,1);assert.equal(ambiguous,1);
+ assert.equal(a.realms[0].attended,true);assert.equal(a.realms[1].attended,true);assert.equal(a.realms[2].attended,false);
+ assert.deepEqual(filterProfiles(profiles,{q:'past_ada',min:'100',realm:'aureva',activity:'attended'}).map(p=>p.id),['a']);
+ assert.deepEqual(filterProfiles(profiles,{duplicate:'yes',social:'no'}).map(p=>p.id),['b']);
+ assert.ok(exportCsv([a]).includes('155.00'));assert.ok(!exportCsv([a]).includes('not_ada'));
+});
+test('CSV formula injection, line breaks and quotes neutralized',()=>{
+ for(const v of ['=1+1','+1','-1','@ada','  =foo','\tfoo'])assert.ok(csvCell(v).startsWith('"\''));
+ assert.equal(csvCell('a,"b"'),'"a,""b"""');
+});
+import {eligible,tags,unsubscribeToken,verifyToken} from '../netlify/functions/_crm-policy.mjs';
+test('CRM excludes shared, suppressed, withdrawn and unverified recipients',()=>{
+ const p={status:'active',email:'guest@example.test',duplicates:[],applications:[{email:'guest@example.test',marketingOptIn:true}],history:[],crm:{tags:['founding']}};
+ assert.deepEqual(eligible([p],[p],new Set()),[p]);
+ assert.equal(eligible([p],[p,p],new Set()).length,0);
+ assert.equal(eligible([p],[p],new Set([hash(p.email)])).length,0);
+ assert.equal(eligible([{...p,history:[{marketingOptIn:false}]}],[p],new Set()).length,0);
+ assert.equal(eligible([{...p,applications:[]}],[p],new Set()).length,0);
+ assert.deepEqual(tags('VIP, vip, Founding'),['vip','founding']);
+ assert.throws(()=>tags('<unsafe>'));
+ const token=unsubscribeToken('fixture',hash(p.email));assert.ok(verifyToken('fixture',token));assert.ok(!verifyToken('changed',token));
+});

@@ -1,8 +1,8 @@
 /* Passport settings — isolate the account UI without touching realm credentials. */
 .passport-page #passportSettings[hidden], .passport-page #passportCredentialView[hidden],
 .passport-page .passport-settings [hidden] { display:none !important; }
- .passport-page .passport-member-main #passportSettingsOpen{grid-column:2;grid-row:2;justify-self:start;min-height:44px;max-width:100%;white-space:normal;border-color:rgba(232,198,133,.38);color:#edd5a4;margin:0}
-@media(max-width:900px){.passport-page .passport-member-main #passportSettingsOpen{grid-column:1/-1;grid-row:auto;justify-self:start}}
+.passport-page .passport-member-main #passportSettingsOpen{position:absolute;z-index:4;top:0;right:0;min-height:44px;max-width:100%;white-space:normal;border-color:rgba(232,198,133,.38);color:#edd5a4;margin:0}
+@media(max-width:980px){.passport-page .passport-member-main #passportSettingsOpen{position:static;grid-column:1/-1;grid-row:auto;justify-self:start}}
 @media(max-width:450px){.passport-page .passport-member-main #passportSettingsOpen{width:100%;justify-self:stretch}}
 .passport-page .passport-settings{width:100%;min-width:0;scroll-margin-top:110px;color:#f5efe4;}
 .passport-page .passport-settings-header{display:grid;gap:20px;margin:0 0 22px;justify-items:start}
@@ -30,3 +30,8 @@
 .passport-page #passwordVerifyWidget{justify-content:center;margin:0;min-width:0}
 @media(max-width:680px){.passport-page .passport-settings-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:450px){.passport-page .passport-settings-actions{display:grid}.passport-page .passport-settings-card{padding:18px}.passport-page .passport-settings .button{width:100%}}
+
+.passport-page .passport-settings-links{grid-column:1/-1}
+.passport-page .passport-settings-links fieldset{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+.passport-page .passport-settings-links .button{grid-column:1/-1;justify-self:start}
+@media(max-width:680px){.passport-page .passport-settings-links fieldset{grid-template-columns:minmax(0,1fr)}.passport-page .passport-settings-links .button{grid-column:auto;justify-self:stretch}}
