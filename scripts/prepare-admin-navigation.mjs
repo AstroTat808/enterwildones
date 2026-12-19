@@ -25,6 +25,6 @@ await writeFile(new URL('assets/css/admin-navigation.css',site),'/* Generated fr
 .topbar > .admin-directory.sidebar-enhanced .admin-sidebar-panel { inset:0 auto 0 0; top:0; }
 .topbar > .admin-directory:not(.sidebar-enhanced) .admin-sidebar-panel { position:absolute; inset:100% 0 auto auto; width:min(390px,100vw); max-height:calc(100dvh - var(--bar-height)); }
 .topbar > .admin-directory .admin-sidebar-panel nav a { min-height:44px; text-align:left }
-.topbar > .admin-directory[open]>summary { position:fixed; z-index:1102; top:max(12px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right)); max-width:calc(100vw - 36px) }
+.topbar > .admin-directory[open]>summary { position:fixed; z-index:1102; top:max(12px,env(safe-area-inset-top)); left:50%; right:auto; transform:translateX(-50%); max-width:calc(100vw - 36px) }
 @media(max-width:600px){.topbar>.admin-directory>summary{padding-inline:10px}}
 `);
