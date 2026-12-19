@@ -9,6 +9,12 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
  assert.equal(JSON.parse(await page.inputValue('[name=design]')).blocks[2].text,'New block');
  await page.locator('#blocks strong').first().dragTo(page.locator('#blocks section').last());
  assert.equal(JSON.parse(await page.inputValue('[name=design]')).blocks.at(-1).type,'heading');
+ page.on('dialog',dialog=>dialog.accept());
+ for(const slug of ['aureva','halora','sunveil','nocturne']){
+  await page.selectOption('#theme',slug);await page.click('#applyTemplate');
+  assert.ok((await page.innerText('#mailView')).includes(slug.toUpperCase()));
+  assert.equal(JSON.parse(await page.inputValue('[name=design]')).blocks.at(-1).type,'passport');
+ }
  console.log('PASS campaign-editor');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

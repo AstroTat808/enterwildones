@@ -15,10 +15,11 @@ export function loyalty(p,events,now=Date.now()){
  return {spend,attendance,recent,score,tier:score>=75?'Champion':score>=50?'Regular':score>=20?'Engaged':'Emerging'};
 }
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const realms={"aureva": ["AUREVA · Realm I · Light", "#ffda88"], "halora": ["HALORA · Realm II · Balance", "#70e2cd"], "sunveil": ["SUNVEIL · Realm III · Fire", "#ff9761"], "nocturne": ["NOCTURNE · Realm IV · Night", "#bdabff"]};
 export function design(raw){
  if(!raw)return null;
  const doc=JSON.parse(raw);
- if(!['gold','violet','ocean'].includes(doc.theme)||!Array.isArray(doc.blocks)||!doc.blocks.length||doc.blocks.length>20)throw Error('Invalid design');
+ if(!['gold','violet','ocean',...Object.keys(realms)].includes(doc.theme)||!Array.isArray(doc.blocks)||!doc.blocks.length||doc.blocks.length>20)throw Error('Invalid design');
  const blocks=doc.blocks.map(({type,text})=>{
   if(!['heading','paragraph','passport','events','divider'].includes(type)||typeof text!=='string'||text.length>1500||type!=='divider'&&!text.trim())throw Error('Invalid block');
   return {type,text:text.trim()};
@@ -27,9 +28,14 @@ export function design(raw){
  return {theme:doc.theme,blocks};
 }
 export function render(doc,name,footer,url){
- const accent={gold:'#edc782',violet:'#c7adff',ocean:'#65dfd0'}[doc.theme];
+ const realm=realms[doc.theme];
+ const accent=realm?.[1]||{gold:'#edc782',violet:'#c7adff',ocean:'#65dfd0'}[doc.theme];
  let html='<div style="background:#100f15;color:#fff7ea;padding:30px;font:16px/1.6 Arial;max-width:600px;margin:auto"><strong style="letter-spacing:3px;color:'+accent+'">ENTER WILD ONES</strong>';
  const plain=['ENTER WILD ONES'];
+ if(realm){
+  plain.push(realm[0]);
+  html+='<div style="margin-top:18px;border-top:2px solid '+accent+';padding-top:15px;letter-spacing:2px;color:'+accent+'">'+realm[0]+'</div>';
+ }
  for(const b of doc.blocks){
   const value=b.text.replaceAll('{{name}}',()=>name),safe=escape(value).replaceAll('\n','<br>');
   const href=b.type==='passport'?'https://enterwildones.com/passport':b.type==='events'?'https://enterwildones.com/#realms':'';

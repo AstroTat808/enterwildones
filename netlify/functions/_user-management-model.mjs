@@ -53,7 +53,8 @@ export function buildProfiles(data,events){
  for(const ids of duplicateKeys.values())if(ids.length>1)for(const id of ids)byId.get(id).duplicates.push(...ids.filter(x=>x!==id));
  // A relationship must be explicit and event-scoped, never inferred from a shared contact.
  for(const name of ['applications','invitations','tickets','payments','entitlements','waivers','checkins','redemptions']){
-  for(const {row:r} of rows(data,name)){
+  for(const {key,row:r} of rows(data,name)){
+   if(name==='payments'&&key?.includes('/checkout-latest/'))continue;
    const idField={applications:'applicationId',invitations:'invitationId',tickets:'ticketId',payments:'paymentId',entitlements:'entitlementId'}[name];
    const related=[r.applicationId&&owners.get(keyOf(r.eventId,r.applicationId)),r.ticketId&&owners.get(keyOf(r.eventId,r.ticketId)),r.invitationId&&owners.get(keyOf(r.eventId,r.invitationId)),r.paymentId&&owners.get(keyOf(r.eventId,r.paymentId))].filter(Boolean);
    const candidates=unique([r.userId,...related]);const p=candidates.length===1&&byId.get(candidates[0]);

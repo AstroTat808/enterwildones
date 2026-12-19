@@ -101,3 +101,16 @@ test('campaign renderer escapes personalization, restricts buttons and honors HS
  assert.throws(()=>scheduleTime('2027-02-30T10:00',0));
  assert.throws(()=>scheduleTime('2027-02-01T10:00',Date.parse('2027-03-01')));
 });
+test('realm emails carry the realm in both parts and keep guest names escaped',()=>{
+ for(const theme of ['aureva','halora','sunveil','nocturne']){
+  const doc=design(JSON.stringify({theme,blocks:[{type:'heading',text:'Hello {{name}}'},{type:'passport',text:'Access'}]}));
+  const {html,message}=render(doc,'<Kai>','Address','https://example.org/out');
+  for(const part of [html,message])assert.ok(part.includes(theme.toUpperCase()+' · Realm'));
+  assert.ok(html.includes('&lt;Kai&gt;')&&html.includes('Unsubscribe'));
+ }
+});
+test('checkout pointers do not count as duplicate canonical payments',()=>{
+ const row={...payment('cs_live_1'),userId:'abc',eventId:'e'};
+ const {profiles:[profile]}=buildProfiles({users:[wrap({userId:'abc'},'abc')],payments:[wrap(row,'e/cs_live_1'),wrap(row,'e/checkout-latest/inv')]},[]);
+ assert.deepEqual(profile.value,{cents:15500,unresolved:0});
+});
