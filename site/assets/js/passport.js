@@ -303,13 +303,20 @@
     if(selected==='cycle')requestAnimationFrame(runPendingCeremonies);
   }
 
-  function updateLoyalty(value){
+  function updateLoyalty(value,awards){
     q('#passportLoyalty')?.remove();
     if(value===undefined)return;
     const panel=document.createElement('section');
     panel.id='passportLoyalty';
     panel.style.cssText='margin:1rem 0;padding:1rem;border:1px solid #ad905866;border-radius:16px;text-align:left';
     const line=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;panel.append(el);return el};
+    const gold=awards?.find(a=>a.tier==='Champion');
+    if(gold){
+      const seal=line('div','✦  CHAMPION  ✦');
+      seal.style.cssText='display:inline-block;padding:.5rem 1rem;border:2px solid #ffea9d;background:linear-gradient(120deg,#bc852d,#fff1b2,#dfa946);color:#261901;border-radius:2rem;letter-spacing:.14em;font-weight:800';
+      line('p','Lifetime gold badge · Earned '+new Date(gold.earnedAt).toLocaleDateString('en-US',{timeZone:'Pacific/Honolulu'}));
+    }
+    panel.setAttribute('aria-label','Loyalty rewards');
     if(!value)line('p','Loyalty score temporarily unavailable.');
     else{
       const {tier,score,spend,attendance,recent}=value;
@@ -317,15 +324,19 @@
       const bar=line('progress',score+'%');
       bar.max=100;bar.value=score;bar.setAttribute('aria-label','Loyalty points');
       bar.style.cssText='display:block;width:100%;margin:.6rem 0;accent-color:#edc782';
-      const next=[[20,'Engaged'],[50,'Regular'],[75,'Champion']].find(([n])=>score<n);
-      line('div',next?(next[0]-score)+' more point'+(next[0]-score===1?'':'s')+' to '+next[1]:'Champion · Eligible for early windows on qualifying sales.');
+      const next=value.next;
+      line('div',next?next.points+' more point'+(next.points===1?'':'s')+' to '+next.tier:'Highest tier reached');
+      if(value.benefit)line('p',value.benefit);
+      if(value.presale)line('p','Your tier qualifies for early access on eligible sales.');
+      const latest=awards?.find(a=>a.tier===tier);
+      if(latest&&Date.now()-latest.earnedAt<7*86400000)line('p','Congratulations! You unlocked '+tier+'.').setAttribute('role','status');
       line('small','Purchases '+spend+'/40 · Attendance '+attendance+'/40 · Recent activity '+recent+'/20');
     }
     const when=t=>new Date(t).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' HST';
     for(const r of records){
       if(!r.saleWindow||r.ticket)continue;
       const w=r.saleWindow;
-      line('p',r.event.name+' · '+(w.phase==='waiting'?'Champion access starts '+when(w.early):r.purchaseAvailable?'Champion access open':'Champion window in progress')+' · General sale '+when(w.general));
+      line('p',r.event.name+' · '+(w.phase==='waiting'?w.access+' access starts '+when(w.early):r.purchaseAvailable?'Your early access is open':w.access+' window in progress')+' · General sale '+when(w.general));
     }
     q('#cycleNodes').after(panel);
   }
@@ -406,7 +417,7 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
+    const snapshot=JSON.stringify({user:d.user,awards:d.awards,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;
@@ -432,7 +443,7 @@
     returnFromVerification(d);
     q('#welcome').textContent='Welcome, '+(d.user.preferredName||d.user.fullName||'Wild One')+'.';
     updateCycle(d.cycle);
-    updateLoyalty(d.loyalty);
+    updateLoyalty(d.loyalty,d.awards);
     const filters=[{realm:'cycle',name:'All Realms'},...records.map(x=>x.event)];
     const nextFilters=JSON.stringify(filters.map(e=>[e.realm,e.name]));
     if(nextFilters!==filterSnapshot){

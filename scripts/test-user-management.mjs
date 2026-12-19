@@ -114,3 +114,23 @@ test('checkout pointers do not count as duplicate canonical payments',()=>{
  const {profiles:[profile]}=buildProfiles({users:[wrap({userId:'abc'},'abc')],payments:[wrap(row,'e/cs_live_1'),wrap(row,'e/checkout-latest/inv')]},[]);
  assert.deepEqual(profile.value,{cents:15500,unresolved:0});
 });
+
+import {defaults,rules,level,milestones,tierNotice} from '../netlify/functions/_reward-rules.mjs';
+test('benefits follow configured cutoffs, lifetime gold survives tier changes',async()=>{
+ const db=new Map(),store={get:async k=>db.get(k),setJSON:async(k,v,options)=>{
+  assert.equal(options.onlyIfNew,true);
+  if(db.has(k))return {modified:false};
+  db.set(k,v);return {modified:true};
+ }};
+ const policy=rules({...defaults,Champion:91,access:'Regular',benefits:{Regular:'Reserved entry lane'}});
+ assert.deepEqual(level(70,policy),{tier:'Regular',next:{tier:'Champion',points:21},benefit:'Reserved entry lane',presale:true});
+ assert.equal(level(49,policy).presale,false);
+ assert.equal(level(91,policy).tier,'Champion');
+ assert.equal(await tierNotice(store,'guest','Regular'),null);
+ assert.equal((await tierNotice(store,'guest','Champion')).id,'tier/Champion');
+ await Promise.all([milestones(store,'guest','Champion',123),milestones(store,'guest','Champion',124)]);
+ assert.equal((await milestones(store,'guest','Emerging',555)).at(-1).earnedAt,123);
+ assert.equal((await milestones(store,'guest','Champion',666)).at(-1).earnedAt,123);
+ assert.deepEqual(await milestones(store,'other','Emerging'),[]);
+ assert.equal(defaults.email,false);
+});

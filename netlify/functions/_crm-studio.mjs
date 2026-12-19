@@ -1,6 +1,7 @@
+import {level} from './_reward-rules.mjs';
 import {lifetimeValue} from './_user-management-model.mjs';
 import {validAttendance,legacyVerified} from './_community-policy.mjs';
-export function loyalty(p,events,now=Date.now()){
+export function loyalty(p,events,now=Date.now(),policy){
  const spend=Math.min(40,Math.floor(p.value.cents/1000));
  const attendance=Math.min(40,10*p.realms.filter(r=>r.attended).length);
  const dates=p.payments.filter(r=>lifetimeValue([r]).cents>0).map(r=>r.paidAt);
@@ -12,7 +13,7 @@ export function loyalty(p,events,now=Date.now()){
  const days=Math.min(Infinity,...dates.map(v=>(now-Date.parse(v))/86400000).filter(d=>d>=0));
  const recent=days<=30?20:days<=90?15:days<=180?10:days<=365?5:0;
  const score=spend+attendance+recent;
- return {spend,attendance,recent,score,tier:score>=75?'Champion':score>=50?'Regular':score>=20?'Engaged':'Emerging'};
+ return {spend,attendance,recent,score,...level(score,policy)};
 }
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const realms={"aureva": ["AUREVA · Realm I · Light", "#ffda88"], "halora": ["HALORA · Realm II · Balance", "#70e2cd"], "sunveil": ["SUNVEIL · Realm III · Fire", "#ff9761"], "nocturne": ["NOCTURNE · Realm IV · Night", "#bdabff"]};
