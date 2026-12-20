@@ -9,7 +9,7 @@ import { renderBrandedNoticeEmail } from './_mail-templates.mjs';
 import { endorsementToken } from './_endorsement-token.mjs';
 import { json,readBody } from './_response.mjs';
 const ORIGIN='https://enterwildones.com';
-const businessHandler = async req=>{
+export default async req=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!rewardsEnabled()||new URL(req.url).origin!==ORIGIN||globalThis.Netlify?.context?.deploy?.context!=='production')return json({error:'Endorsements are not available.'},403);
   if(req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site')return json({error:'Origin not allowed.'},403);
@@ -32,6 +32,3 @@ const businessHandler = async req=>{
   }catch{return json({error:'Endorsement could not be issued safely. An existing endorsement may already be reserved.'},409);}
 };
 export const config={path:'/api/passport/endorsement'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

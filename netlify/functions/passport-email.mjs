@@ -1,3 +1,4 @@
+import { TRANSACTIONAL_SENDER } from './_email-sender.mjs';
 import {randomInt,randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
 import {readVerifiedPassportSession,clearPassportCookie} from './_passport-auth.mjs';
 import {sameOrigin} from './_security.mjs';
@@ -13,10 +14,10 @@ const mac=(id,a,b)=>createHmac('sha256',env('WILDONES_PASSPORT_SESSION_SECRET'))
 async function deliver(to,pin){
  const mail=renderBrandedNoticeEmail({name:'Wild One',subject:'Verify your Passport email change',title:'Confirm your sign-in email change',
   message:'Enter '+pin+' in your signed-in Passport within 15 minutes. Never share this code. If you did not request this change, ignore this message.'});
- const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json'},body:JSON.stringify({from:env('WILDONES_EMAIL_FROM'),to:[to],...mail})});
+ const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json'},body:JSON.stringify({from:TRANSACTIONAL_SENDER,to:[to],...mail})});
  if(!res.ok)throw Error('Delivery failed');
 }
-const businessHandler = async req=>{
+export default async req=>{
  if(req.method!=='POST'||!sameOrigin(req)||req.headers.get('origin')!=='https://enterwildones.com'||!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'Same-origin POST required.'},403);
  try{
   const session=await readVerifiedPassportSession(req);
@@ -54,6 +55,3 @@ const businessHandler = async req=>{
  }catch{return json({error:'Unable to verify the change. Refresh your Passport before retrying.'},503);}
 };
 export const config={path:'/api/passport/change-email'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

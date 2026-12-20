@@ -73,6 +73,7 @@ APPS=[
 ]
 ADMIN_APPS={"event":REALMS[0],"events":REALMS,"applications":APPS}
 OVERVIEW={"totals":{"applications":145,"approved":97,"tickets":82,"checkedIn":31,"admissionRevenueCents":287500,"addonRevenueCents":84200,"drinkCreditsRedeemed":47},"events":[{"event":e,"applications":40+i,"tickets":20+i,"checkedIn":10+i,"admissionRevenueCents":70000+i*2500,"addonRevenueCents":18000+i*1000,"drinkPackages":12+i,"lateStayPasses":7+i} for i,e in enumerate(REALMS)],"generatedAt":"2026-09-17T22:00:00Z"}
+OVERVIEW["vip"]={"vipTicketSales":12,"vipUpgradeOrders":4,"activeVipGuests":14,"activeUpgradedVipGuests":3,"vipTicketNetRevenueCents":183500,"vipUpgradeNetRevenueCents":27500,"vipNetRevenueCents":211000,"vipReviewPayments":1,"vipGuestReconciliationCount":0}
 PACKAGES={"event":REALMS[0],"summary":{"drinkPackages":21,"drinkCreditsPurchased":126,"drinkCreditsRedeemed":47,"drinkCreditsRemaining":79,"wristbandsActivated":18,"lateStayPasses":8,"addonRevenueCents":63800,"refundedOrDisputed":2},"entitlements":[{"ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","creditsPurchased":6,"creditsRedeemed":2,"creditsRemaining":4,"wristbandCode":"A042"},{"ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active"}]}
 OPS={"event":REALMS[0],"events":REALMS,"stats":{"applications":88,"ticketsActive":47,"checkedIn":31,"invitationsActive":9,"comps":3,"refunded":2,"admissionRevenueCents":164500,"addonRevenueCents":63800,"approved":62,"invitationsRedeemed":54,"invitationsFulfilled":47,"activeAddons":29,"checkins":31,"pending":14},"tickets":[{"ticketId":"WLD-AUR-001","guestName":"Rehearsal Guest","email":"qa@example.com","status":"paid","ticketSource":"stripe","amountTotal":3500,"issuedAt":"2026-09-17T12:00:00Z"},{"ticketId":"WLD-AUR-002","guestName":"Checked In Guest","email":"checked@example.com","status":"checked_in","ticketSource":"comp","amountTotal":0,"issuedAt":"2026-09-17T11:00:00Z","checkedInAt":"2026-09-17T19:00:00Z"}],"invitations":[{"invitationId":"qa-invite-1","guestName":"Invited Guest","email":"invite@example.com","status":"redeemed","createdAt":"2026-09-16T12:00:00Z","expiresAt":"2026-10-01T12:00:00Z","purchaseCount":0}],"entitlements":[{"entitlementId":"qa-ent-1","ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","priceCents":6000,"purchasedAt":"2026-09-17T12:30:00Z","creditsRedeemed":2,"creditsRemaining":4},{"entitlementId":"qa-ent-2","ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active","priceCents":2000,"purchasedAt":"2026-09-17T12:40:00Z","departureTime":"10:00 AM"}]}
 ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
@@ -81,6 +82,8 @@ ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
  {"addonType":"vip","name":"VIP Access","priceCents":9000,"description":"Priority entry and VIP areas.","status":"coming_soon","purchased":False},
  {"addonType":"parking","name":"Reserved Parking","priceCents":2500,"description":"Reserved event parking.","status":"sold_out","purchased":False}
 ]}
+ADDONS["vipUpgrade"]={"state":"available","priceCents":2500,"missing":[{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True}]}
+ADDONS["waiverDisclosure"]={"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}
 ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":5500,"currency":"usd","offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"addons":[{"addonType":"drink_package","name":"Drink Package","priceCents":7500,"credits":6,"enabled":True,"description":"Six prepaid drink credits."},{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True,"description":"Stay until 10 AM."}],"vip":{"name":"AUREVA VIP Pass","priceCents":15500,"admissionPriceCents":5500,"addonTypes":["drink_package","late_stay"],"drinkCredits":6,"departureTime":"10:00 AM"},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None,"waiverDisclosure":{"participant":{"waiverVersion":"qa-participant","waiverTextHash":"a"*64},"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}}
 APP_CONFIG={"event":REALMS[2],"turnstileSiteKey":"qa","applicationsReady":True}
 IND_EVENT=[{"id":"gate","label":"Gate readiness","state":"green","detail":"Scanner ready"},{"id":"waivers","label":"Unsigned waivers","state":"yellow","detail":"4 pending"},{"id":"bar","label":"Bartender console","state":"green","detail":"Ready"},{"id":"wallet","label":"Apple Wallet","state":"yellow","detail":"Physical verification pending"}]
@@ -89,7 +92,7 @@ READINESS={"event":{**REALMS[0],"ticketSalesOpen":False},"events":REALMS,"config
 # Synthetic production commissioning contract: no live account, payment or inventory.
 READINESS["archive"]={"mode":"local_verified","configured":True,"required":False,"healthy":False,"checkedAt":None}
 READINESS["commissioning"]={"applicable":True,"expected":{"admissionCents":5500,"drinkCents":7500,"lateStayCents":2500,"credits":6,"totalCents":15500,"departureTime":"10:00 AM"},"exactPricing":True,"allowlistCount":0,"publicSalesOpen":False,"inventoryReady":False,"checkoutReady":False}
-READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"First Light","priceCents":5500},"ticketPhases":[],"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
+READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"ticketPhases":[{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},{"phase":2,"name":"FULL RADIANCE","priceCents":6500},{"phase":3,"name":"ZENITH","priceCents":7500}],"ticketScheduleComplete":True,"vip":{"applicable":True,"configured":True,"current":{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},"phases":[{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":2,"releaseName":"FULL RADIANCE","priceCents":16500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":3,"releaseName":"ZENITH","priceCents":17500,"drinkCredits":6,"departureTime":"10:00 AM"}]},"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
 READINESS["inventory"]={"configured":True,"capacity":200,"commissioned":False,"ready":False,"remaining":None,"held":0,"issued":0,"expectedIssued":47}
 READINESS["launchBlockers"].extend(["Admission capacity / inventory reconciliation","Evidence archive recovery verification missing or stale"])
 READINESS["coreReady"]=False
@@ -164,7 +167,7 @@ def fixtures(page,state):
  elif state=="command":
   page.route("**/api/admin/readiness*",lambda r:fulfill(r,READINESS)); page.route("**/api/admin/auth",lambda r:fulfill(r,{"authenticated":True}))
  elif state=="check-in": page.route("**/api/check-in",lambda r:fulfill(r,{"event":REALMS[0]}))
- elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"event":REALMS[0]}))
+ elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"authenticated":True,"event":REALMS[0]}))
 
 def same_origin(url):
  return urlparse(url).netloc==urlparse(BASE).netloc
@@ -571,11 +574,19 @@ def state_checks(page,case,width=None,browser_name="chromium"):
  elif case.state=="public-tickets":
   if "SUNVEIL" not in page.locator("[data-name]").inner_text():f.append("SUNVEIL branding missing")
  elif case.state=="ticket-addons":
-  if page.locator("#addons .card").count()!=4:f.append("add-on state matrix incomplete")
+  if page.locator("#addons .card").count()!=5:f.append("add-on state matrix incomplete")
+  if "$25.00" not in page.locator(".vip-upgrade-price").inner_text():f.append("VIP remaining amount incorrect")
+  if not page.locator(".vip-upgrade-card button").is_disabled():f.append("VIP late waiver acknowledgement missing")
+  page.locator(".vip-upgrade-card input").check()
+  if page.locator(".vip-upgrade-card button").is_disabled():f.append("VIP upgrade did not enable after waiver acknowledgement")
+  page.locator(".vip-upgrade-card input").uncheck()
   for x in ("active","available","sold-out","coming-soon"):
    if page.locator(".addon-status-badge--"+x).count()<1:f.append("missing add-on state "+x)
  elif case.state=="admin-apps" and page.locator("#applicationList [data-select-id]").count()<2:f.append("admin application rows missing")
- elif case.state=="overview" and page.locator("#events .event").count()!=4:f.append("dashboard realm summaries missing")
+ elif case.state=="overview":
+  if page.locator("#events .event").count()!=4:f.append("dashboard realm summaries missing")
+  if not page.locator("#vip-overview").is_visible() or page.locator("#vip-metrics .card").count()!=9:f.append("VIP dashboard metrics missing")
+  if "$2,110.00" not in page.locator("#vip-metrics").inner_text():f.append("VIP net revenue incorrect")
  elif case.state=="packages" and page.locator("#report .metric").count()<8:f.append("package metrics missing")
  elif case.state=="operations":
   if page.locator("#ticketRows .ops-row").count()<2:f.append("operations rows missing")
@@ -583,6 +594,18 @@ def state_checks(page,case,width=None,browser_name="chromium"):
    page.locator('[data-tab="'+t+'"]').click(); page.wait_for_timeout(40)
    if not page.locator("#view"+t[0].upper()+t[1:]).is_visible():f.append("tab failed "+t)
  elif case.state=="command" and page.locator("#indicatorGrid > *").count()<3:f.append("command indicators missing")
+ if case.name=="admin-launch":
+  vip=page.locator("#vipPricingGrid .vip-commercial-card")
+  if vip.count()!=3:f.append("VIP commercial release cards missing")
+  else:
+   expected=[("$155.00","FIRST LIGHT RELEASE"),("$165.00","FULL RADIANCE"),("$175.00","ZENITH")]
+   for i,(price,label) in enumerate(expected):
+    if vip.nth(i).locator("strong").inner_text()!=price or label not in vip.nth(i).locator("small").inner_text():f.append("VIP release price or label mismatch")
+   if page.locator('#vipPricingGrid [data-current="true"]').count()!=1 or "CURRENT VIP PRICE" not in vip.first.inner_text():f.append("Current VIP release missing")
+   note=page.locator("#vipPricingNote").inner_text()
+   if "6 prepaid drink credits" not in note or "10:00 AM HST" not in note:f.append("VIP benefit details missing")
+   if not vip.evaluate_all("(cards)=>cards.every(c=>c.scrollWidth<=c.clientWidth+1)"):f.append("VIP pricing cards overflow")
+
  elif case.state=="check-in" and not page.locator("#gate").is_visible():f.append("gate console missing")
  elif case.state=="bar" and not page.locator("#bar").is_visible():f.append("bar console missing")
  if case.name in ("passport-login","apply-aureva","public-tickets"):
@@ -748,7 +771,9 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-state-checks suite={suite} case={case.name} viewport={vp} failures={len(checks)}",flush=True)
      if not images_ready:checks.append("visible images did not finish decoding within 10 seconds")
      if browser_name=="webkit":print(f"WEBKIT_STAGE before-dom-menu suite={suite} case={case.name} viewport={vp}",flush=True)
-     audit=dom(page);menu=mobile_menu(page,w,browser_name)
+     audit=dom(page)
+     audit["buttonGeometry"]=page.evaluate((Path(__file__).with_name("button_geometry.js")).read_text(encoding="utf-8"))
+     menu=mobile_menu(page,w,browser_name)
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-dom-menu suite={suite} case={case.name} viewport={vp} menu={menu}",flush=True)
      rep.update(audit);rep.update({"pageErrors":errors,"consoleErrors":console,"requestFailures":reqfail,"assetFailures":assetfail,"stateFailures":checks,"mobileMenuOk":menu})
      rep["failed"]=any([rep["status"]>=400,errors,console,reqfail,assetfail,audit["overflow"],audit["dups"],audit["unlabeled"],audit["unnamed"],audit["broken"],audit["missingAlt"],not audit["title"],not audit["h1"],audit["text"]<20,checks,menu is False])
@@ -819,7 +844,10 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
  expected=len(groups)*len(cases)+1
  if len(results)!=expected: raise RuntimeError(f"Missing browser cases: expected {expected}, got {len(results)}")
- failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results)},indent=2))
+ button_findings=[f for r in results for f in r.get("buttonGeometry",{}).get("findings",[])]
+ button_counts={severity:sum(f["severity"]==severity for f in button_findings) for severity in ("high","review")}
+ if button_counts["high"]:print(f'::warning::Live button geometry scan reported {button_counts["high"]} high-priority findings; inspect report.json.')
+ failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results),"buttonGeometryFindings":button_counts},indent=2))
  if failures:print(json.dumps(failures[:12],indent=2))
  return 1 if failures else 0
 
@@ -860,7 +888,7 @@ def source_mode():
  masthead=(SITE/"assets/css/masthead-lockup.css").read_text(encoding="utf-8") if (SITE/"assets/css/masthead-lockup.css").exists() else ""
  branding=(SITE/"assets/js/branding.js").read_text(encoding="utf-8")
  emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
- for s in ('viewBox="120 0 960 735"','width="960"','height="735"'):
+ for s in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'):
   if s not in emblem_svg:fail.append("canonical masthead SVG dimension contract missing "+s)
  for s in (".wo-guest-masthead",".brand-icon",".brand-label","masthead-scrolled","--wo-masthead-icon-w","aspect-ratio:960 / 735","object-fit:contain","align-self:center"):
   if s not in masthead:fail.append("shared masthead regression guard missing "+s)

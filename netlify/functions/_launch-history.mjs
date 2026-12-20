@@ -8,7 +8,7 @@ import { archiveEvidence } from './_worm-archive.mjs';
 import { AUREVA } from './_commissioning-policy.mjs';
 import { PUBLISHED_BUILD_SHA } from './_published-build.mjs';
 export const HISTORY_STORE='wildones-launch-history';
-export const HISTORY_TYPES=Object.freeze(['commissioning_certificate','sales_open_requested','sales_open_verified','sales_close_requested','sales_close_verified','sandbox_prepared','sandbox_verified','used_rehearsal_classified','purchase_deferral_approved','purchase_deferral_verified','purchase_deferral_blocked']);
+export const HISTORY_TYPES=Object.freeze(['commissioning_certificate','sales_open_requested','sales_open_verified','sales_close_requested','sales_close_verified','sandbox_prepared','sandbox_verified','used_rehearsal_classified','purchase_deferral_approved','purchase_deferral_verified','purchase_deferral_blocked','sales_exception_approved']);
 const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x);
 const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
 export const historyDigest=value=>createHash('sha256').update(JSON.stringify(stable(value))).digest('hex');
@@ -46,6 +46,7 @@ export function certificateSnapshot(state){
   // raw Stripe payloads, signing secrets or waiver contents.
   return {decision:state.canOpen===true?'GO':'NO-GO',salesOpen:state.salesOpen===true,generatedAt:r.generatedAt||null,
     rehearsalUpdatedAt:state.rehearsalUpdatedAt||null,
+    ...(state.salesException?.approved===true?{salesScope:'sales-only',eventAdmissionCertified:false,salesException:{id:state.salesException.id,approvedAt:state.salesException.approvedAt,expiresAt:state.salesException.expiresAt,gateIds:state.salesException.gateIds,ownerAttestation:state.salesException.ownerAttestation,rehearsalUpdatedAt:state.salesException.rehearsalUpdatedAt}}:{}),
     gates:(state.gates||[]).slice(0,200).map(g=>({id:String(g.id).slice(0,120),label:String(g.label).slice(0,160),required:g.required===true,status:String(g.status).slice(0,20)})),
     reasons:(state.reasons||[]).map(v=>String(v).slice(0,300)).slice(0,100),
     report:{deferral:r.deferral?.approved===true?{id:r.deferral.id,approvedAt:r.deferral.approvedAt,expiresAt:r.deferral.expiresAt,orderVerified:false}:null,ready:r.ready===true,orderVerified:r.orderVerified===true,operationalEvidence:r.operationalEvidence===true,auditReady:r.auditReady===true,

@@ -61,7 +61,7 @@ function showDecision(response, data, action) {
       (typeof data.checkedInAt === 'string' && Number.isFinite(Date.parse(data.checkedInAt))));
   if (confirmed) {
     const text = action === 'scan' ? 'VALID - CHECKED IN' : 'LATE STAY AUTHORIZED — VERIFY PHOTO ID';
-    display(text + ' · Registered guest: ' + data.guestName, 'ok');
+    display(text + ' · Registered guest: ' + data.guestName + (data.staffAlert ? ' · Staff only: ' + data.staffAlert : ''), 'ok');
     token.value = '';
     return;
   }
@@ -163,18 +163,25 @@ cameraButton.onclick = async () => {
 function openGate(event) {
   login.hidden = true;
   gate.hidden = false;
+  const status=q('#gateLoginStatus');
+  if(status)status.textContent='';
   q('#activeEvent').textContent = 'ACTIVE EVENT: ' + event.name;
 }
 async function state() {
   try {
     const response = await fetch('/api/check-in', {cache: 'no-store'});
     if (response.ok) openGate((await response.json()).event);
+    else if(response.status!==401&&q('#gateLoginStatus'))q('#gateLoginStatus').textContent='Gate session could not be verified.';
   } catch {
+    if(q('#gateLoginStatus'))q('#gateLoginStatus').textContent='Gate service unavailable. Check the connection.';
     invalidate(hold);
   }
 }
 q('#loginBtn').onclick = async () => {
-  const password = q('#password');
+  const password = q('#password'), status=q('#gateLoginStatus'), button=q('#loginBtn');
+  if(button.disabled)return;
+  button.disabled=true;
+  if(status)status.textContent='Verifying staff access…';
   password.setCustomValidity('');
   try {
     const {response, data} = await api({action: 'login', eventId: q('#event').value, password: password.value});
@@ -183,10 +190,13 @@ q('#loginBtn').onclick = async () => {
       password.value = '';
       return openGate(data.event);
     }
-    password.setCustomValidity(data.error || 'Gate login failed.');
+    const error=data.error || 'Gate login failed.';
+    if(status)status.textContent=error;
+    password.setCustomValidity(error);
   } catch {
+    if(status)status.textContent='Gate login unavailable. Check the connection.';
     password.setCustomValidity('Gate login unavailable. Check the connection.');
-  }
+  }finally{button.disabled=false;}
   password.reportValidity();
 };
 q('#logoutBtn').onclick = async () => {

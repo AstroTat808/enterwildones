@@ -21,7 +21,7 @@ export function validSignature(raw, req) {
     return supplied.length === digest.length && timingSafeEqual(supplied, digest);
   });
 }
-const businessHandler = async (req) => {
+export default async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   if (Number(req.headers.get('content-length') || 0) > 131072) return new Response('Payload too large', { status: 413 });
   const raw = await req.text();
@@ -44,6 +44,3 @@ const businessHandler = async (req) => {
   }
 };
 export const config = { path: '/api/webhooks/resend' };
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

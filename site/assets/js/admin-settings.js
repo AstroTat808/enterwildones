@@ -12,7 +12,7 @@ function filter(){
   }
 }
 select('#search').oninput=select('#filter').onchange=filter;
-button.onclick=async()=>{
+if(button)button.onclick=async()=>{
   const changes={};
   for(const field of fields){
     if(field.parentElement.querySelector('input')?.checked)changes[field.dataset.key]=null;

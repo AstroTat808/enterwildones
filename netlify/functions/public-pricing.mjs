@@ -4,7 +4,7 @@ import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
 import { addonCatalog, publicAddon, aurevaVipOffer } from './_addons.mjs';
 import { json } from './_response.mjs';
 
-const businessHandler = async (req) => {
+export default async (req) => {
   if (req.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
   const url = new URL(req.url);
   const event = await runtimeEvent(resolveEvent({ eventId: url.searchParams.get('eventId'), slug: url.searchParams.get('event') || url.searchParams.get('slug') }));
@@ -44,6 +44,3 @@ const businessHandler = async (req) => {
 };
 
 export const config = { path: '/api/public/pricing' };
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

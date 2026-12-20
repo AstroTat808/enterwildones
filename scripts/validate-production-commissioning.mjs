@@ -131,7 +131,7 @@ const protectedServer=await readFile(new URL('../netlify/functions/admin-readine
 const protectedRecon=await readFile(new URL('../netlify/functions/_commissioning-control.mjs',import.meta.url),'utf8');
 const protectedSales=await readFile(new URL('../netlify/functions/_sales-control.mjs',import.meta.url),'utf8');
 for(const boundary of ["confirm", "fingerprint", "report?.canOpen===true","OPEN AUREVA FIRST LIGHT","CLOSE AUREVA SALES"])assert.ok(protectedClient.includes(boundary),boundary);
-for(const boundary of ["!browserAdmin","req.headers.get('origin')!==url.origin","launchGateReasons({event,ready,report,release})","if(!state.canOpen)","persistSalesAuthorization"])assert.ok(protectedServer.includes(boundary),boundary);
+for(const boundary of ["!browserAdmin","req.headers.get('origin')!==url.origin","launchGateReasons({event,ready,report,release,runbook,salesException:approved?exception:null})","if(!state.canOpen)","persistSalesAuthorization"])assert.ok(protectedServer.includes(boundary),boundary);
 for(const boundary of ["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY","onlyIfMatch:s.etag","onlyIfNew:true","SANDBOX_RECONCILIATION_INCOMPLETE","await releaseAdmission","await inspect(event,ticketId)","stripeGet('refunds/","historicalBlobKeys"])assert.ok(protectedRecon.includes(boundary),boundary);
 assert.ok(!protectedRecon.includes('stripePost('));
 assert.ok(!protectedRecon.includes('.delete('));

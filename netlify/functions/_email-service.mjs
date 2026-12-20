@@ -1,3 +1,4 @@
+import { TRANSACTIONAL_SENDER, isAuthorizedQaSender } from './_email-sender.mjs';
 import { sha256, STORES, eventKey, normalizedEmail } from './_stores.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -58,7 +59,7 @@ export async function trackedEmail({ eventId, kind, to, subject, text, html = nu
         'Idempotency-Key': idempotencyKey
       },
       body: JSON.stringify({
-        from: env('WILDONES_EMAIL_FROM'), to: [to], subject, text,
+        from: TRANSACTIONAL_SENDER, to: [to], subject, text,
         ...(html ? { html } : {}),
         tags: [{ name: 'event', value: eventId }, { name: 'workflow', value: kind }]
       }),
@@ -160,7 +161,7 @@ export async function updateDeliveryEvent(event) {
     // AUREVA QA subject from the exact authorized sending address.
     const sender = String(data.from || '').trim().toLowerCase();
     const qa = /^\[aureva qa\]/i.test(String(data.subject || '')) &&
-      (sender === 'access@mail.enterwildones.com' || sender.endsWith('<access@mail.enterwildones.com>'));
+      isAuthorizedQaSender(sender);
     const eventId = getEvent(taggedEvent) ? taggedEvent : qa ? 'aureva-2026' : null;
     if (!getEvent(eventId)) return { ignored: true, unmatched: true };
     index = { eventId, recordKey: eventKey(eventId, 'orphan/' + providerId),
@@ -171,6 +172,10 @@ export async function updateDeliveryEvent(event) {
   if (!getEvent(eventId)) return { ignored: true };
   const old = await store.get(index.recordKey, { type: 'json' }).catch(() => null);
   const incomingAt = String(event.created_at || new Date().toISOString());
+  const observedType=type.slice('email.'.length);
+  if(old?.kind==='crm_campaign'&&['delivered','opened','clicked','bounced','complained','suppressed'].includes(observedType)){
+    await store.setJSON(eventKey(eventId,'campaign-event/'+sha256(index.recordKey)+'/'+observedType),{recordKey:index.recordKey,observedType,recipientHash:old.recipientHash},{onlyIfNew:true});
+  }
   if (old?.lastEventAt && Date.parse(old.lastEventAt) > Date.parse(incomingAt))
     return { ignored: true, stale: true };
   const status = type.slice('email.'.length);

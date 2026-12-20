@@ -41,7 +41,7 @@ async function inspect(row){
  }
  return {verified:true,founding:true,audience:row.marketingOptIn===true&&record.marketingOptIn===true?{userId:user.userId,emailHash:sha256(user.email)}:null};
 }
-const businessHandler = async req=>{
+export default async req=>{
  if(req.method!=='POST')return json({error:'Method not allowed.'},405);
  const session=parseCookies(req).wildones_admin||'';
  if(!verifyAdminSession(session)||new URL(req.url).origin!==ORIGIN||req.headers.get('origin')!==ORIGIN||req.headers.get('sec-fetch-site')==='cross-site'||globalThis.Netlify?.context?.deploy?.context!=='production')return json({error:'Published production administrator session required.'},403);
@@ -84,6 +84,3 @@ const businessHandler = async req=>{
  }catch{return json({error:'Launch verification unavailable; no campaign was sent.'},503);}
 };
 export const config={path:'/api/admin/community-launch'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

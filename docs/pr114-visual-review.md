@@ -1,0 +1,8 @@
+# PR #114 visual review
+
+The [candidate](https://github.com/AstroTat808/enterwildones/commit/208155ec543a7c5652a912ca85a0c1194fcc91cb) produced [run 50604681542](https://github.com/AstroTat808/enterwildones/actions/runs/50604681542) and [artifact 17357950364](https://github.com/AstroTat808/enterwildones/actions/runs/50604681542/artifacts/17357950364). The downloaded ZIP matched SHA-256 `4e3bc02e16cb73a658dd1c318d91115c650d1ca0299e13a0f4cc2fd9eebfd57c`. Of 69 comparisons, 67 passed and only the following two changed. Both current images were visually inspected.
+
+* `admin-overview-desktop` — `2a3e293ba0822f9e2077e53f8ac5d5ed6d9a397c824d111459682a2aa390f73b`. The new panel between totals and the four realm cards shows nine synthetic measures, including $1,835 in VIP pass revenue and $275 in upgrades. The $2,110 subtotal is explicitly included in cycle revenue. The header, navigation, four realm summaries and operations links remain visible.
+* `ticket-addons-desktop` — `3be502c9f0675cd374457a28829dfb4b81642fb3353bb7db33a7c233cdad1c03`. The single-payment upgrade panel shows $25 remaining for late checkout when the drink package is already active. The waiver is unchecked and the upgrade button disabled. The original four fixture cards remain visible, including the separate coming-soon placeholder. The increase in page length accommodates the new panel.
+
+These approvals cover only those two synthetic desktop cases. No production transaction or guest record was used. Recreate the reviewed pages from the pinned revision, verify their image digests, preserve the other 67 cases byte for byte, and run the complete comparison and release gates on the integrated head.

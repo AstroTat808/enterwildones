@@ -1,3 +1,7 @@
+import {approveSalesException,readSalesException} from './_sales-exception.mjs';
+import {SALES_EXCEPTION_CONFIRMATION,exceptionMatches,salesExceptionCandidate,pendingSalesOnlyIds} from './_sales-exception-policy.mjs';
+import {orderRequirementSatisfied} from './_purchase-deferral-policy.mjs';
+import {exactCommercialTerms} from './_commissioning-policy.mjs';
 import {approvePurchaseDeferral,readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
 import {currentApproval,DEFERRAL_CONFIRMATION,eligibleForDeferral} from './_purchase-deferral-policy.mjs';
 import { saveCommissioningCertificate } from './_launch-history.mjs';
@@ -7,6 +11,7 @@ import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from '
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
 import { optionalRehearsal, legalSafetyRehearsals, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { isAdmin, verifyAdminSession } from './_admin-auth.mjs';
@@ -20,13 +25,14 @@ import { STORES, eventKey } from './_stores.mjs';
 import { listDrinkLedgers, getDrinkLedger } from './_drink-ledger.mjs';
 import { writeAudit } from './_audit.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
+import { launchVipPricing } from './_launch-vip-pricing.mjs';
 import { admissionCapacity, commissionAdmissionInventory, getAdmissionInventory } from './_admission-inventory.mjs';
 import { auditHistoricalAdmission, historicalBlobKeys } from './_historical-ticket-audit.mjs';
 
 const REHEARSAL_STORE = 'wildones-rehearsal';
 const ACTIVE = new Set(['paid', 'checked_in']);
 const MANUAL_ITEMS = Object.freeze([
-  ['pricing-approved', 'Final pricing approved', 'Confirm admission, drink-package credits/price, and late-stay price/departure time are final.'],
+  ['pricing-approved', 'Final pricing approved', 'Confirm admission release prices, drink-package credits/price, late-stay price/departure time, and all derived AUREVA VIP totals are final.'],
   ['invitation-approval', 'Invitation → approval → invite', 'Approve a controlled applicant and redeem the issued invitation.'],
   ['invite-email-delivery', 'Invitation email delivery', 'Confirm the invitation code reaches the intended inbox and the redemption link opens correctly.'],
   ['stripe-checkout', 'Stripe sandbox checkout', 'Complete a controlled Stripe sandbox checkout and confirm fulfillment.'],
@@ -56,7 +62,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const record = await store.get(key, { type: 'json' }).catch(() => null);
-    if (record?.eventId === eventId) out.push(record);
+    if (record?.eventId === eventId && (storeName!==STORES.payments || (record.paymentId && key===eventKey(eventId,record.paymentId)))) out.push(record);
   }
   return out;
 }
@@ -101,7 +107,7 @@ function runbookLight(runbook, id, label, { hard = false } = {}) {
 }
 
 async function rehearsal(eventId) {
-  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json' }).catch(() => null);
+  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json', consistency:'strong' }).catch(() => null);
   const saved = stored?.items && typeof stored.items === 'object' ? stored.items : {};
   const items = MANUAL_ITEMS.map(([id, label, detail]) => ({
     id, label: eventId===AUREVA&&id==='insurance-confirmed'?'Insurance (externally managed)':label,
@@ -129,12 +135,14 @@ function pricingState(eventId, runbook) {
   const lateStayPriceCents = cents(`${prefix}_LATE_STAY_PRICE_CENTS`);
   const lateStayDepartureTime = String(env(`${prefix}_LATE_STAY_DEPARTURE_TIME`) || '').trim() || null;
   const lateStayValid = eventId!=='aureva-2026' || lateStayDepartureTime==='10:00 AM';
+  const vip = launchVipPricing(eventId,schedule,offer);
   const valuesConfigured = Boolean(admissionConfigured && drinkPackagePriceCents && drinkPackageCredits &&
-    lateStayPriceCents && lateStayDepartureTime && lateStayValid);
-  const placeholderDetected = [ticketPriceCents, drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
+    lateStayPriceCents && lateStayDepartureTime && lateStayValid && (!vip.applicable || vip.configured));
+  const placeholderDetected = [ticketPriceCents, ...phased.map(p=>p.priceCents), drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
   const approved = itemState(runbook, 'pricing-approved') === 'passed';
   return {
     ticketPriceCents,
+    vip,
     ticketTiered: schedule.tiered,
     ticketPhases: phased,
     ticketScheduleComplete: Boolean(schedule.complete),
@@ -159,8 +167,7 @@ async function snapshot(event) {
   const activeTickets = tickets.filter((ticket) => ACTIVE.has(ticket.status));
   const signed = (await Promise.all(activeTickets.map(ticket=>waiverGate(ticket)))).filter(state=>state.ready).length;
   const checked = activeTickets.filter((ticket) => ticket.status === 'checked_in' || ticket.checkedInAt).length;
-  const admissionRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType !== 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
-  const addonRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType === 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
+  const {admissionRevenueCents:admissionRevenue,addonRevenueCents:addonRevenue}=paymentRevenueSummary(payments);
   const activeDrink = entitlements.filter((entitlement) => entitlement.addonType === 'drink_package' && entitlement.status === 'active');
   const recentCheckins = activeTickets.filter((ticket) => ticket.checkedInAt).sort((a, b) => String(b.checkedInAt).localeCompare(String(a.checkedInAt))).slice(0, 12).map((ticket) => ({ ticketId: ticket.ticketId, guestName: appById.get(ticket.applicationId)?.fullName || 'Guest', checkedInAt: ticket.checkedInAt }));
   const recentWristbands = ledgers.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 12);
@@ -215,6 +222,7 @@ function readiness(event, runbook, inventory, live) {
   for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['inviteAccess','Invitation access signing'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
   const launchBlockers = [...coreBlockers];
   if (!pricing.valuesConfigured) launchBlockers.push('Final pricing values');
+  if (pricing.vip.applicable && !pricing.vip.configured) launchBlockers.push('AUREVA VIP pricing configuration');
   else if (pricing.placeholderDetected) launchBlockers.push('Replace $1.00 commissioning prices');
   if (pricing.valuesConfigured && !pricing.placeholderDetected && !pricing.approved) launchBlockers.push('Final pricing approval');
   if (config.stripe && config.stripeMode !== 'live') launchBlockers.push('Stripe live mode');
@@ -227,10 +235,10 @@ function readiness(event, runbook, inventory, live) {
     ['refund', 'Refund verification']
   ]) if (itemState(runbook, id) !== 'passed') launchBlockers.push(label);
   if (!runbook.ready) launchBlockers.push('Complete rehearsal checklist');
-  return { config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
+  return { eventId:event.eventId, config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
 }
 
-function operationalStatus(ready, live, runbook) {
+function operationalStatus(ready, live, runbook, event) {
   const { config, pricing } = ready;
   const unsigned = Number(live.counts?.unsignedWaivers || 0);
   const stripeState = !config.stripe ? 'red' : config.stripeMode === 'live' ? 'green' : 'yellow';
@@ -239,9 +247,10 @@ function operationalStatus(ready, live, runbook) {
   const fallbackLight = light('fallback', 'Fallback drill', fallbackState === 'passed' ? 'green' : fallbackState === 'failed' ? 'red' : 'yellow', fallbackState === 'passed' ? 'Manual recovery path verified' : fallbackState === 'failed' ? 'Fallback drill failed' : 'Manual/offline recovery drill pending');
   const legalSafetyItems=legalSafetyRehearsals(runbook.eventId);
   const legalSafetyReady=legalSafetyItems.every(id=>itemState(runbook,id)==='passed')&&ready.archive?.healthy===true;
-  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady;
+  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady && (ready.eventId!==AUREVA||runbook.ready===true);
   const liveGo = ready.coreReady && config.stripeMode === 'live';
   const launchGo = ready.launchReady && runbook.ready;
+  const salesOnly=event?.eventId===AUREVA&&event.ticketSalesOpen===true&&!launchGo;
   const rehearsalGo = runbook.ready;
   const physical = ['gate-scan', 'bartender-redemption', 'refund', 'offline-fallback'];
   const physicalPending = physical.filter((id) => itemState(runbook, id) !== 'passed').length;
@@ -249,7 +258,7 @@ function operationalStatus(ready, live, runbook) {
     decisions: {
       eventDay: { go: eventDayGo, label: eventDayGo ? 'GO' : 'NO-GO', summary: eventDayGo ? 'Critical event-day systems, payments and waiver gates are green.' : 'One or more event-day gates require action before doors open.' },
       live: { go: liveGo, label: liveGo ? 'GO' : 'NO-GO', summary: liveGo ? 'Core live operations are available.' : 'A critical live-operations dependency is not ready.' },
-      launch: { go: launchGo, label: launchGo ? 'GO' : 'NO-GO', summary: launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green.' },
+      launch: { go: launchGo||salesOnly, label: salesOnly?'SALES ONLY':launchGo ? 'GO' : 'NO-GO', summary: salesOnly?'Owner-authorized sales only. Event admission remains blocked until all required rehearsal evidence passes.':launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green or specifically sales-deferred.' },
       rehearsal: { go: rehearsalGo, label: rehearsalGo ? 'GO' : 'NO-GO', summary: rehearsalGo ? 'All rehearsal checks are passed.' : `${runbook.failed} failed and ${runbook.pending} pending rehearsal checks remain.` }
     },
     indicators: {
@@ -302,7 +311,7 @@ function operationalStatus(ready, live, runbook) {
   };
 }
 
-async function protectedLaunchState(event){
+async function protectedLaunchState(event,{internal=false}={}){
   const report=await commissioningReport(event);
   const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
   const ready=readiness(event,runbook,report.inventory||{},live);
@@ -313,11 +322,15 @@ async function protectedLaunchState(event){
   const authorization=await salesAuthorization();
   const watch=authorization?.purchaseDeferralId?await readPurchaseWatch(authorization):null;
   report.deferral={approved:currentApproval(approval,release.sha),eligible:eligibleForDeferral(report)&&!event.ticketSalesOpen&&release.ready===true,...(approval?{id:approval.id,approvedAt:approval.approvedAt,expiresAt:approval.expiresAt}:{}),watch:watch?{status:watch.status,code:watch.code,checkedAt:watch.checkedAt,ticketId:watch.ticketId}:null};
-  const reasons=launchGateReasons({event,ready,report,release});
-  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,gates:operationFirstLightGates({event,ready,runbook,report,release,archive})};
+  const exception=await readSalesException();
+  const approved=exceptionMatches(exception,{sha:release.sha,runbook,event});
+  const eligible=salesExceptionCandidate({event,ready,runbook,release,orderSatisfied:orderRequirementSatisfied(report),commercialTerms:exactCommercialTerms(ready.pricing,ready.inventory)});
+  const salesException={approved,eligible,gateIds:pendingSalesOnlyIds(runbook.items)||[],...(approved?exception:{}),scope:'sales-only',eventAdmissionCertified:runbook.ready===true};
+  const reasons=launchGateReasons({event,ready,report,release,runbook,salesException:approved?exception:null});
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,salesException,gates:operationFirstLightGates({event,ready,runbook,report,release,archive,salesException:approved?exception:null}),...(internal?{ready,runbook}:{})};
 }
 
-const businessHandler = async (req) => {
+export default async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
@@ -371,14 +384,14 @@ const businessHandler = async (req) => {
     ready.archive=await archiveHealth();
     ready.commissioning=commissioningPlan(event,ready.pricing,ready.inventory,commissioningEmailCount(eventId));
     if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
-    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
+    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook, event), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
-  if(['record_commissioning_report','approve_purchase_deferral','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
+  if(['record_commissioning_report','approve_purchase_deferral','approve_sales_exception','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
     if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
       return json({error:'Explicit same-origin authenticated production admin required.'},403);
     if(body.action==='record_commissioning_report'){
@@ -389,6 +402,11 @@ const businessHandler = async (req) => {
       if(body.confirmation!==DEFERRAL_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner confirmation required.'},403);
       try{const state=await protectedLaunchState(event);await approvePurchaseDeferral({event,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
       catch{return json({error:'Purchase deferral not recorded. Recheck the exact release, historical reconciliation and absence of live sessions.'},409);}
+    }
+    if(body.action==='approve_sales_exception'){
+      if(body.confirmation!==SALES_EXCEPTION_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner sales-only confirmation required.'},403);
+      try{const state=await protectedLaunchState(event,{internal:true});await approveSalesException({event,ready:state.ready,runbook:state.runbook,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
+      catch{return json({error:'Sales-only approval not recorded. Recheck the certified release, non-deferrable gates and exact pending rehearsal items.'},409);}
     }
     if(body.action==='reconcile_sandbox'){
       const ticketId=String(body.ticketId||'');
@@ -415,7 +433,7 @@ const businessHandler = async (req) => {
         const state=await protectedLaunchState(event);
         if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
         const certificate=await saveCommissioningCertificate(state);
-        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate});
+        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate,event,salesException:state.salesException});
         if((await runtimeEvent(event)).ticketSalesOpen!==true)return json({error:'Authorization recorded but current runtime gates are not open. Refresh and inspect.',authorization},409);
         return json({ok:true,authorization});
       }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}
@@ -489,6 +507,10 @@ const businessHandler = async (req) => {
     if (!allowed.has(id)) return json({ error: 'Unknown rehearsal item.' }, 400);
     const status = String(body.status || 'pending');
     if (!['pending', 'passed', 'failed'].includes(status)) return json({ error: 'Invalid status.' }, 400);
+    if(id==='pricing-approved'&&status==='passed'&&eventId==='aureva-2026'){
+      const pricing=pricingState(eventId,{items:[]});
+      if(!pricing.valuesConfigured||pricing.placeholderDetected||!pricing.vip.configured)return json({error:'Verify all three AUREVA admission and VIP prices and both add-ons before approving pricing.'},409);
+    }
     current.items = { ...(current.items || {}), [id]: { status, note: String(body.note || '').slice(0, 500), updatedAt: now } };
     current.tester = String(body.tester || current.tester || '').slice(0, 80);
     current.updatedAt = now;
@@ -512,5 +534,3 @@ const businessHandler = async (req) => {
 };
 
 export const config = { path: '/api/admin/readiness' };
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

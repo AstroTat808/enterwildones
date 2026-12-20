@@ -28,7 +28,7 @@ for (const [name,label,type] of [
   ['EMAIL_FROM','Resend sender, optionally Name <address>','sender'],
   ['APPLICATION_NOTIFY_TO','New application recipient','email'],
   ['EMAIL_ALERT_TO','Delivery alert recipient','email'],
-  ['EMAIL_AUTOMATION_ENABLED','Run scheduled AUREVA email jobs','boolean']
+  ['EMAIL_AUTOMATION_ENABLED','Scheduled email delivery is protected and cannot be changed here','']
 ]) add('Email','WILDONES_'+name,label,type,true);
 export const realms=['AUREVA_2026','HALORA_2027','SUNVEIL_2027','NOCTURNE_2027'];
 for (const realm of realms) {

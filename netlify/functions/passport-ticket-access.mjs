@@ -1,3 +1,4 @@
+import {windowAllowed} from './_champion-access.mjs';
 import { runtimeEvent } from './_sales-control.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { resolveEvent } from './_events.mjs';
@@ -9,7 +10,7 @@ import { sameOrigin } from './_security.mjs';
 import { STORES } from './_stores.mjs';
 import { communityEnabled,ensureCommunityInvitation,communityInvitationAllowed } from './_community.mjs';
 
-const businessHandler = async(req)=>{
+export default async(req)=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
   const session=await readVerifiedPassportSession(req);
@@ -19,6 +20,7 @@ const businessHandler = async(req)=>{
   let body;try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}
   const event=await runtimeEvent(resolveEvent({eventId:body.eventId,slug:body.event}));
   if(!event)return json({error:'Event not found.'},404);
+  if(!await windowAllowed(req,event,user,session))return json({error:'Early access requires an eligible loyalty Passport. Sign in or wait for general sale.',code:'early_access_restricted'},403);
   let invitation=await findRedeemedInvitationForUser(event.eventId,user.userId,user.email);
   if(!invitation&&communityEnabled())invitation=await ensureCommunityInvitation(event,user);
   if(invitation&&!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
@@ -30,6 +32,3 @@ const businessHandler = async(req)=>{
   return json({ok:true,nextUrl:`/ticket-access?event=${encodeURIComponent(event.slug)}`},200,{'Set-Cookie':inviteAccessCookie(event.eventId,access.token,access.exp)});
 };
 export const config={path:'/api/passport/ticket-access'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

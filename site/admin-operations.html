@@ -4,42 +4,52 @@
 <a href="/admin/operations" aria-current="page">Operations</a>
 <a href="/admin/passport-identity">Identity Repair</a>
 </nav>
-<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
-<nav aria-label="Master admin pages">
-<div><strong>Guest management</strong>
+<details class="admin-directory mobile-menu" data-admin-directory><summary>Admin menu</summary>
+<div class="admin-sidebar-panel">
+  <div class="admin-sidebar-heading"><div><span>ENTER WILD ONES</span><strong>Master Admin</strong></div><button type="button" class="admin-sidebar-close" data-admin-nav-close hidden aria-label="Close Admin menu">Close</button></div>
+  <div class="admin-sidebar-search" data-admin-nav-enhancement hidden><label for="admin-nav-search">Find a page</label><input id="admin-nav-search" data-admin-nav-search type="search" autocomplete="off" placeholder="Search by page or category"><p data-admin-nav-count aria-live="polite"></p></div>
+  <div class="admin-sidebar-quick"><strong>Quick actions</strong><a href="/admin/operations">Guest operations</a><a href="/admin/launch">Launch control</a><a href="/admin/interface-health">Interface health</a></div>
+  <nav aria-label="Master admin pages">
+<details class="admin-nav-group" data-admin-nav-group open><summary>Command center</summary>
 <a href="/admin/overview">Master Dashboard</a>
+<a href="/admin/interface-health">Admin Interface Health</a>
 <a href="/admin/settings">Environment &amp; Settings</a>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/commissioning">Commissioning Wizard</a>
+<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group open><summary>Guest management</summary>
 <a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/users">User Management</a>
 <a href="/admin/operations" aria-current="page">Guest Operations</a>
 <a href="/admin/passport-identity">Passport Identity Repair</a>
 <a href="/admin/community">Community Management</a>
+<a href="/admin/passport-health">Passport Health &amp; Activation</a>
 <a href="/admin/community-history">Community Launch History</a>
 <a href="/admin/account-security">Account Security</a>
 <a href="/admin/email">Email Health</a>
 <a href="/admin/packages">Package Reporting</a>
 <a href="/admin/wallet">Wallet Activity</a>
-</div>
-<div><strong>Event operations</strong>
-<a href="/admin/launch">Launch Control</a>
-<a href="/admin/commissioning">Commissioning Wizard</a>
-<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Event operations</summary>
 <a href="/admin/rehearsal">Rehearsal Checklist</a>
 <a href="/admin/rehearsal-lab">No-Charge Rehearsal Lab</a>
 <a href="/admin/event-day">Event Day Readiness</a>
 <a href="/admin/live">Live Festival Dashboard</a>
-</div>
-<div><strong>Waivers &amp; incidents</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Waivers &amp; incidents</summary>
 <a href="/admin/waivers">Waiver Center</a>
 <a href="/admin/waiver-archive">Waiver Archive</a>
 <a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
 <a href="/admin/incidents">Incident Register</a>
-</div>
-<div><strong>Staff &amp; site</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Staff &amp; site</summary>
 <a href="/check-in">Gate Check-In</a>
 <a href="/bar">Bartender Console</a>
 <a href="/">Public Site</a>
 <a href="#" id="logoutLink">Sign Out</a>
-</div>
-</nav></details>
+</details>
+  </nav>
+</div></details><script defer src="/assets/js/admin-sidebar.js"></script>
 <!-- /admin-navigation -->
-</header><main class="ops-shell"><section class="ops-hero"><p class="eyebrow">WILD ONES · COMMAND CONSOLE</p><h1>EVENT<br><em>OPERATIONS.</em></h1><p>Search guests, manage invitation lifecycle, issue comps, resend tickets, send waiver reminders, process protected refunds, export data, and monitor each realm independently.</p></section><section id="authGate" class="panel ops-auth"><h2>Admin authentication required</h2><p>Open the Applications admin and authenticate, then return here.</p><a class="button" href="/admin">Open Admin Login</a></section><section id="opsPanel" class="hidden"><div class="ops-toolbar"><label>Realm<select id="eventSelect"></select></label><label class="ops-search">Search<input id="searchInput" type="search" autocomplete="off" placeholder="Name, email, phone, ticket or invite"></label><label>Status<select id="statusSelect"><option value="all">All statuses</option><option value="active">Active</option><option value="redeemed">Redeemed</option><option value="fulfilled">Fulfilled</option><option value="paid">Paid</option><option value="checked_in">Checked in</option><option value="refunded">Refunded</option><option value="revoked">Revoked</option><option value="expired">Expired</option></select></label><button class="button ghost" id="refreshButton">Refresh</button></div><div id="metrics" class="ops-metrics"></div><div id="notice" class="notice hidden"></div><div class="ops-tabs" role="tablist" aria-label="Operations views"><button class="active" data-tab="tickets">Tickets</button><button data-tab="invites">Invitations</button><button data-tab="comps">Comp Tickets</button><button data-tab="addons">Add-Ons</button><button data-tab="reports">Reports</button></div><section id="viewTickets" class="ops-view"><div class="ops-view-head"><div><p class="eyebrow">ADMISSION</p><h2>Ticket management</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=tickets" data-export="tickets">Export CSV</a></div><div id="ticketRows" class="ops-list"></div></section><section id="viewInvites" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">ACCESS</p><h2>Invitation lifecycle</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=invitations" data-export="invitations">Export CSV</a></div><div id="inviteRows" class="ops-list"></div></section><section id="viewComps" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">GUEST SERVICES</p><h2>Issue comp admission</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=applications" data-export="applications">Export Applicants</a></div><p class="ops-help">Comp admission is tied to an existing Wild Ones identity and cannot duplicate an active ticket.</p><div id="compRows" class="ops-list"></div></section><section id="viewAddons" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">PACKAGES</p><h2>Add-on management</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=entitlements" data-export="entitlements">Export CSV</a></div><div id="addonRows" class="ops-list"></div></section><section id="viewReports" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">REAL-TIME</p><h2>Operational reporting</h2></div></div><div id="reportCards" class="report-grid"></div></section></section></main><script src="/assets/js/admin-operations.js" defer></script></body></html>
+</header><main class="ops-shell"><section class="ops-hero"><p class="eyebrow">WILD ONES · COMMAND CONSOLE</p><h1>EVENT<br><em>OPERATIONS.</em></h1><p>Search guests, manage invitation lifecycle, issue comps, resend tickets, send waiver reminders, process protected refunds, export data, and monitor each realm independently.</p></section><section id="authGate" class="panel ops-auth"><h2>Admin authentication required</h2><p>Open the Applications admin and authenticate, then return here.</p><a class="button" href="/admin">Open Admin Login</a></section><section id="opsPanel" class="hidden"><div class="ops-toolbar"><label>Realm<select id="eventSelect"></select></label><label class="ops-search">Search<input id="searchInput" type="search" autocomplete="off" placeholder="Name, email, phone, ticket or invite"></label><label>Status<select id="statusSelect"><option value="all">All statuses</option><option value="active">Active</option><option value="redeemed">Redeemed</option><option value="fulfilled">Fulfilled</option><option value="paid">Paid</option><option value="checked_in">Checked in</option><option value="refunded">Refunded</option><option value="revoked">Revoked</option><option value="expired">Expired</option></select></label><button class="button ghost" id="refreshButton">Refresh</button></div><div id="metrics" class="ops-metrics"></div><div id="notice" class="notice hidden" role="status" aria-live="polite"></div><div class="ops-tabs" role="group" aria-label="Operations views"><button class="active" type="button" aria-pressed="true" data-tab="tickets">Tickets</button><button type="button" aria-pressed="false" data-tab="invites">Invitations</button><button type="button" aria-pressed="false" data-tab="comps">Comp Tickets</button><button type="button" aria-pressed="false" data-tab="addons">Add-Ons</button><button type="button" aria-pressed="false" data-tab="reports">Reports</button></div><section id="viewTickets" class="ops-view"><div class="ops-view-head"><div><p class="eyebrow">ADMISSION</p><h2>Ticket management</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=tickets" data-export="tickets">Export CSV</a></div><div id="ticketRows" class="ops-list"></div></section><section id="viewInvites" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">ACCESS</p><h2>Invitation lifecycle</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=invitations" data-export="invitations">Export CSV</a></div><div id="inviteRows" class="ops-list"></div></section><section id="viewComps" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">GUEST SERVICES</p><h2>Issue comp admission</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=applications" data-export="applications">Export Applicants</a></div><p class="ops-help">Comp admission is tied to an existing Wild Ones identity and cannot duplicate an active ticket.</p><div id="compRows" class="ops-list"></div></section><section id="viewAddons" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">PACKAGES</p><h2>Add-on management</h2></div><a class="button ghost" href="/api/admin/operations?format=csv&amp;kind=entitlements" data-export="entitlements">Export CSV</a></div><div id="addonRows" class="ops-list"></div></section><section id="viewReports" class="ops-view hidden"><div class="ops-view-head"><div><p class="eyebrow">REAL-TIME</p><h2>Operational reporting</h2></div></div><div id="reportCards" class="report-grid"></div></section></section></main><script src="/assets/js/admin-operations.js" defer></script></body></html>

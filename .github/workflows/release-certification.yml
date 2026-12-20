@@ -32,6 +32,80 @@ jobs:
       - name: Production build
         run: npm run build
 
+  admin-interface-browser-qa:
+    name: Release · Admin Interface QA · ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ matrix.image }}
+      options: --ipc=host
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+            version: '1.55.0'
+          - browser: webkit
+            image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+            version: '1.65.2'
+    env:
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run prepare-static
+      - name: Install the pinned browser and verify the exact checkout
+        run: |
+          # The container UID differs from the runner-owned checkout; trust only this workspace.
+          actual_sha="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          test "$actual_sha" = "$QA_TARGET_SHA"
+          python -m pip install playwright==${{ matrix.version }}
+          python -m playwright install ${{ matrix.browser }}
+      - name: Complete admin interface audit (offline, synthetic)
+        run: python scripts/admin-interface-qa.py --browser ${{ matrix.browser }} --output admin-qa/${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: admin-interface-qa-${{ matrix.browser }}
+          path: admin-qa/${{ matrix.browser }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  admin-interface-qa:
+    name: Release · Admin Interface QA
+    needs: [admin-interface-browser-qa]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MATRIX_RESULT: ${{ needs.admin-interface-browser-qa.result }}
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: admin-interface-qa-*
+          path: admin-qa-evidence
+      - name: Require both complete exact-SHA browser audits
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$QA_TARGET_SHA"
+          python scripts/test-admin-qa-evidence.py
+          node --input-type=module -e "import {ADMIN_GROUPS} from './netlify/functions/_admin-navigation.mjs'; console.log(JSON.stringify(ADMIN_GROUPS.flatMap(([,items])=>items.map(([path])=>path)).filter(path=>path!=='/')))" > admin-qa-routes.json
+          python scripts/validate-admin-qa-evidence.py --reports admin-qa-evidence --sha "$QA_TARGET_SHA" --matrix-result "$MATRIX_RESULT" --routes admin-qa-routes.json
+
   production-qa-gate:
     name: Release · Production QA Gate
     runs-on: ubuntu-latest
@@ -77,6 +151,9 @@ jobs:
           node scripts/validate-ticketing.mjs
           node scripts/validate-addons-public.mjs
           node scripts/validate-admission-inventory.mjs
+          node scripts/validate-bundled-refunds.mjs
+          node scripts/rehearse-vip-upgrades.mjs
+          node scripts/validate-vip-reporting.mjs
 
   launch-readiness:
     name: Release · Launch Readiness
@@ -236,6 +313,7 @@ jobs:
     if: always()
     needs:
       - build-check
+      - admin-interface-qa
       - production-qa-gate
       - payment-tests
       - launch-readiness
@@ -246,6 +324,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_RESULT: ${{ needs.build-check.result }}
+      ADMIN_QA_RESULT: ${{ needs.admin-interface-qa.result }}
       QA_RESULT: ${{ needs.production-qa-gate.result }}
       PAYMENT_RESULT: ${{ needs.payment-tests.result }}
       LAUNCH_RESULT: ${{ needs.launch-readiness.result }}
@@ -265,6 +344,7 @@ jobs:
             echo "| Gate | Result |"
             echo "| --- | --- |"
             echo "| Build Check | $BUILD_RESULT |"
+            echo "| Admin Interface QA | $ADMIN_QA_RESULT |"
             echo "| Production QA Gate (expanded visual regression + Lighthouse) | $QA_RESULT |"
             echo "| Payment tests | $PAYMENT_RESULT |"
             echo "| Launch readiness rehearsal | $LAUNCH_RESULT |"
@@ -275,7 +355,7 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
-          required=("$BUILD_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT" "$WALLET_BROWSER_RESULT")
+          required=("$BUILD_RESULT" "$ADMIN_QA_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT" "$WALLET_BROWSER_RESULT")
           for result in "${required[@]}"; do
             if [ "$result" != "success" ]; then
               echo "### NO-GO" >> "$GITHUB_STEP_SUMMARY"

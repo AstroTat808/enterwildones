@@ -7,7 +7,7 @@ import { sameOrigin } from './_security.mjs';
 import { json,readBody } from './_response.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { recordWalletActivity,walletActivityExists } from './_wallet-activity.mjs';
-const businessHandler = async req=>{
+export default async req=>{
   if(req.method!=='POST')return json({error:'Method not allowed.'},405);
   if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);
   const session=await readVerifiedPassportSession(req);
@@ -30,6 +30,3 @@ const businessHandler = async req=>{
   }catch{return json({error:'Activity reporting unavailable.'},503)}
 };
 export const config={path:'/api/wallet/activity'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

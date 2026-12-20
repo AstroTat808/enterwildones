@@ -1,9 +1,10 @@
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
-import { setBundledAddonStatus } from './_bundled-addons.mjs';
+import { setBundledAddonStatus,isVipUpgradePayment } from './_bundled-addons.mjs';
 import { refundBundledAddon, withRefundPaymentLock } from './_bundle-refunds.mjs';
 import { trackedEmail } from './_email-service.mjs';
 import { renderInvitationEmail, renderBrandedNoticeEmail } from './_mail-templates.mjs';
@@ -28,7 +29,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const value = await store.get(key, { type: 'json' }).catch(() => null);
-    if (value?.eventId === eventId) out.push(value);
+    if (value?.eventId === eventId && (storeName!==STORES.payments || (value.paymentId && key===eventKey(eventId,value.paymentId)))) out.push(value);
   }
   return out;
 }
@@ -107,13 +108,7 @@ async function snapshot(eventId) {
     checkedIn: hydratedTickets.filter((x) => x.status === 'checked_in' || x.checkedInAt).length,
     comps: hydratedTickets.filter((x) => x.ticketSource === 'comp' && ACTIVE_TICKET.has(x.status)).length,
     refunded: hydratedTickets.filter((x) => x.status === 'refunded').length,
-    admissionRevenueCents: payments.filter((x) => x.status === 'paid' && x.purchaseType !== 'addon').reduce((n, x) => n + Number(x.admissionPriceCents ?? x.amountTotal ?? 0), 0),
-    addonRevenueCents: payments.filter((x) => x.status === 'paid').reduce((n, x) => n +
-      Number(x.purchaseType === 'addon' ? x.amountTotal : (x.addonSubtotalCents || 0)) -
-      (x.purchaseType === 'addon' ? 0 : (x.partialRefunds || []).filter(r => r.status === 'succeeded')
-        .reduce((sum, r) => sum + Number(r.amount || 0), 0)), 0),
-    refundedBundleAddonsCents: payments.reduce((n, x) => n + (x.partialRefunds || [])
-      .filter(r => r.status === 'succeeded').reduce((sum,r) => sum + Number(r.amount||0),0), 0),
+    ...paymentRevenueSummary(payments),
     activeAddons: entitlements.filter((x) => x.status === 'active').length,
     checkins: checkins.length
   };
@@ -124,7 +119,7 @@ function filterRows(rows, q, status) {
   return rows.filter((x) => (!status || status === 'all' || x.status === status) && (!needle || searchable(x.guestName, x.email, x.phone, x.ticketId, x.invitationId, x.label).includes(needle)));
 }
 
-const businessHandler = async (req) => {
+export default async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
@@ -240,7 +235,7 @@ const businessHandler = async (req) => {
     // A bundled item shares the admission's single payment intent; blindly
     // refunding it here would refund the ticket and all other add-ons as well.
     // Partial refunds need item-specific reconciliation and consumption review.
-    if (ent.purchaseSource === 'admission_bundle') {
+    if (ent.purchaseSource === 'admission_bundle' || ent.purchaseSource === 'vip_upgrade' || isVipUpgradePayment(payment)) {
       try {
         const ticket = await loadTicket(eventId, ticketId);
         if (!ticket) return json({ error:'Ticket not found.' },404);
@@ -276,6 +271,3 @@ const businessHandler = async (req) => {
 };
 
 export const config = { path: '/api/admin/operations' };
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

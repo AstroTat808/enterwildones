@@ -6,7 +6,7 @@ import {readPurchaseDeferral,readPurchaseWatch,recordPurchaseWatch} from './_pur
 import {firstCustomerOrderVerification} from './_commissioning-control.mjs';
 import {getEvent} from './_events.mjs';
 import {currentApproval} from './_purchase-deferral-policy.mjs';
-const businessHandler = async()=>{
+export default async()=>{
   if(globalThis.Netlify?.context?.deploy?.context!=='production')return new Response('Not production.',{status:200});
   const auth=await salesAuthorization();
   if(!auth?.open||!auth.purchaseDeferralId)return new Response('No deferred authorization.',{status:200});
@@ -23,6 +23,3 @@ const businessHandler = async()=>{
   return new Response(result.status,{status:200});
 };
 export const config={schedule:'*/5 * * * *'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

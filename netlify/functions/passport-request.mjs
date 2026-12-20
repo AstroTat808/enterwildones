@@ -1,3 +1,4 @@
+import { TRANSACTIONAL_SENDER } from './_email-sender.mjs';
 import { accountAllowed,loginHistory } from './_password-store.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
@@ -25,7 +26,7 @@ async function send(email,token){
       'Content-Type':'application/json'
     },
     body:JSON.stringify({
-      from:env('WILDONES_EMAIL_FROM'),
+      from:TRANSACTIONAL_SENDER,
       to:[email],
       subject:mail.subject,
       html:mail.html,
@@ -34,8 +35,5 @@ async function send(email,token){
   });
   if(!response.ok){console.warn('Passport delivery provider rejected request',{status:response.status});throw new Error('Passport email could not be sent.');}
 }
-const businessHandler = async(req)=>{if(req.method!=='POST')return json({error:'Method not allowed.'},405);if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);let body;try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}const email=normalizedEmail(body.email);if(!email)return json({error:'Email is required.'},400);const turnstile=await verifyTurnstile(req,body.turnstileToken||body['cf-turnstile-response'],'passport_login');if(!turnstile.ok)return json({error:turnstile.error},403);try{if(!await rate(req,email)){console.info('Passport request outcome: rate_limited');return json({ok:true,message:'If a Wild Ones Passport exists for that email, a sign-in link will be sent.'});}const account=await loginUser(email);if(await accountAllowed(account)){const token=await createMagicLink(account);if((await loginUser(email))?.loginVersion!==account.loginVersion)throw Error("Login changed");const user={userId:account.userId,email};await send(user.email,token);await loginHistory(user.userId,'email_link_requested','provider_accepted');console.info('Passport request outcome: provider_accepted');}else{console.info(account?'Passport request outcome: inactive_identity':'Passport request outcome: identity_not_found');}return json({ok:true,message:'If a Wild Ones Passport exists for that email, a sign-in link will be sent.'});}catch(error){console.error('Passport login request failed safely');return json({error:'Passport sign-in is temporarily unavailable.'},503);}};
+export default async(req)=>{if(req.method!=='POST')return json({error:'Method not allowed.'},405);if(!sameOrigin(req))return json({error:'Origin not allowed.'},403);let body;try{body=await readBody(req);}catch{return json({error:'Invalid request.'},400);}const email=normalizedEmail(body.email);if(!email)return json({error:'Email is required.'},400);const turnstile=await verifyTurnstile(req,body.turnstileToken||body['cf-turnstile-response'],'passport_login');if(!turnstile.ok)return json({error:turnstile.error},403);try{if(!await rate(req,email)){console.info('Passport request outcome: rate_limited');return json({ok:true,message:'If a Wild Ones Passport exists for that email, a sign-in link will be sent.'});}const account=await loginUser(email);if(await accountAllowed(account)){const token=await createMagicLink(account);if((await loginUser(email))?.loginVersion!==account.loginVersion)throw Error("Login changed");const user={userId:account.userId,email};await send(user.email,token);await loginHistory(user.userId,'email_link_requested','provider_accepted');console.info('Passport request outcome: provider_accepted');}else{console.info(account?'Passport request outcome: inactive_identity':'Passport request outcome: identity_not_found');}return json({ok:true,message:'If a Wild Ones Passport exists for that email, a sign-in link will be sent.'});}catch(error){console.error('Passport login request failed safely');return json({error:'Passport sign-in is temporarily unavailable.'},503);}};
 export const config={path:'/api/passport/request'};
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

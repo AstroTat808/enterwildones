@@ -1,3 +1,4 @@
+import {windowAllowed} from './_champion-access.mjs';
 import { accountSecurityEnabled,accountAllowed } from './_password-store.mjs';
 import { runtimeEvent } from './_sales-control.mjs';
 import { disclosureMatches } from './_waiver-evidence.mjs';
@@ -56,7 +57,7 @@ async function inspectLatestCheckout(latest, event, invitation, requestedAddons 
   return null;
 }
 
-const businessHandler = async (req) => {
+export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
@@ -84,8 +85,13 @@ const businessHandler = async (req) => {
   const user = await blobStore(STORES.users).get(access.userId, { type: 'json' }).catch(() => null);
   if(accountSecurityEnabled()&&!await accountAllowed(user))return json({error:'Account access is unavailable.'},403);
   if(!await communityInvitationAllowed(invitation,user))return json({error:'Membership access is not available.'},403);
+  try{
+    const guest=await blobStore('wildones-crm-v1').get('staff/'+access.userId,{type:'json',consistency:'strong'});
+    if(guest?.blocked)return json({error:'Checkout is unavailable. Contact guest services.'},403);
+  }catch{return json({error:'Guest status unavailable. Retry later.'},503);}
   const trustedEmail = user?.status === 'active' ? user.email : null;
   if (!checkoutAllowed(event, invitation, trustedEmail)) return json({ error: `Ticket sales for ${event.name} are not open.`, code: 'sales_closed' }, 403);
+  if(!await windowAllowed(req,event,user))return json({error:'Early access requires an eligible loyalty Passport. Sign in or wait for general sale.',code:'early_access_restricted'},403);
   if (!invitation.userId || !invitation.applicationId) return json({ error: 'This admission requires a registered Wild Ones identity.', code: 'identity_required' }, 409);
   if (Number(invitation.maxTickets || 1) !== 1) return json({ error: 'Multi-ticket invitations require the group-ticket identity flow and cannot use single-person checkout.', code: 'group_ticket_required' }, 409);
 
@@ -265,6 +271,3 @@ const businessHandler = async (req) => {
 };
 
 export const config = { path: '/api/ticket/checkout' };
-
-import { configuredHandler } from './_settings-runtime.mjs';
-export default configuredHandler(businessHandler);

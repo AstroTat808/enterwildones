@@ -21,7 +21,6 @@ globalThis.__aurevaQAStore = (name) => {
   if (!databases.has(name)) databases.set(name, new Map());
   const table = databases.get(name);
   return {
-    async getWithMetadata(key) { return table.has(key) ? {data:structuredClone(table.get(key)),etag:"fixture"} : null; },
     async get(key) { return table.has(key) ? structuredClone(table.get(key)) : null; },
     async setJSON(key, value) { table.set(key, structuredClone(value)); },
     async delete(key) { return table.delete(key); },
@@ -36,7 +35,7 @@ const variables = {
   WILDONES_ADMIN_KEY: 'qa-only-admin-key-not-a-real-secret',
   WILDONES_INVITE_ACCESS_SECRET: 'qa-only-invite-secret-32-chars-min',
   WILDONES_TICKET_ACCESS_SECRET: 'qa-only-ticket-secret-32-chars-min',
-  WILDONES_EMAIL_FROM: 'Wild Ones <access@mail.enterwildones.com>',
+  WILDONES_EMAIL_FROM: 'Wild Ones <access@enterwildones.com>',
   WILDONES_EMAIL_ALERT_TO: 'qa-alerts@example.invalid',
   RESEND_API_KEY: 're_qa_mock_only_no_external_network'
 };
@@ -49,7 +48,7 @@ globalThis.fetch = async (input, options = {}) => {
   const body = JSON.parse(String(options.body || ''));
   const idempotencyKey = options.headers?.['Idempotency-Key'];
   assert.equal(typeof idempotencyKey, 'string', 'All sends require an idempotency key');
-  assert.match(body.from, /access@mail\.enterwildones\.com/);
+  assert.equal(body.from, 'Wild Ones <access@enterwildones.com>');
   const same = mockMessages.find((msg) => msg.key === idempotencyKey);
   if (same) return Response.json({ id: same.id });
   const id = 'qa-mock-message-' + String(mockMessages.length + 1).padStart(4, '0');

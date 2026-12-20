@@ -46,7 +46,7 @@ export function identityApproval(user){
  return sha256(JSON.stringify(['passport-recovery-v1',id,phone,user.fullName.trim()]));
 }
 export async function pilotStep(user,step){
- if(user.source!=='verified_history_recovery')return;
+
  try{
   const s=cohort(),pilot=await get(s,'pilot');
   if(pilot?.id!==user.userId||pilot.proof!==identityApproval(user))return;
@@ -57,4 +57,23 @@ export async function pilotStep(user,step){
 export function pilotReady(pilot,login,loaded){
  return Boolean(pilot?.id&&pilot.id===login?.id&&pilot.id===loaded?.id&&
   Date.parse(pilot.at)<=Date.parse(login.at)&&Date.parse(login.at)<=Date.parse(loaded.at));
+}
+
+
+export function invitationCertificate(cert,archive,approvedSha){
+ return !!cert && /^[a-f0-9]{40}$/.test(approvedSha||'') && cert.sha===approvedSha &&
+  cert.digest===archive.digest && cert.requests===150 && cert.approved===118 &&
+  cert.remaining===32 && cert.importEnabled===false && Array.isArray(cert.ids) &&
+  cert.ids.length===118 && new Set(cert.ids).size===118 &&
+  cert.ids.every(id=>/^usr_[a-f0-9]{32}$/.test(id));
+}
+export function inviteCandidate(row,user,activation,address,tickets,apps){
+ const email=normalizedEmail(address),phone=normalizedPhone(user.phone);
+ if(!email||user.status!=='active'||!eligible(row,user,activation,tickets,apps))return false;
+ const match=x=>normalizedEmail(x.email)===email||
+  (phone.length===10&&normalizedPhone(x.phone)===phone);
+ const denied=x=>x.marketingOptIn===false||x.unsubscribedAt||
+  [x.status,x.decision].some(v=>['declined','rejected','revoked','blocked','suspended'].includes(v));
+ return !tickets.some(match)&&!apps.some(x=>denied(x)&&(match(x)||x.userId===user.userId||
+  normalizedEmail(x.email)===normalizedEmail(user.email)));
 }
