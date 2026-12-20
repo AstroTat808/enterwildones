@@ -19,6 +19,8 @@ function commissioningEmails(eventId) {
   );
 }
 
+export function commissioningEmailCount(eventId){return commissioningEmails(eventId).size;}
+
 export function commissioningCheckoutAllowed(event, invitation, ...trustedEmails) {
   if (!event?.eventId) return false;
   const allowed = commissioningEmails(event.eventId);
@@ -28,7 +30,7 @@ export function commissioningCheckoutAllowed(event, invitation, ...trustedEmails
 }
 
 export function checkoutAllowed(event, invitation, ...trustedEmails) {
-  return Boolean(event?.ticketSalesOpen || commissioningCheckoutAllowed(event, invitation, ...trustedEmails));
+  return Boolean(event?.ticketSalesOpen || (!event?.commissioningCheckoutDeferred&&commissioningCheckoutAllowed(event, invitation, ...trustedEmails)));
 }
 
 export async function findRedeemedInvitationForUser(eventId, userId, email='') {

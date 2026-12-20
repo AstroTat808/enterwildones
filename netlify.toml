@@ -9,6 +9,9 @@
 [functions."ticket-wallet"]
   included_files = ["netlify/functions/wallet-assets/**"]
 
+[functions."admin-interface-health"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+
 [[redirects]]
   from = "https://www.enterwildones.com/*"
   to = "https://enterwildones.com/:splat"
@@ -91,6 +94,11 @@
   status = 200
 
 [[redirects]]
+  from = "/admin/email"
+  to = "/admin-email.html"
+  status = 200
+
+[[redirects]]
   from = "/admin/operations"
   to = "/admin-operations.html"
   status = 200
@@ -98,6 +106,11 @@
 [[redirects]]
   from = "/admin"
   to = "/admin.html"
+  status = 200
+
+[[redirects]]
+  from = "/passport/check-email"
+  to = "/passport-check-email.html"
   status = 200
 
 [[redirects]]
@@ -147,6 +160,12 @@
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
 
 [[headers]]
+  for = "/admin/rehearsal-lab"
+  [headers.values]
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+
+[[headers]]
   for = "/api/admin/*"
   [headers.values]
     Cache-Control = "no-store, private, max-age=0"
@@ -178,6 +197,7 @@
   [headers.values]
     Cache-Control = "no-store"
     X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "no-referrer"
 
 [[headers]]
   for = "/ticket*"
@@ -201,3 +221,10 @@
     X-Robots-Tag = "noindex, nofollow, noarchive"
     Referrer-Policy = "no-referrer"
     Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
+
+[[headers]]
+  for = "/wallet/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-cache"

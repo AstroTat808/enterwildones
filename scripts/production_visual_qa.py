@@ -22,9 +22,29 @@ REALMS=[
 PASSPORT={"authenticated":True,"user":{"userId":"qa-user","preferredName":"Christopher","fullName":"Christopher Sibel"},"cycle":{"completed":2,"total":4},"realms":[
  {"event":REALMS[0],"checkedIn":True,"ticket":{"status":"checked_in","ticketId":"WLD-AUR-QA-1","ticketUrl":"/ticket?token=qa-aureva"},"waiverSigned":True,"entitlements":[{"status":"active","addonType":"drink_package"}],"purchaseAvailable":False},
  {"event":REALMS[1],"checkedIn":False,"ticket":{"status":"paid","ticketId":"WLD-HAL-QA-2","ticketUrl":"/ticket?token=qa-halora"},"waiverSigned":True,"entitlements":[{"status":"active","addonType":"late_stay"}],"purchaseAvailable":False},
- {"event":REALMS[2],"checkedIn":False,"application":{"status":"approved"},"waiverSigned":False,"entitlements":[],"purchaseAvailable":True},
+ {"event":REALMS[2],"checkedIn":False,"application":{"status":"approved"},"waiverSigned":False,"entitlements":[],"purchaseAvailable":False},
  {"event":REALMS[3],"checkedIn":False,"waiverSigned":False,"entitlements":[],"purchaseAvailable":False}
 ]}
+
+def passport_purchase_fixture(state):
+ """Authenticated contracts for the three reviewed AUREVA purchase states."""
+ if state not in {"redeemed-locked", "redeemed-eligible", "purchased"}:
+  raise ValueError("Unknown Passport purchase state: " + state)
+ paid = state == "purchased"
+ eligible = state == "redeemed-eligible"
+ realms = [{"event":{**event, "ticketSalesOpen":False}, "checkedIn":False,
+            "waiverSigned":False, "entitlements":[], "purchaseAvailable":False}
+           for event in REALMS]
+ realms[0].update({
+  "application":{"status":"approved"},
+  "invitation":{"invitationId":"qa-invite-jane", "status":"fulfilled" if paid else "redeemed", "maxTickets":1},
+  "purchaseAvailable":eligible, "commissioningAccess":eligible,
+  "ticket":{"ticketId":"WLD-AUR-QA-JANE", "status":"paid", "ticketUrl":"/ticket?token=qa-jane"} if paid else None,
+  "entitlements":[{"status":"active", "addonType":"drink_package", "creditsPurchased":6, "creditsRemaining":6},
+                  {"status":"active", "addonType":"late_stay", "departureTime":"10:00 AM HST"}] if paid else []
+ })
+ return {"authenticated":True, "user":{"userId":"qa-jane", "preferredName":"Jane", "fullName":"Jane Doe"},
+         "cycle":{"completed":0, "total":4}, "realms":realms}
 
 PASSPORT_COMPLETE={
  "authenticated":True,
@@ -56,16 +76,24 @@ OVERVIEW={"totals":{"applications":145,"approved":97,"tickets":82,"checkedIn":31
 PACKAGES={"event":REALMS[0],"summary":{"drinkPackages":21,"drinkCreditsPurchased":126,"drinkCreditsRedeemed":47,"drinkCreditsRemaining":79,"wristbandsActivated":18,"lateStayPasses":8,"addonRevenueCents":63800,"refundedOrDisputed":2},"entitlements":[{"ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","creditsPurchased":6,"creditsRedeemed":2,"creditsRemaining":4,"wristbandCode":"A042"},{"ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active"}]}
 OPS={"event":REALMS[0],"events":REALMS,"stats":{"applications":88,"ticketsActive":47,"checkedIn":31,"invitationsActive":9,"comps":3,"refunded":2,"admissionRevenueCents":164500,"addonRevenueCents":63800,"approved":62,"invitationsRedeemed":54,"invitationsFulfilled":47,"activeAddons":29,"checkins":31,"pending":14},"tickets":[{"ticketId":"WLD-AUR-001","guestName":"Rehearsal Guest","email":"qa@example.com","status":"paid","ticketSource":"stripe","amountTotal":3500,"issuedAt":"2026-09-17T12:00:00Z"},{"ticketId":"WLD-AUR-002","guestName":"Checked In Guest","email":"checked@example.com","status":"checked_in","ticketSource":"comp","amountTotal":0,"issuedAt":"2026-09-17T11:00:00Z","checkedInAt":"2026-09-17T19:00:00Z"}],"invitations":[{"invitationId":"qa-invite-1","guestName":"Invited Guest","email":"invite@example.com","status":"redeemed","createdAt":"2026-09-16T12:00:00Z","expiresAt":"2026-10-01T12:00:00Z","purchaseCount":0}],"entitlements":[{"entitlementId":"qa-ent-1","ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","priceCents":6000,"purchasedAt":"2026-09-17T12:30:00Z","creditsRedeemed":2,"creditsRemaining":4},{"entitlementId":"qa-ent-2","ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active","priceCents":2000,"purchasedAt":"2026-09-17T12:40:00Z","departureTime":"10:00 AM"}]}
 ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
- {"addonType":"drink_package","name":"Drink Package","priceCents":6000,"description":"Prepaid festival drink credits.","credits":6,"status":"available","purchased":True,"entitlement":{"status":"active","creditsRemaining":4}},
- {"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2000,"description":"Remain onsite after the festival.","departureTime":"10:00 AM","status":"available","purchased":False},
+ {"addonType":"drink_package","name":"Drink Package","priceCents":7500,"description":"Prepaid festival drink credits.","credits":6,"status":"available","purchased":True,"entitlement":{"status":"active","creditsRemaining":4}},
+ {"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"description":"Remain onsite after the festival.","departureTime":"10:00 AM","status":"available","purchased":False},
  {"addonType":"vip","name":"VIP Access","priceCents":9000,"description":"Priority entry and VIP areas.","status":"coming_soon","purchased":False},
  {"addonType":"parking","name":"Reserved Parking","priceCents":2500,"description":"Reserved event parking.","status":"sold_out","purchased":False}
 ]}
-ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":3500,"currency":"usd","offer":{"phase":2,"name":"SECOND RELEASE","priceCents":3500},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None}
-APP_CONFIG={"event":REALMS[2],"turnstileSiteKey":None,"applicationsReady":True}
+ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":5500,"currency":"usd","offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"addons":[{"addonType":"drink_package","name":"Drink Package","priceCents":7500,"credits":6,"enabled":True,"description":"Six prepaid drink credits."},{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True,"description":"Stay until 10 AM."}],"vip":{"name":"AUREVA VIP Pass","priceCents":15500,"admissionPriceCents":5500,"addonTypes":["drink_package","late_stay"],"drinkCredits":6,"departureTime":"10:00 AM"},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None,"waiverDisclosure":{"participant":{"waiverVersion":"qa-participant","waiverTextHash":"a"*64},"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}}
+APP_CONFIG={"event":REALMS[2],"turnstileSiteKey":"qa","applicationsReady":True}
 IND_EVENT=[{"id":"gate","label":"Gate readiness","state":"green","detail":"Scanner ready"},{"id":"waivers","label":"Unsigned waivers","state":"yellow","detail":"4 pending"},{"id":"bar","label":"Bartender console","state":"green","detail":"Ready"},{"id":"wallet","label":"Apple Wallet","state":"yellow","detail":"Physical verification pending"}]
-IND_LAUNCH=[{"id":"core","label":"Core platform","state":"green","detail":"Configured"},{"id":"stripe","label":"Stripe live mode","state":"red","detail":"TEST mode"},{"id":"wallet","label":"Apple Wallet","state":"red","detail":"Signing pending"},{"id":"rehearsal","label":"Full rehearsal","state":"yellow","detail":"6 passed · 4 pending"}]
-READINESS={"event":REALMS[0],"events":REALMS,"config":{"database":True,"admin":True,"stripe":True,"stripeMode":"test","turnstile":True,"email":True,"ticketSigning":True,"gate":True,"bar":True,"passport":True,"venue":True,"wallet":False},"coreReady":True,"coreBlockers":[],"launchReady":False,"launchBlockers":["Stripe live mode","Apple Wallet signing"],"blockers":[],"decisions":{"eventDay":{"go":False,"label":"NO-GO","summary":"Action required."},"live":{"go":False,"label":"NO-GO","summary":"Action required."},"launch":{"go":False,"label":"NO-GO","summary":"Launch blocked."},"rehearsal":{"go":False,"label":"NO-GO","summary":"4 pending."}},"indicators":{"eventDay":IND_EVENT,"live":IND_EVENT,"launch":IND_LAUNCH,"rehearsal":IND_LAUNCH},"live":{"counts":{"applications":88,"approved":62,"invitations":54,"activeTickets":47,"checkedIn":31,"unsignedWaivers":4,"signedWaivers":43,"refundedTickets":2,"activeAddons":29,"activeDrinkPackages":21,"activeWristbands":18,"creditsRedeemed":47,"creditsRemaining":79,"checkinRecords":31},"revenue":{"admissionCents":164500,"addonCents":63800,"totalCents":228300},"recentCheckins":[{"guestName":"QA Guest","ticketId":"WLD-AUR-QA","checkedInAt":"2026-09-17T18:30:00-10:00"}],"recentWristbands":[{"ticketId":"WLD-AUR-QA","wristbandCode":"A042","creditsRedeemed":2,"creditsRemaining":4,"updatedAt":"2026-09-17T18:35:00-10:00"}]},"rehearsal":{"tester":"QA","passed":6,"failed":0,"pending":4,"percent":60,"ready":False,"items":[{"id":"wallet-install","label":"Apple Wallet","detail":"Physical test","status":"pending","note":""},{"id":"gate-scan","label":"Gate scan","detail":"Physical test","status":"pending","note":""},{"id":"bartender-redemption","label":"Bartender redemption","detail":"Physical test","status":"pending","note":""},{"id":"refund","label":"Refund","detail":"Physical test","status":"pending","note":""}]},"generatedAt":"2026-09-17T22:00:00Z"}
+IND_LAUNCH=[{"id":"core","label":"Core platform","state":"green","detail":"Configured"},{"id":"stripe","label":"Stripe live mode","state":"red","detail":"TEST mode"},{"id":"wallet","label":"Apple Wallet (optional)","state":"yellow","detail":"Not configured — browser QR remains available"},{"id":"google-wallet","label":"Google Wallet (optional)","state":"yellow","detail":"Not configured — browser QR remains available"},{"id":"rehearsal","label":"Full rehearsal","state":"yellow","detail":"6 passed · 4 pending"}]
+READINESS={"event":{**REALMS[0],"ticketSalesOpen":False},"events":REALMS,"config":{"database":True,"admin":True,"stripe":True,"stripeMode":"test","turnstile":True,"email":True,"ticketSigning":True,"gate":True,"bar":True,"passport":True,"venue":True,"wallet":False,"googleWallet":False},"coreReady":True,"coreBlockers":[],"launchReady":False,"launchBlockers":["Stripe live mode","Complete rehearsal checklist"],"blockers":[],"decisions":{"eventDay":{"go":False,"label":"NO-GO","summary":"Action required."},"live":{"go":False,"label":"NO-GO","summary":"Action required."},"launch":{"go":False,"label":"NO-GO","summary":"Launch blocked."},"rehearsal":{"go":False,"label":"NO-GO","summary":"4 pending."}},"indicators":{"eventDay":IND_EVENT,"live":IND_EVENT,"launch":IND_LAUNCH,"rehearsal":IND_LAUNCH},"live":{"counts":{"applications":88,"approved":62,"invitations":54,"activeTickets":47,"checkedIn":31,"unsignedWaivers":4,"signedWaivers":43,"refundedTickets":2,"activeAddons":29,"activeDrinkPackages":21,"activeWristbands":18,"creditsRedeemed":47,"creditsRemaining":79,"checkinRecords":31},"revenue":{"admissionCents":164500,"addonCents":63800,"totalCents":228300},"recentCheckins":[{"guestName":"QA Guest","ticketId":"WLD-AUR-QA","checkedInAt":"2026-09-17T18:30:00-10:00"}],"recentWristbands":[{"ticketId":"WLD-AUR-QA","wristbandCode":"A042","creditsRedeemed":2,"creditsRemaining":4,"updatedAt":"2026-09-17T18:35:00-10:00"}]},"rehearsal":{"tester":"QA","passed":6,"failed":0,"pending":4,"percent":60,"ready":False,"items":[{"id":"wallet-install","label":"Apple Wallet (optional)","detail":"Optional device test","optional":True,"status":"pending","note":""},{"id":"gate-scan","label":"Gate scan","detail":"Physical test","status":"pending","note":""},{"id":"bartender-redemption","label":"Bartender redemption","detail":"Physical test","status":"pending","note":""},{"id":"refund","label":"Refund","detail":"Physical test","status":"pending","note":""}]},"generatedAt":"2026-09-17T22:00:00Z"}
+# Synthetic production commissioning contract: no live account, payment or inventory.
+READINESS["archive"]={"mode":"local_verified","configured":True,"required":False,"healthy":False,"checkedAt":None}
+READINESS["commissioning"]={"applicable":True,"expected":{"admissionCents":5500,"drinkCents":7500,"lateStayCents":2500,"credits":6,"totalCents":15500,"departureTime":"10:00 AM"},"exactPricing":True,"allowlistCount":0,"publicSalesOpen":False,"inventoryReady":False,"checkoutReady":False}
+READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"ticketPhases":[{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},{"phase":2,"name":"FULL RADIANCE","priceCents":6500},{"phase":3,"name":"ZENITH","priceCents":7500}],"ticketScheduleComplete":True,"vip":{"applicable":True,"configured":True,"current":{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},"phases":[{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":2,"releaseName":"FULL RADIANCE","priceCents":16500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":3,"releaseName":"ZENITH","priceCents":17500,"drinkCredits":6,"departureTime":"10:00 AM"}]},"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
+READINESS["inventory"]={"configured":True,"capacity":200,"commissioned":False,"ready":False,"remaining":None,"held":0,"issued":0,"expectedIssued":47}
+READINESS["launchBlockers"].extend(["Admission capacity / inventory reconciliation","Evidence archive recovery verification missing or stale"])
+READINESS["coreReady"]=False
+READINESS["coreBlockers"]=["Admission capacity / inventory reconciliation"]
 
 @dataclass(frozen=True)
 class Case:
@@ -90,13 +118,34 @@ def fulfill(route,payload,status=200):
  route.fulfill(status=status,content_type="application/json",body=json.dumps(payload))
 
 def fixtures(page,state):
- page.add_init_script("window.turnstile={render:()=>1,getResponse:()=>'qa',reset:()=>{},remove:()=>{}}")
+ # A geometry-faithful, inert Cloudflare test iframe: never solve or bypass real challenges.
+ page.add_init_script("""(() => {
+  window.turnstile={
+   render:(selector,options={})=>{
+    const host=document.querySelector(selector);
+    if(!host)throw new Error('Missing Turnstile QA host: '+selector);
+    const compact=options.size==='compact',frame=document.createElement('iframe');
+    const w=compact?150:300,h=compact?140:65;
+    frame.title='Cloudflare security verification QA fixture';
+    frame.dataset.turnstileQaWidget=compact?'compact':'normal';
+    frame.style.cssText='display:block;border:0;flex:0 0 '+w+'px;width:'+w+'px;height:'+h+'px;max-width:none';
+    host.append(frame);
+    return 1;
+   },
+   getResponse:()=>'qa',reset:()=>{},remove:()=>{}
+  };
+  document.addEventListener('DOMContentLoaded',()=>{
+   if(typeof window.onTurnstileLoad==='function')window.onTurnstileLoad();
+  },{once:true});
+ })()""")
  page.route("https://challenges.cloudflare.com/**",lambda r:r.fulfill(status=200,content_type="application/javascript",body=""))
  if state.startswith("apply-"):
   slug=state.removeprefix("apply-")
   event=next((x for x in REALMS if x["slug"]==slug),REALMS[0])
   cfg={"event":dict(event,applicationOpen=(slug=="aureva"),routes={"event":event["routes"]["event"],"apply":"/apply/"+slug}),"applicationsReady":True,"turnstileSiteKey":"qa"}
   page.route("**/api/app-config?*",lambda r:fulfill(r,cfg))
+ elif state in {"passport-redeemed-locked", "passport-redeemed-eligible", "passport-purchased"}:
+  page.route("**/api/passport",lambda r:fulfill(r,passport_purchase_fixture(state.removeprefix("passport-"))))
  elif state=="passport": page.route("**/api/passport",lambda r:fulfill(r,PASSPORT))
  elif state=="passport-complete":
   page.add_init_script("""try { localStorage.setItem('wildones:passport:completion:qa-user', JSON.stringify({aureva:false,halora:false,sunveil:false,nocturne:false})); } catch {}""")
@@ -115,7 +164,7 @@ def fixtures(page,state):
  elif state=="command":
   page.route("**/api/admin/readiness*",lambda r:fulfill(r,READINESS)); page.route("**/api/admin/auth",lambda r:fulfill(r,{"authenticated":True}))
  elif state=="check-in": page.route("**/api/check-in",lambda r:fulfill(r,{"event":REALMS[0]}))
- elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"event":REALMS[0]}))
+ elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"authenticated":True,"event":REALMS[0]}))
 
 def same_origin(url):
  return urlparse(url).netloc==urlparse(BASE).netloc
@@ -231,17 +280,39 @@ def typography_contract_checks(page,case):
  return f
 
 
-def state_checks(page,case,width=None):
+def scroll_guest_masthead(page,browser_name,width,max_scroll):
+ # Mobile WebKit cannot use Playwright Mouse.wheel(); standards-compliant
+ # scrolling fires the real branding.js scroll handler at scrollY>72.
+ top=min(220,max_scroll)
+ if browser_name=="webkit" and width<900:
+  page.evaluate("top=>window.scrollTo({top,behavior:'auto'})",top)
+ else:
+  page.mouse.wheel(0,top)
+  page.wait_for_timeout(200)
+  if page.evaluate("window.scrollY")<=72:
+   page.evaluate("top=>window.scrollTo({top,behavior:'auto'})",top)
+ page.wait_for_timeout(200)
+ return page.evaluate("window.scrollY")
+
+def state_checks(page,case,width=None,browser_name="chromium"):
  f=typography_contract_checks(page,case)
  guest_header=page.locator(".topbar .brand").count()>0 and not (case.name.startswith("admin-") or case.name in ("check-in","bar"))
  if guest_header:
   # Wait for the canonical branding initializer before measuring geometry, then
   # force a known expanded starting state. This prevents route/load timing from
   # contaminating the compact-state assertion in the broader browser matrix.
-  page.locator("body.wo-guest-masthead").wait_for(state="attached",timeout=10000)
-  page.evaluate("window.scrollTo({top:0,behavior:'instant'});document.body.classList.remove('masthead-scrolled')")
-  page.locator("body.wo-guest-masthead:not(.masthead-scrolled)").wait_for(state="attached",timeout=5000)
-  page.wait_for_timeout(220)
+  page.locator('body.wo-guest-masthead').wait_for(state='attached',timeout=10000)
+  # Disable CSS smooth scroll for deterministic initial geometry.
+  page.evaluate("""() => {
+   document.documentElement.style.scrollBehavior='auto';
+   window.scrollTo({top:0,behavior:'auto'});
+   document.body.classList.remove('masthead-scrolled');
+  }""")
+  page.locator('body:not(.masthead-scrolled)').wait_for(state='attached',timeout=5000)
+  for _ in range(20):
+   if page.evaluate("window.scrollY < 2 && !document.body.classList.contains('masthead-scrolled')"):break
+   page.wait_for_timeout(100)
+  page.wait_for_timeout(140)
   metrics=page.evaluate("""() => {
    const r=e=>{const b=e?.getBoundingClientRect(),s=e?getComputedStyle(e):null;return e?{x:b.x,y:b.y,w:b.width,h:b.height,font:s.fontSize,tracking:s.letterSpacing,display:s.display,visibility:s.visibility,opacity:+s.opacity}:null};
    const header=document.querySelector('.topbar'),brand=header?.querySelector('.brand'),icon=header?.querySelector('.brand-icon'),img=icon?.querySelector('img'),label=header?.querySelector('.brand-label'),sub=label?.querySelector('span');
@@ -280,12 +351,30 @@ def state_checks(page,case,width=None):
   initial_h=metrics["header"]["h"] if metrics.get("header") else None
   # Exercise the real scroll-triggered compact state when the page is tall enough.
   # Short pages fall back to the same canonical class the branding controller uses.
-  page.evaluate("""() => {
-   const max=Math.max(document.documentElement.scrollHeight-innerHeight,0);
-   if(max>90)window.scrollTo(0,Math.min(160,max));
-   else document.body.classList.add('masthead-scrolled');
-  }""")
-  page.locator("body.masthead-scrolled").wait_for(state="attached",timeout=5000)
+  # Real scroll position and compact header class must both be present.
+  max_scroll=page.evaluate("Math.max(document.documentElement.scrollHeight-innerHeight,0)")
+  if max_scroll>90:
+   position=scroll_guest_masthead(page,browser_name,width or 0,max_scroll)
+   if position<=72:f.append("guest masthead did not reach scroll threshold")
+  else:
+   page.evaluate("document.body.classList.add('masthead-scrolled')")
+  # Keep the original 5-second compact-state tolerance and log a
+  # failed assertion without discarding the page's diagnostic state.
+  try:page.locator('body.masthead-scrolled').wait_for(state='attached',timeout=5000)
+  except Exception as e:f.append("guest masthead compact-state wait failed: "+str(e))
+  scroll_details=page.evaluate("""() => ({
+    scrollY:window.scrollY, bodyScroll:document.body.scrollTop,
+    rootScroll:document.documentElement.scrollTop,
+    scrollHeight:document.documentElement.scrollHeight,
+    innerHeight:window.innerHeight, compact:document.body.classList.contains('masthead-scrolled'),
+    guest:document.body.classList.contains('wo-guest-masthead'),
+    brandingLoaded:!!document.querySelector('.topbar .brand'),
+    bodyClass:document.body.className
+  })""")
+  if browser_name=="webkit":
+   print("WEBKIT_SCROLL_STATE "+json.dumps({"case":case.name,"width":width,"details":scroll_details}),flush=True)
+  if not scroll_details["compact"]:
+   f.append("guest masthead did not enter compact state after real scrolling")
   page.wait_for_timeout(360)
   compact_metrics=page.evaluate("""() => {
    const r=e=>{const b=e?.getBoundingClientRect(),s=e?getComputedStyle(e):null;return e?{x:b.x,y:b.y,w:b.width,h:b.height,font:s.fontSize,tracking:s.letterSpacing,display:s.display,visibility:s.visibility,opacity:+s.opacity}:null};
@@ -295,7 +384,15 @@ def state_checks(page,case,width=None):
   validate_masthead(compact_metrics,True)
   compact_h=compact_metrics["header"]["h"] if compact_metrics.get("header") else None
   if initial_h and compact_h and compact_h>=initial_h-1:f.append("guest masthead did not compact after scroll")
-  page.evaluate("window.scrollTo(0,0);document.body.classList.remove('masthead-scrolled')");page.wait_for_timeout(90)
+  page.evaluate("""() => {
+   document.documentElement.style.scrollBehavior='auto';
+   window.scrollTo({top:0,behavior:'auto'});
+   document.body.classList.remove('masthead-scrolled');
+  }""")
+  for _ in range(20):
+   if page.evaluate("window.scrollY < 2 && !document.body.classList.contains('masthead-scrolled')"):break
+   page.wait_for_timeout(100)
+  page.wait_for_timeout(140)
  # Transactional typography is a release contract: semantic roles must resolve to one
  # shared hierarchy and live markup must not override the shared font metrics.
  transactional_required={
@@ -450,7 +547,27 @@ def state_checks(page,case,width=None):
     if layout["display"]!="grid" or layout["cols"] in ("none",""):
      f.append("desktop Master Cycle credential must use the prestige two-column layout")
  elif case.state=="ticket-access":
-  if "$35" not in page.locator("#price").inner_text():f.append("ticket price did not render")
+  if "$55" not in page.locator("#price").inner_text():f.append("ticket price did not render")
+  if page.locator("#participant-waiver-ack").count():
+   if not page.locator("#waiver-disclosure").is_visible():f.append("Pre-purchase waiver disclosure missing")
+   if not page.locator("#buy").is_disabled():f.append("Checkout enabled before acknowledgement")
+   page.locator("#participant-waiver-ack").check()
+   if page.locator("#buy").is_disabled():f.append("Checkout did not enable after acknowledgement")
+   page.locator("#participant-waiver-ack").uncheck()
+   if not page.locator("#buy").is_disabled():f.append("Checkout enabled after acknowledgement was withdrawn")
+   if not page.locator("#vip-select").is_visible():f.append("VIP selector missing")
+   else:
+    page.locator("#vip-select").click()
+    if "$155" not in page.locator("#bundle-total-price").inner_text():f.append("VIP total incorrect")
+    if page.locator("#addon-options input:checked").count()!=2:f.append("VIP did not select both entitlements")
+    page.locator("#participant-waiver-ack").check()
+    if not page.locator("#buy").is_disabled():f.append("VIP bypassed late-stay disclosure")
+    page.locator("#late-waiver-ack").check()
+    if page.locator("#buy").is_disabled():f.append("VIP checkout disabled after both acknowledgements")
+    page.locator("#standard-select").click()
+    if "$55" not in page.locator("#bundle-total-price").inner_text():f.append("General admission total incorrect")
+    page.locator("#participant-waiver-ack").uncheck()
+    page.locator("#late-waiver-ack").uncheck(force=True) if page.locator("#late-waiver-ack").is_visible() else page.locator("#late-waiver-ack").evaluate("e=>{e.checked=false;e.dispatchEvent(new Event(\"change\"));}")
  elif case.state=="public-tickets":
   if "SUNVEIL" not in page.locator("[data-name]").inner_text():f.append("SUNVEIL branding missing")
  elif case.state=="ticket-addons":
@@ -466,8 +583,54 @@ def state_checks(page,case,width=None):
    page.locator('[data-tab="'+t+'"]').click(); page.wait_for_timeout(40)
    if not page.locator("#view"+t[0].upper()+t[1:]).is_visible():f.append("tab failed "+t)
  elif case.state=="command" and page.locator("#indicatorGrid > *").count()<3:f.append("command indicators missing")
+ if case.name=="admin-launch":
+  vip=page.locator("#vipPricingGrid .vip-commercial-card")
+  if vip.count()!=3:f.append("VIP commercial release cards missing")
+  else:
+   expected=[("$155.00","FIRST LIGHT RELEASE"),("$165.00","FULL RADIANCE"),("$175.00","ZENITH")]
+   for i,(price,label) in enumerate(expected):
+    if vip.nth(i).locator("strong").inner_text()!=price or label not in vip.nth(i).locator("small").inner_text():f.append("VIP release price or label mismatch")
+   if page.locator('#vipPricingGrid [data-current="true"]').count()!=1 or "CURRENT VIP PRICE" not in vip.first.inner_text():f.append("Current VIP release missing")
+   note=page.locator("#vipPricingNote").inner_text()
+   if "6 prepaid drink credits" not in note or "10:00 AM HST" not in note:f.append("VIP benefit details missing")
+   if not vip.evaluate_all("(cards)=>cards.every(c=>c.scrollWidth<=c.clientWidth+1)"):f.append("VIP pricing cards overflow")
+
  elif case.state=="check-in" and not page.locator("#gate").is_visible():f.append("gate console missing")
  elif case.state=="bar" and not page.locator("#bar").is_visible():f.append("bar console missing")
+ if case.name in ("passport-login","apply-aureva","public-tickets"):
+  # Audit the rendered 300x65 / 150x140 iframe, not only the 100%-wide host.
+  specs={
+   "passport-login":{"widget":"#passport-turnstile-widget","button":"#send","order":"after"},
+   "apply-aureva":{"widget":"#turnstile-widget","button":"#submitButton","order":"before"},
+   "public-tickets":{"widget":"#public-turnstile-widget","button":"#public-ticket-form button[type=submit]","order":"before"},
+  }
+  spec=specs[case.name]
+  try:page.locator(spec["widget"]+" iframe[data-turnstile-qa-widget]").wait_for(state="attached",timeout=5000)
+  except Exception as e:f.append(case.name+" Turnstile mock did not render: "+str(e))
+  layout=page.evaluate("""({widget:sel,button:target,order}) => {
+   const host=document.querySelector(sel),button=document.querySelector(target),
+         frame=host?.querySelector('iframe[data-turnstile-qa-widget]');
+   if(!host||!button||!frame)return null;
+   const w=host.getBoundingClientRect(),b=button.getBoundingClientRect(),
+         i=frame.getBoundingClientRect(),margin=2;
+   return {
+    clearance:order==='after'?w.top-b.bottom:b.top-w.bottom,
+    centerDelta:Math.abs((i.left+i.width/2)-(w.left+w.width/2)),
+    fits:i.left>=w.left-margin&&i.right<=w.right+margin,
+    availableWidth:w.width,iframeWidth:i.width,iframeHeight:i.height,
+    widgetSize:frame.dataset.turnstileQaWidget,visible:getComputedStyle(host).display!=='none'
+   };
+  }""",spec)
+  print("TURNSTILE_LAYOUT "+json.dumps({"case":case.name,"browser":browser_name,"viewport":width,"measurements":layout}),flush=True)
+  if not layout:f.append(case.name+" Turnstile verification widget is missing")
+  else:
+   if not layout["visible"]:f.append(case.name+" Turnstile verification is hidden")
+   if layout["clearance"]<20:f.append(case.name+" Turnstile must have 20px clearance from the submit button")
+   if layout["centerDelta"]>2:f.append(case.name+" Turnstile iframe is not centered under the form")
+   if not layout["fits"]:f.append(case.name+" Turnstile iframe overflows its container")
+   expect="compact" if layout["availableWidth"]<300 else "normal"
+   if layout["widgetSize"]!=expect:f.append(case.name+" Turnstile should render "+expect+" at this viewport")
+   if expect=="compact" and layout["iframeHeight"]<130:f.append(case.name+" compact widget height was clipped")
  if width==320:
   if case.name=="realm-quiz-result":
    result_name=page.locator("#resultName")
@@ -491,58 +654,160 @@ def state_checks(page,case,width=None):
   if unloaded:f.append("Passport realm images must be fully decoded before audit")
  return f
 
-def mobile_menu(page,width):
+def touch_menu_summary(page):
+ # Mobile WebKit can keep the topbar animating, preventing Locator.tap()
+ # from achieving Playwright's "stable" actionability condition. A real
+ # coordinate-based touchscreen tap must still hit a visible, unobstructed
+ # summary; never fire synthetic click/DOM events or force an element open.
+ target=page.locator("details.mobile-menu summary").first
+ hit=target.evaluate("""el=>{
+  const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+  const front=document.elementFromPoint(x,y);
+  return {x,y,w:r.width,h:r.height,viewportW:innerWidth,viewportH:innerHeight,
+    visible:!!r.width&&!!r.height&&!!front&&(front===el||el.contains(front)),
+    front:front?.tagName||null};
+ }""")
+ if not hit["visible"] or not (0<=hit["x"]<hit["viewportW"] and 0<=hit["y"]<hit["viewportH"]):
+  raise AssertionError("Mobile menu summary is hidden, obscured, or outside the viewport: "+json.dumps(hit))
+ print("WEBKIT_MENU_TOUCH_TARGET "+json.dumps(hit),flush=True)
+ page.touchscreen.tap(hit["x"],hit["y"])
+
+def mobile_menu(page,width,browser_name="chromium"):
  if width>850 or page.locator("details.mobile-menu summary").count()==0:return None
- s=page.locator("details.mobile-menu summary").first;s.click();page.wait_for_timeout(60)
+ s=page.locator("details.mobile-menu summary").first
+ def activate():
+  # Exercise a real touch gesture while preserving the visible/hit-target
+  # assertion, instead of waiting forever for a CSS-animated stable element.
+  if browser_name=="webkit" and width<900:touch_menu_summary(page)
+  else:s.click(timeout=10000)
+ activate();page.wait_for_timeout(120)
  ok=page.locator("details.mobile-menu").first.get_attribute("open") is not None and page.locator("details.mobile-menu[open] nav a:visible").count()>0
- if ok:s.click()
+ if ok:activate()
  return ok
 
-def browser_mode(suite,browser_name):
+def viewport_groups(browser_name, group):
+ if group == "all": return VIEWPORTS[browser_name]
+ if browser_name != "webkit" or group not in ("0","1","2","3"):
+  raise ValueError("Sharding is supported only for named WebKit viewport groups")
+ selected=[vp for index,vp in enumerate(VIEWPORTS[browser_name]) if index % 4 == int(group)]
+ if not selected: raise ValueError("Empty viewport shard")
+ return selected
+
+def guarded_browser_cleanup(close, root, label, browser_name):
+ if browser_name!="webkit": return close()
+ # Playwright WebKit's MiniBrowser can freeze when closing a failed renderer;
+ # kill this check with evidence instead of timing out the entire CI job.
+ from threading import Timer
+ def watchdog_fail():
+  details={"kind":"webkit_cleanup_timeout","step":label,"limit_seconds":20}
+  print("WEBKIT_CLEANUP_TIMEOUT "+json.dumps(details),flush=True)
+  (root/"cleanup-timeout.json").write_text(json.dumps(details,indent=2),encoding="utf-8")
+  os._exit(1)
+ watchdog=Timer(20,watchdog_fail);watchdog.daemon=True;watchdog.start()
+ try: return close()
+ finally: watchdog.cancel()
+
+def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport_name=None):
  from playwright.sync_api import sync_playwright
- root=OUT/(suite+"-"+browser_name);root.mkdir(parents=True,exist_ok=True);results=[]
+ groups=viewport_groups(browser_name,viewport_group)
+ if viewport_name:
+  groups=[vp for vp in groups if vp[0]==viewport_name]
+  if not groups:raise ValueError("Requested viewport is not in the selected browser shard")
+ cases=SUITES[suite]
+ if case_name:
+  cases=[case for case in cases if case.name==case_name]
+  if not cases:raise ValueError("Requested test case is not in the selected suite")
+ suffix="" if viewport_group=="all" else "-shard"+viewport_group
+ if viewport_name:suffix+="-"+viewport_name
+ if case_name:suffix+="-"+case_name
+ root=OUT/(suite+"-"+browser_name+suffix);root.mkdir(parents=True,exist_ok=True);results=[]
+ progress=root/"progress.jsonl"
  with sync_playwright() as p:
   browser=getattr(p,browser_name).launch()
-  for vp,w,h,dpr in VIEWPORTS[browser_name]:
+  for vp,w,h,dpr in groups:
    ctx=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark")
-   for case in SUITES[suite]:
-    page=ctx.new_page();errors=[];console=[];reqfail=[];assetfail=[]
+   for case in cases:
+    page=ctx.new_page();errors=[];console=[];reqfail=[];assetfail=[];crashes=[]
+    page.on("crash",lambda _:crashes.append("WebKit renderer crashed"))
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("console",lambda m:console.append(m.text) if m.type=="error" and "challenges.cloudflare.com" not in m.text and not (case.state=="passport-login" and "401 (Unauthorized)" in m.text) else None)
     page.on("requestfailed",lambda r:reqfail.append(r.url) if same_origin(r.url) and not (r.resource_type=="image" and "ERR_ABORTED" in str(r.failure).upper()) else None)
     page.on("response",lambda r:assetfail.append({"url":r.url,"status":r.status}) if same_origin(r.url) and r.status>=400 and r.request.resource_type in {"document","script","stylesheet","image","font"} else None)
     fixtures(page,case.state);rep={"suite":suite,"browser":browser_name,"viewport":vp,"width":w,"case":case.name,"path":case.path}
     try:
+     if browser_name=="webkit":print(f"WEBKIT_STAGE begin suite={suite} case={case.name} viewport={vp}",flush=True)
      resp=page.goto(BASE+case.path,wait_until="domcontentloaded",timeout=45000);rep["status"]=resp.status if resp else 0
+     if browser_name=="webkit":print(f"WEBKIT_STAGE domcontentloaded suite={suite} case={case.name} viewport={vp} status={rep['status']}",flush=True)
      if case.wait:page.wait_for_selector(case.wait,state="visible",timeout=15000)
      page.wait_for_timeout(250)
+     if browser_name=="webkit":print(f"WEBKIT_STAGE before-content-sweep suite={suite} case={case.name} viewport={vp}",flush=True)
      height=page.evaluate("document.documentElement.scrollHeight")
      for y in range(0,int(height),700):page.evaluate("y=>window.scrollTo(0,y)",y);page.wait_for_timeout(25)
      page.evaluate("window.scrollTo(0,0)");page.wait_for_timeout(100)
-     # Keep the deployed strict CSP intact. Browser-side predicate compilation
-     # requires unsafe-eval; protocol-backed page.evaluate does not.
+     if browser_name=="webkit":print(f"WEBKIT_STAGE after-content-sweep suite={suite} case={case.name} viewport={vp} height={height}",flush=True)
+     # Preserve production CSP: Playwright string-based wait_for_function uses
+     # unsafe-eval in Chromium. Use CSP-compatible evaluate + explicit polling.
      images_ready=False
-     ready_deadline=time.monotonic()+10.0
-     while time.monotonic()<ready_deadline:
-      images_ready=bool(page.evaluate("""() => {
+     for _ in range(20):
+      images_ready=page.evaluate("""() => {
  const vis=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity!==0&&r.width>0&&r.height>0};
  return [...document.images].filter(vis).every(i=>i.complete&&i.naturalWidth>0);
-}"""))
+}""")
       if images_ready:break
-      page.wait_for_timeout(160)
-     checks=state_checks(page,case,w)
+      page.wait_for_timeout(500)
+     if browser_name=="webkit":print(f"WEBKIT_STAGE before-state-checks suite={suite} case={case.name} viewport={vp} images_ready={images_ready}",flush=True)
+     checks=state_checks(page,case,w,browser_name)
+     if browser_name=="webkit":print(f"WEBKIT_STAGE after-state-checks suite={suite} case={case.name} viewport={vp} failures={len(checks)}",flush=True)
      if not images_ready:checks.append("visible images did not finish decoding within 10 seconds")
-     audit=dom(page);menu=mobile_menu(page,w)
+     if browser_name=="webkit":print(f"WEBKIT_STAGE before-dom-menu suite={suite} case={case.name} viewport={vp}",flush=True)
+     audit=dom(page)
+     audit["buttonGeometry"]=page.evaluate((Path(__file__).with_name("button_geometry.js")).read_text(encoding="utf-8"))
+     menu=mobile_menu(page,w,browser_name)
+     if browser_name=="webkit":print(f"WEBKIT_STAGE after-dom-menu suite={suite} case={case.name} viewport={vp} menu={menu}",flush=True)
      rep.update(audit);rep.update({"pageErrors":errors,"consoleErrors":console,"requestFailures":reqfail,"assetFailures":assetfail,"stateFailures":checks,"mobileMenuOk":menu})
      rep["failed"]=any([rep["status"]>=400,errors,console,reqfail,assetfail,audit["overflow"],audit["dups"],audit["unlabeled"],audit["unnamed"],audit["broken"],audit["missingAlt"],not audit["title"],not audit["h1"],audit["text"]<20,checks,menu is False])
     except Exception as e:
      rep["exception"]=str(e);rep["failed"]=True
     if vp in SHOTS[browser_name] or rep["failed"]:
-     try:page.screenshot(path=str(root/(vp+"-"+case.name+".png")),full_page=True,animations="disabled",caret="hide")
+     # DOM assertions still scan the full page. Full-page regression images
+     # are captured separately; cap WebKit browser evidence at viewport size.
+     try:page.screenshot(path=str(root/(vp+"-"+case.name+".png")),full_page=(browser_name!="webkit"),animations="disabled",caret="hide",timeout=12000)
      except Exception as e:rep["screenshotError"]=str(e);rep["failed"]=True
-    results.append(rep);page.close()
-   ctx.close()
-  browser.close()
+    # Assert a real guest click transition in both browsers, at phone and desktop
+    # widths, without changing the screenshot or other existing browser gates.
+    if case.name=="home" and vp in ("phone","desktop") and not rep.get("failed"):
+     try:
+      access=page.locator('#aureva .v2-meta a[data-event-status]')
+      if access.count()!=1 or access.get_attribute("href")!="/apply/aureva":
+       raise AssertionError("AUREVA Request Access must be a unique link to /apply/aureva")
+      with page.expect_navigation(wait_until="domcontentloaded",timeout=15000) as nav:
+       access.click(timeout=12000)
+      res=nav.value
+      if not res or res.status>=400 or not page.url.split("?")[0].endswith("/apply/aureva"):
+       raise AssertionError("AUREVA access click did not load the application route successfully")
+      page.locator("#gateNotice").wait_for(state="visible",timeout=10000)
+      rep["aurevaAccessNavigation"]={"url":page.url,"status":res.status}
+     except Exception as e:
+      rep["aurevaAccessNavigationError"]=str(e)
+      rep["failed"]=True
+    if crashes:rep["crashes"]=crashes;rep["failed"]=True
+    if browser_name=="webkit" and rep.get("failed"):
+     try:
+      rep["scrollDiagnostics"]=page.evaluate("""() => ({scrollY:window.scrollY,scrollHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,compact:document.body.classList.contains('masthead-scrolled')})""")
+     except Exception as e:rep["diagnosticError"]=str(e)
+    results.append(rep)
+    with progress.open("a",encoding="utf-8") as evidence:
+     evidence.write(json.dumps({"suite":suite,"browser":browser_name,"shard":viewport_group,"viewport":vp,"case":case.name,"failed":rep.get("failed"),"exception":rep.get("exception")})+"\n")
+    print(f'BROWSER_PROGRESS suite={suite} browser={browser_name} shard={viewport_group} viewport={vp} case={case.name} failed={rep.get("failed")}',flush=True)
+    if browser_name=="webkit" and rep.get("failed"):
+     (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+     print("WEBKIT_FAIL_FAST "+json.dumps(rep),flush=True)
+     sys.stdout.flush();sys.stderr.flush()
+     # The check must fail, never hang in page.close() and appear incomplete.
+     os._exit(1)
+    guarded_browser_cleanup(page.close,root,f"page:{vp}:{case.name}",browser_name)
+   guarded_browser_cleanup(ctx.close,root,f"context:{vp}",browser_name)
+  guarded_browser_cleanup(browser.close,root,"browser",browser_name)
  with sync_playwright() as p:
   b=getattr(p,browser_name).launch();c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
   motion={"suite":suite,"browser":browser_name,"case":case.name,"reducedMotion":True}
@@ -557,9 +822,21 @@ def browser_mode(suite,browser_name):
  return {candidateCount:candidates.length+pseudoHosts.length,activeAnimatedCandidates:badElements+badPseudo,media:matchMedia('(prefers-reduced-motion: reduce)').matches};
 }""");motion.update(status=r.status if r else 0,**motion_state,failed=(not motion_state["media"] or motion_state["activeAnimatedCandidates"]>0))
   except Exception as e:motion.update(exception=str(e),failed=True)
-  results.append(motion);page.close();c.close();b.close()
+  results.append(motion)
+  if browser_name=="webkit" and motion.get("failed"):
+   (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+   print("WEBKIT_MOTION_FAILURE "+json.dumps(motion),flush=True)
+   os._exit(1)
+  guarded_browser_cleanup(page.close,root,"motion_page",browser_name)
+  guarded_browser_cleanup(c.close,root,"motion_context",browser_name)
+  guarded_browser_cleanup(b.close,root,"motion_browser",browser_name)
  (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
- failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results)},indent=2))
+ expected=len(groups)*len(cases)+1
+ if len(results)!=expected: raise RuntimeError(f"Missing browser cases: expected {expected}, got {len(results)}")
+ button_findings=[f for r in results for f in r.get("buttonGeometry",{}).get("findings",[])]
+ button_counts={severity:sum(f["severity"]==severity for f in button_findings) for severity in ("high","review")}
+ if button_counts["high"]:print(f'::warning::Live button geometry scan reported {button_counts["high"]} high-priority findings; inspect report.json.')
+ failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results),"buttonGeometryFindings":button_counts},indent=2))
  if failures:print(json.dumps(failures[:12],indent=2))
  return 1 if failures else 0
 
@@ -600,7 +877,7 @@ def source_mode():
  masthead=(SITE/"assets/css/masthead-lockup.css").read_text(encoding="utf-8") if (SITE/"assets/css/masthead-lockup.css").exists() else ""
  branding=(SITE/"assets/js/branding.js").read_text(encoding="utf-8")
  emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
- for s in ('viewBox="120 0 960 735"','width="960"','height="735"'):
+ for s in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'):
   if s not in emblem_svg:fail.append("canonical masthead SVG dimension contract missing "+s)
  for s in (".wo-guest-masthead",".brand-icon",".brand-label","masthead-scrolled","--wo-masthead-icon-w","aspect-ratio:960 / 735","object-fit:contain","align-self:center"):
   if s not in masthead:fail.append("shared masthead regression guard missing "+s)
@@ -699,7 +976,7 @@ def smoke_mode():
   except Exception:ok=False
   checks.append({"path":path,"status":s,"ok":ok})
   if not ok:fail.append(path+" event config failed")
- for path,expected in [("/api/admin/overview",{401,403}),("/api/admin/operations",{401,403}),("/api/ticket/addons?token=invalid",{400,401,403}),("/ticket?token=invalid",{400,401,403}),("/api/check-in",{401,403}),("/api/bar",{401,403})]:
+ for path,expected in [("/api/admin/overview",{401,403}),("/api/admin/operations",{401,403}),("/admin/passport-identity",{401,403}),("/api/ticket/addons?token=invalid",{400,401,403}),("/ticket?token=invalid",{400,401,403}),("/api/check-in",{401,403}),("/api/bar",{401,403})]:
   s,h,b=get(path);ok=s in expected;checks.append({"path":path,"status":s,"expected":sorted(expected),"ok":ok})
   if not ok:fail.append(path+" did not fail closed")
  for path,private in [("/",False),("/passport",True),("/admin",True),("/ticket-access",True),("/check-in",True)]:
@@ -714,7 +991,7 @@ def wait_mode(before):
  before=(before or "").strip();candidates=[]
  if re.fullmatch(r"[0-9a-fA-F]{40}",before) and before!="0"*40:
   try:
-   for name in subprocess.check_output(["git","diff","--name-only",before,"HEAD","--","site"],text=True).splitlines():
+   for name in subprocess.check_output(["git","diff","--name-only",before,"--","site"],text=True).splitlines():
     p=Path(name)
     if p.is_file() and p.stat().st_size<=5000000:candidates.append(p)
   except Exception:pass
@@ -733,10 +1010,10 @@ def wait_mode(before):
  s,h,b=get("/");ok=s==200 and len(b)>100;print(json.dumps({"productionReachable":ok,"status":s},indent=2));return 0 if ok else 1
 
 def main():
- p=argparse.ArgumentParser();p.add_argument("--mode",choices=("source","wait","smoke","browser"),required=True);p.add_argument("--suite",choices=tuple(SUITES),default="public");p.add_argument("--browser",choices=tuple(VIEWPORTS),default="chromium");p.add_argument("--before",default=os.environ.get("BEFORE_SHA",""));a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--mode",choices=("source","wait","smoke","browser"),required=True);p.add_argument("--suite",choices=tuple(SUITES),default="public");p.add_argument("--browser",choices=tuple(VIEWPORTS),default="chromium");p.add_argument("--viewport-group",choices=("all","0","1","2","3"),default="all");p.add_argument("--viewport-name",default=None);p.add_argument("--case-name",default=None);p.add_argument("--before",default=os.environ.get("BEFORE_SHA",""));a=p.parse_args()
  if a.mode=="source":return source_mode()
  if a.mode=="wait":return wait_mode(a.before)
  if a.mode=="smoke":return smoke_mode()
- return browser_mode(a.suite,a.browser)
+ return browser_mode(a.suite,a.browser,a.viewport_group,a.case_name,a.viewport_name)
 
 if __name__=="__main__":sys.exit(main())

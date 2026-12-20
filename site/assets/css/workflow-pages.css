@@ -8,3 +8,11 @@
 @media(max-width:850px){.admin-packages-page .report{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.workflow-shell,.workflow-shell--narrow{width:100%}.staff-page .wrap{padding-left:18px;padding-right:18px}.admin-packages-page .admin-shell{padding-left:18px;padding-right:18px}.admin-packages-page .card{overflow:auto}}
 @media(max-width:420px){.admin-packages-page .report{grid-template-columns:1fr}}
+
+.staff-page #controls{gap:12px}
+.staff-page #controls:not([hidden]){display:grid;border-top:1px solid var(--line);padding-top:16px;margin-top:8px}
+.staff-page .wrap button{white-space:normal}
+.staff-page #loginStatus,.staff-page #gateLoginStatus{min-height:1.5em;margin:0;color:#ffceaf;font-size:14px;line-height:1.5}
+.staff-page #loginStatus:empty,.staff-page #gateLoginStatus:empty{display:none}
+.staff-page .result{overflow-wrap:anywhere}
+.staff-page .wrap input,.staff-page .wrap select{max-width:100%}

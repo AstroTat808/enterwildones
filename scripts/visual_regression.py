@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import argparse, json, sys, threading, shutil
+from math import ceil, floor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -11,6 +12,15 @@ import production_visual_qa as qa
 ROOT=Path(__file__).resolve().parents[1]
 SITE=ROOT/"site"
 OUT=ROOT/"visual-regression-results"
+
+PASSPORT_PURCHASE_VIEWPORTS=[(320,568,2),(390,844,2),(430,932,3),(768,1024,2),(1440,1000,1)]
+PASSPORT_PURCHASE_CASES=[
+ {"name":f"passport-{state}-{width}", "path":"/passport", "state":f"passport-{state}",
+  "viewport":(width,height), "dpr":dpr, "wait":"#account:not([hidden])",
+  "target":'[data-event-slug="aureva"]'}
+ for state in ("redeemed-locked","redeemed-eligible","purchased")
+ for width,height,dpr in PASSPORT_PURCHASE_VIEWPORTS
+]
 
 # One stable screenshot for every major guest, ticketing, admin and event-day state.
 CASES=[
@@ -44,6 +54,7 @@ CASES=[
  {"name":"application-gated-desktop","path":"/apply/nocturne","state":"apply-nocturne","viewport":(1440,1000),"dpr":1,"wait":"#gateNotice"},
 
  {"name":"passport-auth-desktop","path":"/passport","state":"passport","viewport":(1440,1000),"dpr":1,"wait":"#account:not([hidden])"},
+ *PASSPORT_PURCHASE_CASES,
  {"name":"passport-login-phone","path":"/passport","state":"passport-login","viewport":(390,844),"dpr":2,"wait":"#login:not([hidden])"},
  {"name":"master-cycle-card-320","path":"/passport","state":"passport-complete","viewport":(320,568),"dpr":2,"wait":"[data-master-cycle=\"unlocked\"]","action":"master-cycle-card","target":"[data-master-cycle=\"unlocked\"]"},
  {"name":"master-cycle-card-390","path":"/passport","state":"passport-complete","viewport":(390,844),"dpr":2,"wait":"[data-master-cycle=\"unlocked\"]","action":"master-cycle-card","target":"[data-master-cycle=\"unlocked\"]"},
@@ -129,7 +140,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
     rows=[];failures=[]
     viewport_reference={}
     emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
-    emblem_source_ok=all(token in emblem_svg for token in ('viewBox="120 0 960 735"','width="960"','height="735"'))
+    emblem_source_ok=all(token in emblem_svg for token in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'))
 
     def px(value):
       try:return float(str(value).replace("px",""))
@@ -147,15 +158,23 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
         return {"icon":66 if compact else 76,"label":7.7 if compact else 8.4,"sub":5.2 if compact else 5.6}
       return {"icon":58 if compact else 64,"label":7.2 if compact else 7.7,"sub":4.9 if compact else 5.2}
 
-    capture_js="""() => {
+    capture_js="""async () => {
  const r=e=>{const b=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:b.x,y:b.y,w:b.width,h:b.height,font:s.fontSize,tracking:s.letterSpacing,fontFamily:s.fontFamily,fontWeight:s.fontWeight,display:s.display,visibility:s.visibility,opacity:+s.opacity}};
  const header=document.querySelector('.topbar'),brand=header?.querySelector('.brand'),icon=header?.querySelector('.brand-icon'),img=icon?.querySelector('img'),label=header?.querySelector('.brand-label'),sub=label?.querySelector('span');
  const hs=header?getComputedStyle(header):null,ims=img?getComputedStyle(img):null;
+ // Check the actual SVG pixels, not just the CSS box: a cropped source can fit perfectly.
+ await img.decode();
+ const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+ const {width:aw,height:ah}=canvas;const data=ctx.getImageData(0,0,aw,ah).data;
+ let minX=aw,minY=ah,maxX=-1,maxY=-1;
+ for(let y=0;y<ah;y++)for(let x=0;x<aw;x++)if(data[(y*aw+x)*4+3]>24){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+ const artworkInsets={left:minX,top:minY,right:aw-1-maxX,bottom:ah-1-maxY};
  return {
    header:r(header),brand:r(brand),icon:r(icon),image:r(img),label:r(label),sub:r(sub),
    labelText:(label?.childNodes?.[0]?.textContent||'').trim(),subText:(sub?.textContent||'').trim(),
    imageSrc:img?.getAttribute('src')||'',naturalW:img?.naturalWidth||0,naturalH:img?.naturalHeight||0,
-   objectFit:ims?.objectFit||'',blur:hs?.backdropFilter||hs?.webkitBackdropFilter||'',shadow:hs?.boxShadow||''
+   artworkInsets,objectFit:ims?.objectFit||'',blur:hs?.backdropFilter||hs?.webkitBackdropFilter||'',shadow:hs?.boxShadow||''
  };
 }"""
 
@@ -184,6 +203,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
       if metrics["imageSrc"]!="/assets/images/realms/enter-wild-ones-emblem.svg":row["failures"].append(f"wrong masthead emblem asset in {phase} header")
       if metrics["objectFit"]!="contain":row["failures"].append(f"masthead emblem must use object-fit contain in {phase} header")
       if not emblem_source_ok:row["failures"].append(f"canonical masthead SVG dimensions are invalid in {phase} header")
+      if min(metrics["artworkInsets"].values())<4 or metrics["artworkInsets"]["bottom"]>metrics["naturalH"]*.1:row["failures"].append(f"emblem artwork clipped or missing its lower ornament in {phase} header: {metrics['artworkInsets']}")
       if icon["h"]<=0 or abs((icon["w"]/icon["h"])-(960/735))>.015:row["failures"].append(f"masthead emblem aspect ratio distorted in {phase} header")
       if abs(image["w"]-icon["w"])>1 or abs(image["h"]-icon["h"])>1:row["failures"].append(f"masthead image does not fill ratio-safe icon box in {phase} header")
       if icon["y"]<header["y"]-1.5 or icon["y"]+icon["h"]>header["y"]+header["h"]+1.5:row["failures"].append(f"emblem clipped in {phase} header")
@@ -206,7 +226,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
           try:
             page.goto(base_url+path,wait_until="domcontentloaded",timeout=30000)
             page.wait_for_selector(".topbar .brand-label",state="visible",timeout=15000)
-            page.locator("body.wo-guest-masthead").wait_for(state="attached",timeout=10000)
+            page.wait_for_function("document.body.classList.contains('wo-guest-masthead')",timeout=10000)
             page.wait_for_timeout(260)
             initial=page.evaluate(capture_js)
             validate(initial,w,False,row)
@@ -422,12 +442,58 @@ def normalize(src:Path,width=360):
         im=im.resize((width,h),Image.Resampling.LANCZOS)
     return im
 
-def capture(base_url:str,dest:Path):
+def capture_passport_credential(page, card, raw:Path, evidence:Path):
+    """Keep the reviewed masthead-relative frame and verify the entire card.
+
+    The original locator screenshot measured the document with the expanded
+    masthead, then painted after the shell had lost the compacted bar's inset.
+    Timing determined which layout won. The shell now reserves that inset.
+    Measure both states explicitly, with the fixed bar well above the card.
+    Never search for a match in the reference or transform screenshot pixels.
+    """
+    evidence.mkdir(parents=True, exist_ok=True)
+    measure = """card => {
+      const r = card.getBoundingClientRect();
+      return {x:r.left+scrollX, y:r.top+scrollY, width:r.width, height:r.height,
+              inset:parseFloat(getComputedStyle(document.body).getPropertyValue('--bar-height')),
+              clear:r.top > document.querySelector('.topbar').getBoundingClientRect().bottom};
+    }"""
+    page.wait_for_function("scrollY === 0 && !document.body.classList.contains('masthead-scrolled')")
+    expanded = card.evaluate(measure)
+    x, y = floor(expanded["x"]), floor(expanded["y"])
+    bounds = dict(x=x, y=y, width=ceil(expanded["x"] + expanded["width"]) - x,
+                  height=ceil(expanded["y"] + expanded["height"]) - y)
+    options = dict(full_page=True, animations="disabled", caret="hide")
+    first = evidence / "expanded.png"
+    second = evidence / "compact.png"
+    page.screenshot(path=str(first), clip=bounds, **options)
+    page.evaluate("window.scrollTo({top:240,behavior:'instant'})")
+    page.wait_for_function("document.body.classList.contains('masthead-scrolled')")
+    compact = card.evaluate(measure)
+    (evidence / "geometry.json").write_text(json.dumps(
+        {"expanded":expanded,"compact":compact}, indent=2), encoding="utf-8")
+    if not expanded["clear"] or not compact["clear"] or any(
+            expanded[k] != compact[k] for k in ("x", "y", "width", "height")):
+        raise AssertionError(f"{raw.stem}: credential moved or was obscured during compaction")
+    page.screenshot(path=str(second), clip=bounds, **options)
+    with Image.open(first) as before, Image.open(second) as after:
+        if before.size != after.size or ImageChops.difference(
+                before.convert("RGB"), after.convert("RGB")).getbbox():
+            raise AssertionError(f"{raw.stem}: full credential pixels changed during compaction")
+
+    # The reviewed image starts one collapsed inset below the full card's top.
+    # Preserve its dimensions and origin relative to the contracting header.
+    inset = expanded["inset"] - compact["inset"]
+    if not 0 < inset < compact["inset"]:
+        raise AssertionError(f"{raw.stem}: expected a compact masthead")
+    page.screenshot(path=str(raw), clip={**bounds, "y": y + inset}, **options)
+
+def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
     dest.mkdir(parents=True,exist_ok=True)
     results=[]
     with sync_playwright() as p:
       browser=p.chromium.launch()
-      for case in CASES:
+      for case in CASES if cases is None else cases:
         w,h=case["viewport"]
         context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=case["dpr"],is_mobile=w<900,has_touch=w<900,color_scheme="dark",reduced_motion="reduce")
         page=context.new_page()
@@ -450,6 +516,26 @@ def capture(base_url:str,dest:Path):
             pass
           page.locator('[data-master-cycle="unlocked"]').scroll_into_view_if_needed()
         page.wait_for_timeout(550)
+        if case["name"]=="passport-auth-desktop" or case in PASSPORT_PURCHASE_CASES:
+          page.evaluate("document.fonts.ready")
+          page.locator(".passport-card-logo").evaluate_all("async images => { await Promise.all(images.map(image => image.decode())); }")
+        if case["path"] == "/passport" and page.locator("#account").is_visible():
+          wallet = page.locator('.passport-member-main a[href="/wallet/"]')
+          assert wallet.is_visible(), "Passport Wallet action is missing"
+          metrics = wallet.evaluate("""e => {
+            const range = document.createRange(); range.selectNodeContents(e);
+            const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+            const host = e.parentElement.getBoundingClientRect();
+            const logout = document.querySelector('#logout').getBoundingClientRect();
+            return {height:box.height, width:box.width, hostWidth:host.width,
+              lines:range.getClientRects().length, within:
+                text.left >= box.left && text.right <= box.right &&
+                box.left >= host.left-1 && box.right <= host.right+1,
+              separated:box.bottom <= logout.top+1 || box.right <= logout.left+1};
+          }""")
+          assert metrics["height"] >= 48 and metrics["lines"] == 1 and metrics["within"] and metrics["separated"], f"Wallet action geometry: {metrics}"
+          if w <= 980:
+            assert abs(metrics["width"] - metrics["hostWidth"]) <= 1, f"Wallet must span the mobile member card: {metrics}"
         if not case.get("preserve_scroll") and not case.get("target"):
           page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
           page.wait_for_timeout(140)
@@ -463,6 +549,9 @@ def capture(base_url:str,dest:Path):
         final=dest/(case["name"]+".png")
         if case["name"].startswith("masthead-"):
           page.locator(".topbar").screenshot(path=str(raw),animations="disabled",caret="hide")
+        elif verify_passport and case in PASSPORT_PURCHASE_CASES:
+          capture_passport_credential(page, page.locator(case["target"]), raw,
+                                      OUT / "passport-full" / case["name"])
         elif case.get("target"):
           page.locator(case["target"]).screenshot(path=str(raw),animations="disabled",caret="hide")
         else:
@@ -597,7 +686,7 @@ def main():
       return 1
     current=OUT/"current"
     try:
-      capture(base_url,current)
+      capture(base_url,current,verify_passport=True)
     finally:
       server.shutdown();server.server_close()
     results=compare(current,baseline)

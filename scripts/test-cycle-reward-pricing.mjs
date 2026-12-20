@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {discountedAdmission} from '../netlify/functions/_cycle-rewards.mjs';
+test('credit is admission-only and never stacks',()=>{assert.deepEqual([5500,6500,7500].map(x=>discountedAdmission(x,2000)),[3500,4500,5500]);assert.equal(discountedAdmission(5500,2000)+10000,13500);assert.throws(()=>discountedAdmission(5500,4000));assert.throws(()=>discountedAdmission(2000,2000));});

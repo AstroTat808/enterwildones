@@ -32,6 +32,80 @@ jobs:
       - name: Production build
         run: npm run build
 
+  admin-interface-browser-qa:
+    name: Release · Admin Interface QA · ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ matrix.image }}
+      options: --ipc=host
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+            version: '1.55.0'
+          - browser: webkit
+            image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+            version: '1.65.2'
+    env:
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run prepare-static
+      - name: Install the pinned browser and verify the exact checkout
+        run: |
+          # The container UID differs from the runner-owned checkout; trust only this workspace.
+          actual_sha="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          test "$actual_sha" = "$QA_TARGET_SHA"
+          python -m pip install playwright==${{ matrix.version }}
+          python -m playwright install ${{ matrix.browser }}
+      - name: Complete admin interface audit (offline, synthetic)
+        run: python scripts/admin-interface-qa.py --browser ${{ matrix.browser }} --output admin-qa/${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: admin-interface-qa-${{ matrix.browser }}
+          path: admin-qa/${{ matrix.browser }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  admin-interface-qa:
+    name: Release · Admin Interface QA
+    needs: [admin-interface-browser-qa]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MATRIX_RESULT: ${{ needs.admin-interface-browser-qa.result }}
+      QA_TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: admin-interface-qa-*
+          path: admin-qa-evidence
+      - name: Require both complete exact-SHA browser audits
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$QA_TARGET_SHA"
+          python scripts/test-admin-qa-evidence.py
+          node --input-type=module -e "import {ADMIN_GROUPS} from './netlify/functions/_admin-navigation.mjs'; console.log(JSON.stringify(ADMIN_GROUPS.flatMap(([,items])=>items.map(([path])=>path)).filter(path=>path!=='/')))" > admin-qa-routes.json
+          python scripts/validate-admin-qa-evidence.py --reports admin-qa-evidence --sha "$QA_TARGET_SHA" --matrix-result "$MATRIX_RESULT" --routes admin-qa-routes.json
+
   production-qa-gate:
     name: Release · Production QA Gate
     runs-on: ubuntu-latest
@@ -46,13 +120,9 @@ jobs:
           set -euo pipefail
           echo "Waiting for Production QA Gate on $TARGET_SHA"
           for attempt in $(seq 1 120); do
-            if ! payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100" 2>/dev/null)"; then
-              echo "::warning::GitHub Checks API temporarily unavailable, retrying attempt $attempt."
-              sleep 10
-              continue
-            fi
-            status="$(jq -r '[.check_runs[] | select(.name=="Production QA Gate")] | max_by(.id) | .status // "missing"' <<<"$payload")"
-            conclusion="$(jq -r '[.check_runs[] | select(.name=="Production QA Gate")] | max_by(.id) | .conclusion // "pending"' <<<"$payload")"
+            payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100")"
+            status="$(jq -r '[.check_runs[] | select(.name=="Production QA Gate")] | sort_by(.started_at) | last | .status // "missing"' <<<"$payload")"
+            conclusion="$(jq -r '[.check_runs[] | select(.name=="Production QA Gate")] | sort_by(.started_at) | last | .conclusion // "pending"' <<<"$payload")"
             echo "Production QA Gate: $status / $conclusion"
             if [ "$status" = "completed" ]; then
               test "$conclusion" = "success"
@@ -80,6 +150,7 @@ jobs:
         run: |
           node scripts/validate-ticketing.mjs
           node scripts/validate-addons-public.mjs
+          node scripts/validate-admission-inventory.mjs
 
   launch-readiness:
     name: Release · Launch Readiness
@@ -143,13 +214,9 @@ jobs:
           set -euo pipefail
           echo "Waiting for hosted security smoke on $TARGET_SHA"
           for attempt in $(seq 1 120); do
-            if ! payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100" 2>/dev/null)"; then
-              echo "::warning::GitHub Checks API temporarily unavailable, retrying attempt $attempt."
-              sleep 10
-              continue
-            fi
-            status="$(jq -r '[.check_runs[] | select(.name=="Production HTTP + security smoke")] | max_by(.id) | .status // "missing"' <<<"$payload")"
-            conclusion="$(jq -r '[.check_runs[] | select(.name=="Production HTTP + security smoke")] | max_by(.id) | .conclusion // "pending"' <<<"$payload")"
+            payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100")"
+            status="$(jq -r '[.check_runs[] | select(.name=="Production HTTP + security smoke")] | sort_by(.started_at) | last | .status // "missing"' <<<"$payload")"
+            conclusion="$(jq -r '[.check_runs[] | select(.name=="Production HTTP + security smoke")] | sort_by(.started_at) | last | .conclusion // "pending"' <<<"$payload")"
             echo "Production security smoke: $status / $conclusion"
             if [ "$status" = "completed" ]; then
               test "$conclusion" = "success"
@@ -173,28 +240,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Require EVERY viewport shard; missing or cancelled shards are NO-GO.
           expected=(
             "public · chromium"
+            "public · webkit · shard0"
+            "public · webkit · shard1"
+            "public · webkit · shard2"
+            "public · webkit · shard3"
             "transactional · chromium"
+            "transactional · webkit · shard0"
+            "transactional · webkit · shard1"
+            "transactional · webkit · shard2"
+            "transactional · webkit · shard3"
             "admin · chromium"
+            "admin · webkit · shard0"
+            "admin · webkit · shard1"
+            "admin · webkit · shard2"
+            "admin · webkit · shard3"
             "staff · chromium"
-            "public · webkit"
-            "transactional · webkit"
-            "admin · webkit"
             "staff · webkit"
           )
           for attempt in $(seq 1 180); do
-            if ! payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100" 2>/dev/null)"; then
-              echo "::warning::GitHub Checks API temporarily unavailable, retrying attempt $attempt."
-              sleep 10
-              continue
-            fi
+            payload="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100")"
             all_complete=true
             any_failed=false
             echo "Hosted browser matrix status:"
             for name in "${expected[@]}"; do
-              status="$(jq -r --arg name "$name" '[.check_runs[] | select(.name==$name)] | max_by(.id) | .status // "missing"' <<<"$payload")"
-              conclusion="$(jq -r --arg name "$name" '[.check_runs[] | select(.name==$name)] | max_by(.id) | .conclusion // "pending"' <<<"$payload")"
+              status="$(jq -r --arg name "$name" '[.check_runs[] | select(.name==$name)] | sort_by(.started_at) | last | .status // "missing"' <<<"$payload")"
+              conclusion="$(jq -r --arg name "$name" '[.check_runs[] | select(.name==$name)] | sort_by(.started_at) | last | .conclusion // "pending"' <<<"$payload")"
               echo "  $name: $status / $conclusion"
               if [ "$status" != "completed" ]; then all_complete=false; fi
               if [ "$status" = "completed" ] && [ "$conclusion" != "success" ]; then any_failed=true; fi
@@ -211,23 +284,48 @@ jobs:
           echo "Hosted browser matrix did not complete in the certification window."
           exit 1
 
+  wallet-browser:
+    name: Release · Wallet Browser QA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0
+      - run: python -m playwright install --with-deps chromium webkit
+      - run: python scripts/validate-wallet-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wallet-visual-results
+          path: wallet-visual-results/
+          retention-days: 30
+
   release-certification:
     name: Release Certification
     if: always()
     needs:
       - build-check
+      - admin-interface-qa
       - production-qa-gate
       - payment-tests
       - launch-readiness
       - security-source
+      - wallet-browser
       - production-security-smoke
       - production-browser-matrix
     runs-on: ubuntu-latest
     env:
       BUILD_RESULT: ${{ needs.build-check.result }}
+      ADMIN_QA_RESULT: ${{ needs.admin-interface-qa.result }}
       QA_RESULT: ${{ needs.production-qa-gate.result }}
       PAYMENT_RESULT: ${{ needs.payment-tests.result }}
       LAUNCH_RESULT: ${{ needs.launch-readiness.result }}
+      WALLET_BROWSER_RESULT: ${{ needs.wallet-browser.result }}
       SECURITY_SOURCE_RESULT: ${{ needs.security-source.result }}
       PRODUCTION_SECURITY_RESULT: ${{ needs.production-security-smoke.result }}
       BROWSER_MATRIX_RESULT: ${{ needs.production-browser-matrix.result }}
@@ -243,16 +341,18 @@ jobs:
             echo "| Gate | Result |"
             echo "| --- | --- |"
             echo "| Build Check | $BUILD_RESULT |"
+            echo "| Admin Interface QA | $ADMIN_QA_RESULT |"
             echo "| Production QA Gate (expanded visual regression + Lighthouse) | $QA_RESULT |"
             echo "| Payment tests | $PAYMENT_RESULT |"
             echo "| Launch readiness rehearsal | $LAUNCH_RESULT |"
             echo "| Security source audit | $SECURITY_SOURCE_RESULT |"
+            echo "| Wallet Chromium/WebKit QA | $WALLET_BROWSER_RESULT |"
             echo "| Hosted production security smoke | $PRODUCTION_SECURITY_RESULT |"
             echo "| Hosted Chromium/WebKit browser matrix | $BROWSER_MATRIX_RESULT |"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
-          required=("$BUILD_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT")
+          required=("$BUILD_RESULT" "$ADMIN_QA_RESULT" "$QA_RESULT" "$PAYMENT_RESULT" "$LAUNCH_RESULT" "$SECURITY_SOURCE_RESULT" "$WALLET_BROWSER_RESULT")
           for result in "${required[@]}"; do
             if [ "$result" != "success" ]; then
               echo "### NO-GO" >> "$GITHUB_STEP_SUMMARY"

@@ -1,28 +1,17 @@
-# Enter Wild Ones GitHub Actions recovery and spending controls
+# GitHub Actions runner recovery
 
-## Incident: October 6–11, 2026
+## Distinguish runner allocation from application failures
 
-GitHub Actions in the **private** `AstroTat808/enterwildones` repository began terminating jobs before any step executed. Examples include PR #71 Build Check #404 with `startup_failure`, and PR #73 Build Check #431 with a job present but no GitHub runner assigned. The latter had `runner_id: 0`, empty `runner_name`, an empty `steps` array, and **0 ms of billable runner time**.
+When a workflow job fails before any step runs, inspect the exact run attempt's job record: runner label, runner ID/name, steps, conclusion and timestamps. No assigned runner and no executed steps may indicate a startup or dispatch failure, rather than an application test failure. A successful Netlify build does not establish that a GitHub-hosted runner was allocated.
 
-**Do not attribute these failures to application code, npm, Playwright, Lighthouse, or workflow YAML** when there is no runner. Netlify preview builds continued working, so separate those builds from the GitHub-hosted job allocator.
-
-A minimal diagnostic on PR #74 (Runner Dispatch Diagnostic #1) independently requested `ubuntu-24.04` and `ubuntu-22.04`. Both **succeeded on October 11**, proving GitHub-hosted runner assignment recovered. The standard `ubuntu-latest` Build Check #435 passed immediately afterward without changing its runner label. The underlying temporary restriction was not independently confirmed. An exhausted private-repository Actions budget/spending cap is a plausible hypothesis **but has not been proven**; it should not be described as the established cause.
+The **Runner Dispatch Diagnostic** requests Ubuntu 24.04 and 22.04 separately without checking out the repository, installing dependencies, reading secrets or calling external services. Both jobs must execute their proof step successfully to establish that both runner labels were available at that time. A pass is not proof of the original failure's cause or of future availability.
 
 ## Recovery procedure
 
-1. Inspect a failed workflow's **job** record: name, label, runner ID/name, `steps` array and run attempt. If all steps are absent and runner ID is 0, the problem predates application execution.
-2. On a fresh branch/commit or by dispatching the minimal diagnostic from Actions, require that both Ubuntu runner probes show `Prove GitHub assigned a runner and executed a step` = success. A successful Netlify preview is not equivalent.
-3. If runner probes also fail with zero steps, inspect personal GitHub **Settings → Billing and licensing → Budgets and alerts**, private-repository Actions usage / payment method, and `Repository → Settings → Actions → General`. Restore quota/budget if exhausted or contact GitHub Support with failed run/job IDs.
-4. When runner probes pass, rerun the actual PR's **Build Check**, **Launch Certification**, **Production visual QA** and **Release Certification**. Inspect real step logs and artifacts for application failures, and correct those failures as normal code bugs.
-5. GitHub currently caps reruns of the same workflow run at **50 attempts**. When older PR runs have reached that limit, create a new legitimate commit on the PR branch so GitHub generates *new workflow run IDs*. Do not rerun the saturated run indefinitely.
-6. For screenshot approval, inspect Chromium and WebKit screenshots, maintain intended responsive baseline changes, and retain independent Lighthouse, payment, launch and security gates. A Netlify deploy-preview pass is not a complete release certificate.
-7. Merge only after every **required GitHub check** for the approved PR head genuinely concludes `success`. After merge, verify Netlify production deploy SHA and full post-merge production security/browser QA.
+1. Preserve the failed workflow's run ID, attempt, job ID, exact commit SHA and observed failure. Do not change application code to mask an unassigned runner.
+2. Run the diagnostic via Actions (`workflow_dispatch`), or on a PR modifying the diagnostic itself. Inspect both job records and summaries. If a runner is still unassigned, investigate the repository's Actions policy, runner availability and applicable GitHub billing/quota controls without assuming a specific cause. Do not change repository visibility, billing, secrets or release policy as a workaround.
+3. Once runners are available, rerun the actual failed workflow on the same exact commit where possible. If the platform will not permit another attempt, document the reason and create a legitimate corrective commit on the PR branch if needed. A different SHA requires fresh certification.
+4. Inspect every applicable mandatory job in Build Check, Launch Certification, Production visual QA (including approved screenshot regression, logo integrity and browser/viewport coverage), Release Certification, and all other required checks. Honor existing event-specific applicability only. A missing, pending, failed or skipped required job blocks merge. Diagnose executed test failures independently.
+5. Merge only the certified exact PR head against the current main. After merge, verify the published Netlify production deploy for the exact merge commit and its complete post-deployment certification before merging the next release.
 
-## Prevention changes
-
-- `Build Check`, `Launch Certification`, and `Operations Build` now use `concurrency` scoped to the PR number or Git ref. A new commit cancels *superseded runs from the same PR only*, without cancelling another branch's checks.
-- `Production visual QA` now runs when one of these workflow configurations or the runner diagnostic changes. This ensures Release Certification can find its required `Production QA Gate` on CI-only pull requests; previously Release Certification waited for a check that was never dispatched.
-- No visual, Lighthouse, payment, launch, source, or security test has been removed. No check conclusion is overwritten or skipped to force a green result.
-- The diagnostic workflow never requires secrets, a checkout, npm dependencies, or external network calls; it is reserved for independently testing runner allocation.
-
-**Security:** Keep this repository private. Making it public to sidestep private Actions billing would expose project source and is **not** an acceptable CI repair.
+The diagnostic is deliberately independent. It changes no release gate, test threshold, cancellation policy or application behavior. It is never a substitute for build, launch, visual, payment, security, accessibility or release certification.

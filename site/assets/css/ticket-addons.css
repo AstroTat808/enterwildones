@@ -8,3 +8,11 @@
 .addon-status-badge--coming-soon{color:#ffd36f;background:rgba(255,211,111,.11);border-color:rgba(255,211,111,.4)}
 .addon-status-badge--included{color:#76f0dc;background:rgba(118,240,220,.11);border-color:rgba(118,240,220,.42)}
 @media(max-width:600px){.addon-status-badge{padding:.52rem .86rem}.addon-status-badge--active{padding:.6rem 1rem}}
+
+.ticket-addons-page .vip-upgrade-card{grid-column:1/-1;border:1px solid #d6b466;background:linear-gradient(140deg,#32230f,#13110d);display:grid;gap:12px;max-width:100%;padding:clamp(20px,4vw,32px)}
+.ticket-addons-page .vip-upgrade-card h2,.ticket-addons-page .vip-upgrade-price{color:#ffe4a0}
+.ticket-addons-page .vip-upgrade-price{font-size:clamp(24px,5vw,36px);font-variant-numeric:tabular-nums}
+.ticket-addons-page .vip-upgrade-card ul{margin:0;padding-left:1.2rem;line-height:1.7}
+.ticket-addons-page .vip-upgrade-card a{color:#ffe4a0;text-decoration:underline}
+.ticket-addons-page .vip-upgrade-card label{display:flex;gap:10px;align-items:flex-start}
+.addon-status-badge--protected{color:#ffd36f;border-color:#a78947;background:#30260d}
