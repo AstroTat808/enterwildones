@@ -78,16 +78,18 @@ export async function applyOperation(client,op){
  await client.query('INSERT INTO wildones_finance_requests(request_id,action,payload_sha256,result) VALUES($1,$2,$3,$4::jsonb)',[requestId,action,digest,JSON.stringify(result)]);
  return result;
 }
-const toInt=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid ledger amount');return n;};
+const toInt=v=>{if(!['number','string'].includes(typeof v)||!/^\d+$/.test(String(v)))throw Error('Missing ledger amount');const n=Number(v);if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid ledger amount');return n;};
 const formatBill=r=>({billId:r.bill_id,scope:r.scope,vendor:r.vendor,invoiceRef:r.invoice_ref,category:r.category,billDate:r.bill_date,dueDate:r.due_date,description:r.description,amountCents:toInt(r.amount_cents),paidCents:toInt(r.paid_cents),outstandingCents:toInt(r.outstanding_cents),status:r.status,recordedAt:r.recorded_at});
 const billColumns='bill_id,scope,vendor,invoice_ref,category,bill_date::text,due_date::text,description,amount_cents,paid_cents,outstanding_cents,status,recorded_at';
 export async function readSummary(client){
  const rows=(await client.query("SELECT scope,COUNT(*) FILTER(WHERE NOT voided)::int AS bill_count,COUNT(*) FILTER(WHERE status='overdue')::int AS overdue_count,COALESCE(SUM(amount_cents) FILTER(WHERE NOT voided),0) AS incurred_cents,COALESCE(SUM(paid_cents) FILTER(WHERE NOT voided),0) AS paid_cents,COALESCE(SUM(outstanding_cents),0) AS outstanding_cents,COALESCE(SUM(amount_cents) FILTER(WHERE NOT voided AND category='processor_fees'),0) AS fee_cents FROM wildones_finance_balances WHERE cycle_id=$1 GROUP BY scope",[CYCLE_ID])).rows;
  const fields=['billCount','overdueCount','incurredCents','paidCents','outstandingCents','feeCents'];
+ if(new Set(rows.map(r=>r.scope)).size!==rows.length||rows.some(r=>!SCOPES.includes(r.scope)||
+   ['bill_count','overdue_count','incurred_cents','paid_cents','outstanding_cents','fee_cents'].some(k=>r[k]==null)))throw Error('Incomplete ledger summary.');
  const scopes=SCOPES.map(scope=>{const r=rows.find(x=>x.scope===scope);return {scope,billCount:toInt(r?.bill_count??0),overdueCount:toInt(r?.overdue_count??0),incurredCents:toInt(r?.incurred_cents??0),paidCents:toInt(r?.paid_cents??0),outstandingCents:toInt(r?.outstanding_cents??0),feeCents:toInt(r?.fee_cents??0)};});
  const totals=Object.fromEntries(fields.map(k=>[k,toInt(scopes.reduce((s,r)=>s+r[k],0))]));
  if(scopes.some(r=>r.incurredCents!==r.paidCents+r.outstandingCents||r.feeCents>r.incurredCents))throw Error('Ledger summary does not reconcile.');
- return {cycleId:CYCLE_ID,generatedAt:new Date().toISOString(),scopes,totals};
+ return {cycleId:CYCLE_ID,currency:'usd',generatedAt:new Date().toISOString(),scopes,totals};
 }
 export async function readList(client,url){
  const scope=url.searchParams.get('scope')||'all',status=url.searchParams.get('status')||'all',search=(url.searchParams.get('search')||'').trim();
@@ -105,6 +107,6 @@ export async function readBill(client,id){
 export async function readDocument(client,id){
  const r=(await client.query('SELECT d.filename,d.media_type,d.sha256,d.contents FROM wildones_finance_documents d JOIN wildones_finance_bills b USING(bill_id) WHERE b.cycle_id=$1 AND d.document_id=$2',[CYCLE_ID,uuid(id)])).rows[0];if(!r)bad('Document not found.',404);
  const bytes=Buffer.isBuffer(r.contents)?r.contents:typeof r.contents==='string'&&r.contents.startsWith('\\x')?Buffer.from(r.contents.slice(2),'hex'):Buffer.from(r.contents);
- if(bytes.length>LIMIT||sha(bytes)!==r.sha256)bad('Document integrity check failed.',503);
+ if(!/^[a-zA-Z0-9][a-zA-Z0-9 ._()-]{0,119}$/.test(r.filename)||!bytes.length||bytes.length>LIMIT||sha(bytes)!==r.sha256)bad('Document integrity check failed.',503);
  return {...r,contents:bytes};
 }

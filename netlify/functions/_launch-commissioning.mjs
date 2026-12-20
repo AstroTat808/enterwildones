@@ -1,8 +1,13 @@
 // Launch policy and read-only commissioning evidence. Never initiates a payment.
 export const OPTIONAL_REHEARSALS = Object.freeze(['wallet-install','google-wallet-install']);
-export function optionalRehearsal(id){return OPTIONAL_REHEARSALS.includes(id);}
-export function summarizeRehearsal(items){
-  const required=items.filter(item=>!optionalRehearsal(item.id));
+// AUREVA insurance is managed by the owner through an outside party. Preserve
+// historical evidence, but do not require an internal insurance sign-off.
+export function optionalRehearsal(id,eventId){return OPTIONAL_REHEARSALS.includes(id)||(eventId==='aureva-2026'&&id==='insurance-confirmed');}
+export function legalSafetyRehearsals(eventId){
+  return ['waiver-legal-approval','insurance-confirmed','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore'].filter(id=>!optionalRehearsal(id,eventId));
+}
+export function summarizeRehearsal(items,eventId){
+  const required=items.filter(item=>!optionalRehearsal(item.id,eventId));
   const passed=required.filter(item=>item.status==='passed').length;
   const failed=required.filter(item=>item.status==='failed').length;
   const pending=required.length-passed-failed;

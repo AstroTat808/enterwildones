@@ -7,62 +7,78 @@
 <a href="/admin/operations">Operations</a>
 <a href="/admin/passport-identity">Identity Repair</a>
 </nav>
-<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
-<nav aria-label="Master admin pages">
-<div><strong>Guest management</strong>
-<a href="/admin/overview">Master Dashboard</a><a href="/admin/financials">Four Realms Financials</a>
-<a href="/admin/accounting">Accounting Ledger</a>
+<details class="admin-directory mobile-menu" data-admin-directory><summary>Admin menu</summary>
+<div class="admin-sidebar-panel">
+  <div class="admin-sidebar-heading"><div><span>ENTER WILD ONES</span><strong>Master Admin</strong></div><button type="button" class="admin-sidebar-close" data-admin-nav-close hidden aria-label="Close Admin menu">Close</button></div>
+  <div class="admin-sidebar-search" data-admin-nav-enhancement hidden><label for="admin-nav-search">Find a page</label><input id="admin-nav-search" data-admin-nav-search type="search" autocomplete="off" placeholder="Search by page or category"><p data-admin-nav-count aria-live="polite"></p></div>
+  <div class="admin-sidebar-quick"><strong>Quick actions</strong><a href="/admin/operations">Guest operations</a><a href="/admin/launch">Launch control</a><a href="/admin/interface-health">Interface health</a></div>
+  <nav aria-label="Master admin pages">
+<details class="admin-nav-group" data-admin-nav-group open><summary>Command center</summary>
+<a href="/admin/overview">Master Dashboard</a>
+<a href="/admin/interface-health">Admin Interface Health</a>
+<a href="/admin/financials">Four Realms Financials</a>
+<a href="/admin/accounting">Bills &amp; Payments</a>
+<a href="/admin/aureva-insights" aria-current="page">AUREVA Sales &amp; VIP Roster</a>
+<a href="/admin/settings">Environment &amp; Settings</a>
+<a href="/admin/launch">Launch Control</a>
+<a href="/admin/commissioning">Commissioning Wizard</a>
+<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Guest management</summary>
 <a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/users">User Management</a>
 <a href="/admin/operations">Guest Operations</a>
 <a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/community">Community Management</a>
+<a href="/admin/passport-health">Passport Health &amp; Activation</a>
+<a href="/admin/community-history">Community Launch History</a>
+<a href="/admin/account-security">Account Security</a>
 <a href="/admin/email">Email Health</a>
 <a href="/admin/packages">Package Reporting</a>
-<a href="/admin/financials">Four Realms Financials</a>
 <a href="/admin/wallet">Wallet Activity</a>
-</div>
-<div><strong>Event operations</strong>
-<a href="/admin/launch">Launch Control</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Event operations</summary>
 <a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/rehearsal-lab">No-Charge Rehearsal Lab</a>
 <a href="/admin/event-day">Event Day Readiness</a>
 <a href="/admin/live">Live Festival Dashboard</a>
-<a href="/admin/aureva-insights" aria-current="page">AUREVA Sales &amp; VIP Roster</a>
-</div>
-<div><strong>Waivers &amp; incidents</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Waivers &amp; incidents</summary>
 <a href="/admin/waivers">Waiver Center</a>
 <a href="/admin/waiver-archive">Waiver Archive</a>
 <a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
 <a href="/admin/incidents">Incident Register</a>
-</div>
-<div><strong>Staff &amp; site</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Staff &amp; site</summary>
 <a href="/check-in">Gate Check-In</a>
 <a href="/bar">Bartender Console</a>
 <a href="/">Public Site</a>
-</div>
-</nav></details>
+</details>
+  </nav>
+</div></details><script defer src="/assets/js/admin-sidebar.js"></script>
 <!-- /admin-navigation --></header>
 <main id="main" class="admin-shell">
-<section class="admin-hero"><p class="eyebrow">REALM I · COMMAND INTELLIGENCE</p><h1>AUREVA<br>Live Insights.</h1><p class="lede">Production sales, reconciled admission capacity and guest-level VIP benefits.</p><nav class="admin-links" aria-label="Insights shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/operations">Guest Operations &amp; Refunds</a><a href="/admin/launch">Launch Control</a><a href="#vip-roster">VIP Roster</a><a href="#festival-command">Festival Command</a><a href="#sellout-forecast">Sellout Forecast</a><a href="#profitability">Profitability</a></nav></section>
+<section class="admin-hero"><p class="eyebrow">REALM I · MASTER ADMIN</p><h1>AUREVA<br>Sales &amp; VIP.</h1><p class="lede">Track recorded receipts, available admissions and VIP benefits.</p><nav class="admin-links" aria-label="Insights shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/financials">Financials</a><a href="/admin/operations">Guest Operations &amp; Refunds</a><a href="/admin/launch">Launch Control</a><a href="#vip-roster">VIP Roster</a><a href="#reports">CSV reports</a><a href="#sellout-forecast">Forecast</a><a href="#profitability">Profitability</a><a href="#festival-command">Event operations</a></nav></section>
 <div class="insights-refresh"><button id="refresh-insights" class="button ghost" type="button">Refresh now</button><label for="auto-refresh"><input id="auto-refresh" type="checkbox" checked> Refresh every 30 seconds while visible</label><p id="insights-status" role="status" aria-live="polite">Verifying production reporting…</p></div>
 <div id="insights-data" hidden>
-<section class="insight-panel" aria-labelledby="exports-heading"><h2 id="exports-heading">Secure reporting exports</h2><p class="muted">Downloads are fresh administrator-only snapshots. VIP roster contains guest contact information; financial reconciliation uses transaction and ticket IDs, with excluded and unresolved records identified. Handle guest data securely.</p><div class="insight-actions"><button id="export-vip" type="button" class="button ghost">Download VIP roster CSV</button><button id="export-finance" type="button" class="button ghost">Download financial reconciliation CSV</button></div><p id="export-status" role="status" aria-live="polite"></p></section>
 <section class="insight-panel" aria-labelledby="capacity-heading"><p class="eyebrow">Admission control</p><h2 id="capacity-heading">Capacity &amp; active release</h2><p id="inventory-note" class="muted"></p><div id="capacity-metrics" class="insight-grid"></div><div id="capacity-track" class="capacity-track" role="img" aria-label="Admission capacity" hidden><span id="issued-bar"></span><span id="held-bar"></span></div><p id="capacity-legend" class="muted"></p><p id="current-release"></p><p id="sales-state"></p></section>
-<section class="insight-panel" aria-labelledby="revenue-heading"><p class="eyebrow">Live payment records</p><h2 id="revenue-heading">Sales &amp; net revenue</h2><p class="muted">Recorded live USD Stripe payments only. Net of settled refunds, before processor fees and taxes; excludes disputed and ambiguous payments. VIP revenue is a subset, not extra revenue. Gross order counts include refunded orders.</p><div id="revenue-metrics" class="insight-grid"></div></section>
+<section class="insight-panel" aria-labelledby="revenue-heading"><p class="eyebrow">Live payment records</p><h2 id="revenue-heading">Sales &amp; net receipts</h2><p class="muted">Recorded USD payments less settled refunds, before fees and taxes. Disputed and unresolved amounts are excluded. Totals already include VIP receipts. A dash means the amount is unavailable. Refunded orders contribute no net receipts even if the exact refund is unknown. Gross order counts include refunded orders.</p><div id="revenue-metrics" class="insight-grid"></div></section>
 <section class="insight-panel" aria-labelledby="tier-heading"><h2 id="tier-heading">Admission sales by release</h2><p class="muted">Original checkout snapshots determine the tier. No historical transaction is repriced. Separately purchased upgrades are reported above, not counted as admission orders.</p><div id="tier-cards" class="insight-grid tier-grid"></div><p id="tier-note" class="muted"></p></section>
-<section class="insight-panel" id="festival-command" aria-labelledby="command-heading"><p class="eyebrow">LIVE EVENT OPERATIONS</p><h2 id="command-heading">Festival command center</h2><p class="muted">Verified live and complimentary admissions; sandbox excluded. Check-ins represent recorded arrivals, not current on-site occupancy. Active late-stay benefits are not waiver clearance; verify eligibility at the gate.</p><div class="insight-actions"><button id="open-monitor" class="button" type="button">Fullscreen monitor</button><a href="/check-in" class="button ghost">Gate check-in</a><a href="/bar" class="button ghost">Bartender console</a><a href="/admin/event-day" class="button ghost">Event-day readiness</a></div><div id="command-metrics" class="insight-grid"></div><p id="command-note" class="muted"></p><div class="command-feed-grid"><section><h3>Recent verified check-ins</h3><div id="command-arrivals"></div></section><section><h3>Recent drink ledger updates</h3><div id="command-drinks"></div></section></div><h3>Active late checkout guests</h3><p class="muted">Includes GA and VIP holders. Checkout departure times are the original purchased benefit. No exit or occupancy tracking is implied.</p><div id="command-late"></div></section>
-<section class="insight-panel" id="sellout-forecast" aria-labelledby="forecast-heading"><p class="eyebrow">REVENUE PLANNING · NOT A SALES AUTHORIZATION</p><h2 id="forecast-heading">Sellout revenue scenarios</h2><p id="forecast-note" class="muted"></p><div id="forecast-controls" hidden><label for="forecast-vip-share">Assumed VIP share of remaining available admissions: <output id="forecast-share-label" for="forecast-vip-share">0%</output></label><input id="forecast-vip-share" type="range" min="0" max="100" step="1" value="0"><p class="muted">Each scenario sells every currently available seat at one eligible release price. VIP seats are rounded to the nearest whole guest. Existing payments are not repriced; held seats and later upgrades by existing guests are excluded. Projected receipts combine recorded net receipts with hypothetical gross future sales, before future refunds, fees or taxes.</p></div><div id="forecast-cards" class="insight-grid tier-grid"></div></section>
-<section class="insight-panel" id="profitability" aria-labelledby="profit-heading"><p class="eyebrow">EVENT FINANCIAL PLANNING</p><h2 id="profit-heading">Profitability &amp; break-even</h2><p class="muted">Private, unsaved planning assumptions. No prices, costs, staffing rates or fees are treated as actual until you enter them. Existing net ticket and add-on receipts come from the verified snapshot; processor fees are not yet deducted. Enter the full event budget, including costs already incurred. Use 0 explicitly when a cost does not apply.</p><p id="profit-base" class="muted"></p>
+<section class="insight-panel" id="reports" aria-labelledby="exports-heading"><h2 id="exports-heading">Download reports</h2><p class="muted">Each download uses a fresh snapshot. Keep guest contact details private. The financial CSV identifies payments by transaction and ticket ID and flags records needing review. It reports recorded receipts before fees and taxes. Bank deposits require separate reconciliation.</p><div class="insight-actions"><button id="export-vip" type="button" class="button ghost">VIP roster CSV</button><button id="export-finance" type="button" class="button ghost">Financial CSV</button></div><p id="export-status" role="status" aria-live="polite"></p></section>
+<section class="insight-panel" id="sellout-forecast" aria-labelledby="forecast-heading"><p class="eyebrow">REVENUE PLANNING</p><h2 id="forecast-heading">Sellout revenue scenarios</h2><p id="forecast-note" class="muted"></p><div id="forecast-controls" hidden><label for="forecast-vip-share">Assumed VIP share of available seats <output id="forecast-share-label" for="forecast-vip-share">0%</output></label><input id="forecast-vip-share" type="range" min="0" max="100" step="1" value="0"><p class="muted">Each scenario sells every currently available seat at one eligible release price. VIP seats are rounded to the nearest whole guest. Existing payments are not repriced; held seats and later upgrades by existing guests are excluded. Projected receipts combine recorded net receipts with hypothetical gross future sales, before future refunds, fees or taxes.</p></div><div id="forecast-cards" class="insight-grid tier-grid"></div></section>
+<section class="insight-panel" id="profitability" aria-labelledby="profit-heading"><p class="eyebrow">EVENT FINANCIAL PLANNING</p><h2 id="profit-heading">Profitability &amp; break-even</h2><p class="muted">Model event costs against recorded receipts and projected sales. These estimates stay in this tab and create no accounting entries. Include costs already incurred once. Enter 0 for any cost that does not apply.</p><p id="profit-base" class="muted"></p>
 <form id="profit-form" autocomplete="off"><fieldset><legend>Fixed production budget (USD)</legend><div class="profit-input-grid">
-<label>Talent / artist fees<input id="cost-talent" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Sound, lighting &amp; production<input id="cost-production" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Venue, rentals &amp; infrastructure<input id="cost-venue" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Insurance, permits &amp; marketing<input id="cost-admin" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Transport, supplies &amp; contingency<input id="cost-other" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+<label>Talent / artist fees<input id="cost-talent" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Sound, lighting &amp; production<input id="cost-production" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Venue, rentals &amp; infrastructure<input id="cost-venue" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Insurance, permits &amp; marketing<input id="cost-admin" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Transport, supplies &amp; contingency<input id="cost-other" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
 </div></fieldset>
 <fieldset><legend>Staffing budget</legend><p class="muted">One labor group plus additional crew/security/vendor labor as a lump sum. Enter fully burdened hourly pay (including payroll taxes or contractor fees as applicable).</p><div class="profit-input-grid">
-<label>Staff count<input id="staff-count" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="0"></label>
-<label>Hours per staff member<input id="staff-hours" type="number" min="0" max="1000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Burdened hourly cost (USD)<input id="staff-rate" type="number" min="0" max="10000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
-<label>Additional staffing (USD)<input id="staff-extra" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+<label>Staff count<input id="staff-count" type="number" min="0" max="1000" step="1" inputmode="numeric" required placeholder="0"></label>
+<label>Hours per staff member<input id="staff-hours" type="number" min="0" max="1000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Burdened hourly cost (USD)<input id="staff-rate" type="number" min="0" max="10000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
+<label>Additional staffing (USD)<input id="staff-extra" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
 </div></fieldset>
 <fieldset><legend>Variable costs and processing fees (USD)</legend><div class="profit-input-grid">
 <label>Committed variable costs for existing guests<input id="cost-existing" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
@@ -71,8 +87,9 @@
 <label>Processor fees already incurred (incl. refunded charges)<input id="fee-existing" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="0.00"></label>
 <label>Future processor percentage (%)<input id="fee-percent" type="number" min="0" max="100" step="0.01" inputmode="decimal" required placeholder="e.g. 2.90"></label>
 <label>Future flat fee per checkout (USD)<input id="fee-flat" type="number" min="0" max="100" step="0.01" inputmode="decimal" required placeholder="e.g. 0.30"></label>
-</div></fieldset><p class="muted">Optional fixed budget and staffing fields left blank count as zero. Mandatory fields above must be explicitly filled. Uses the VIP share in Sellout Forecast; one checkout per future guest. Excludes additional sales to existing guests, held seats, taxes, cash bar revenue and future refunds unless separately budgeted.</p>
-<label class="profit-confirm"><input id="profit-confirmed" type="checkbox" required> I have included all known event costs and understand blank optional fields count as zero.</label><div class="insight-actions"><button id="profit-calculate" class="button" type="submit">Calculate profitability</button><button id="profit-reset" class="button ghost" type="reset">Clear assumptions</button></div></form>
+</div></fieldset><p class="muted">Each scenario uses the <a href="#sellout-forecast">VIP share above</a>, one checkout per new guest and processing fees rounded to cents per checkout. Held seats, later upgrades, cash bar sales, taxes and future refunds are excluded.</p>
+<label class="profit-confirm"><input id="profit-confirmed" type="checkbox" required> I have entered all planned costs without counting any item twice.</label><div class="insight-actions"><button id="profit-calculate" class="button" type="submit">Calculate</button><button id="profit-reset" class="button ghost" type="reset">Reset</button></div></form>
 <p id="profit-status" role="status" aria-live="polite">Enter your event budget and fee assumptions.</p><div id="profit-results" hidden><div id="profit-cost-metrics" class="insight-grid"></div><div id="profit-cards" class="insight-grid tier-grid"></div></div></section>
+<section class="insight-panel" id="festival-command" aria-labelledby="command-heading"><p class="eyebrow">LIVE EVENT OPERATIONS</p><h2 id="command-heading">Festival command center</h2><p class="muted">Recorded arrivals include verified paid and complimentary admissions. Check-ins cannot establish current occupancy. Check waivers separately at the gate.</p><div class="insight-actions"><button id="open-monitor" class="button" type="button">Open monitor</button><a href="/check-in" class="button ghost">Gate check-in</a><a href="/bar" class="button ghost">Bar console</a><a href="/admin/event-day" class="button ghost">Readiness</a></div><p class="muted">Monitor mode hides guest and financial details. Exiting returns to this signed-in dashboard. Keep the device under administrator control.</p><div id="command-metrics" class="insight-grid"></div><p id="command-note" class="muted"></p><div class="command-feed-grid"><section><h3>Recent verified check-ins</h3><div id="command-arrivals"></div></section><section><h3>Recent drink ledger updates</h3><div id="command-drinks"></div></section></div><h3>Active late checkout guests</h3><p class="muted">Includes GA and VIP holders. Checkout departure times are the original purchased benefit. No exit or occupancy tracking is implied.</p><div id="command-late"></div></section>
 <section class="insight-panel" id="vip-roster" aria-labelledby="roster-heading"><p class="eyebrow">VIP operations</p><h2 id="roster-heading">VIP guest roster</h2><p class="muted">Search by guest name, email or ticket ID. Expand a guest to inspect verified Neon drink balances, late checkout and recorded refund history. Read-only; manage changes in Guest Operations.</p><div id="roster-metrics" class="insight-grid"></div><div class="roster-filters"><label for="vip-search">Search guests<input id="vip-search" type="search" placeholder="Name, email, ticket ID" autocomplete="off"></label><label for="vip-filter">VIP status<select id="vip-filter"><option value="all">All VIP history</option><option value="active">Active VIP</option><option value="inactive">Inactive / refunded</option><option value="review">Needs review</option><option value="ledger">Drink ledger needs review</option></select></label><button type="button" class="button ghost" id="clear-vip-filter">Clear filters</button></div><p id="roster-count" role="status"></p><div id="roster-list"></div></section>
-</div><noscript><p>JavaScript is required for authorized, live reporting.</p></noscript></main><section id="command-monitor" class="command-monitor" role="dialog" aria-modal="true" aria-labelledby="monitor-title" hidden><header class="monitor-header"><div><p class="eyebrow">ENTER WILD ONES · REALM I · STAFF MONITOR</p><h1 id="monitor-title">AUREVA LIVE</h1><p id="monitor-clock"></p></div><div class="monitor-actions"><button id="monitor-refresh" type="button" class="button ghost">Refresh</button><button id="close-monitor" type="button" class="button ghost">Exit fullscreen</button></div></header><p id="monitor-status" role="status" aria-live="polite">Verifying current statistics…</p><div id="monitor-metrics" class="monitor-grid"></div><footer><p>Aggregate staff view · no guest names, ticket IDs or financial details · arrivals are not physical occupancy · late-stay count is not waiver authorization.</p><p id="monitor-wake"></p></footer></section><script type="module" src="/assets/js/admin-aureva-insights.js"></script></body></html>
+</div><noscript><p>JavaScript is required for authorized, live reporting.</p></noscript></main><section id="command-monitor" class="command-monitor" role="dialog" aria-modal="true" aria-labelledby="monitor-title" hidden><header class="monitor-header"><div><p class="eyebrow">ENTER WILD ONES · REALM I · STAFF MONITOR</p><h2 id="monitor-title">AUREVA LIVE</h2><p id="monitor-clock"></p></div><div class="monitor-actions"><button id="monitor-refresh" type="button" class="button ghost">Refresh</button><button id="close-monitor" type="button" class="button ghost">Exit monitor</button></div></header><p id="monitor-status" role="status" aria-live="polite">Verifying current statistics…</p><div id="monitor-metrics" class="monitor-grid"></div><footer><p>Arrivals count recorded check-ins. Check waivers separately. Keep this signed-in screen supervised.</p><p id="monitor-wake"></p></footer></section><script type="module" src="/assets/js/admin-aureva-insights.js"></script></body></html>

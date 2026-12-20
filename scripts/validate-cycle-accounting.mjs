@@ -18,7 +18,10 @@ registerHooks({resolve(name,context,next){if(name==='@neondatabase/serverless')r
 process.env.DATABASE_URL='postgresql://qa.invalid/ledger';process.env.WILDONES_ADMIN_SESSION_SECRET='synthetic-accounting-session-secret';
 const {normalize,amount,validateDocument,boundedBody}=await import('../netlify/functions/_cycle-accounting.mjs');
 const {createAdminSession}=await import('../netlify/functions/_admin-auth.mjs');
-const handler=(await import('../netlify/functions/admin-accounting.mjs')).default;
+globalThis.Netlify={context:{deploy:{context:'production'}}};
+globalThis.fetch=async()=>{throw Error('Unexpected provider access');};
+const {default:locked,handleLedger}=await import('../netlify/functions/admin-accounting.mjs');
+const handler=req=>handleLedger(req,true);
 const fields={action:'create_bill',requestId,scope:'aureva-2026',vendor:'QA Vendor',invoiceRef:'QA-100',category:'production',billDate:'2027-01-01',dueDate:'2027-01-20',description:'Synthetic bill',amount:'100.00'};
 assert.equal(amount('12.34'),1234);for(const x of ['0','-1','1.001','NaN','1e3',2,'1000000.01'])assert.throws(()=>amount(x));
 assert.throws(()=>normalize({...fields,scope:'nocturne-2026'}));assert.throws(()=>normalize({...fields,billDate:'2027-02-29'}));assert.throws(()=>normalize({...fields,dueDate:'2026-12-31'}));
@@ -27,6 +30,13 @@ const attach={kind:'invoice',filename:'invoice.pdf',mediaType:'application/pdf',
 assert.equal(validateDocument(attach).bytes.length,pdf.length);
 assert.throws(()=>validateDocument({...attach,filename:'../invoice.pdf'}));assert.throws(()=>validateDocument({...attach,mediaType:'image/png'}));assert.throws(()=>validateDocument({...attach,base64:Buffer.alloc(1048577).toString('base64')}));assert.throws(()=>validateDocument({...attach,base64:'AAAA'}));
 const url='https://enterwildones.com/api/admin/accounting',cookie='wildones_admin='+createAdminSession();
+assert.equal((await locked(new Request(url))).status,401);
+for(const method of ['GET','POST']){
+ const response=await locked(new Request(url+'?commissioned=true',{method,headers:{cookie,origin:'https://enterwildones.com'}}),true);
+ assert.equal(response.status,503);assert.equal((await response.json()).locked,true);
+}
+assert.equal((await handler(new Request('https://example.invalid/api/admin/accounting',{headers:{cookie}}))).status,403);
+assert.equal(calls.length,0);
 const post=(body,origin='https://enterwildones.com')=>handler(new Request(url,{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify(body)}));
 assert.equal((await handler(new Request(url))).status,401);assert.equal(calls.length,0);
 assert.equal((await post(fields,'https://evil.invalid')).status,403);assert.equal(calls.length,0);

@@ -37,6 +37,15 @@ def main():
                     scopes.append(dict(scope=scope,billCount=int(active),incurredCents=10000 if active else 0,paidCents=bill["paidCents"] if active else 0,outstandingCents=bill["outstandingCents"] if active else 0,overdueCount=0,feeCents=0))
                 totals={k:sum(s[k] for s in scopes) for k in scopes[0] if k!="scope"}
                 r.fulfill(status=200,content_type="application/json",body=json.dumps(dict(generatedAt="2026-12-08T22:00:00Z",cycleId="wild-ones-cycle-2026-2027",scopes=scopes,totals=totals,bills=[bill] if state["exists"] else [],page=1,hasNext=False)))
+            def locked(r):
+                assert r.request.method=="GET"
+                r.fulfill(status=503,content_type="application/json",body=json.dumps(dict(locked=True,error="Accounting is locked. Migration 008 and access controls require separate approval and verification.")))
+            page.route("**/api/admin/accounting*",locked)
+            page.goto(base+"/admin/accounting",wait_until="domcontentloaded")
+            expect(page.locator("#ledger-data")).to_be_hidden()
+            expect(page.locator("#ledger-status")).to_contain_text("Accounting is locked")
+            page.screenshot(path=str(out/f"locked-{width}.png"),full_page=True,animations="disabled",caret="hide")
+            page.unroute("**/api/admin/accounting*",locked)
             page.route("**/api/admin/accounting*",route)
             page.goto(base+"/admin/accounting",wait_until="domcontentloaded")
             expect(page.locator("#ledger-data")).to_be_visible()

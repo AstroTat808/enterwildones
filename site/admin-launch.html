@@ -1,51 +1,72 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow,noarchive"><title>Launch Control · ENTER WILD ONES</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css"><link rel="stylesheet" href="/assets/css/admin-readiness.css"><script src="/assets/js/branding.js" defer></script><script src="/assets/js/admin-command.js" defer></script><link rel="stylesheet" href="/assets/css/admin-navigation.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow,noarchive"><title>Launch Control · ENTER WILD ONES</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/css/app.css"><link rel="stylesheet" href="/assets/css/branding.css"><link rel="stylesheet" href="/assets/css/admin-readiness.css"><script src="/assets/js/branding.js" defer></script><script src="/assets/js/admin-command.js" defer></script><script src="/assets/js/admin-commissioning.js" defer></script><link rel="stylesheet" href="/assets/css/admin-navigation.css"></head>
 <body class="command-page" data-command-page="launch" data-realm="cycle"><div class="ambient" aria-hidden="true"></div><header class="topbar"><a class="brand" href="/admin"><span class="brand-label">ENTER WILD ONES<span>LAUNCH CONTROL</span></span></a><!-- admin-navigation -->
 <nav class="desktop-nav" aria-label="Admin shortcuts">
 <a href="/admin/overview">Dashboard</a>
 <a href="/admin/operations">Operations</a>
 <a href="/admin/passport-identity">Identity Repair</a>
 </nav>
-<details class="admin-directory mobile-menu"><summary>Admin menu</summary>
-<nav aria-label="Master admin pages">
-<div><strong>Guest management</strong>
+<details class="admin-directory mobile-menu" data-admin-directory><summary>Admin menu</summary>
+<div class="admin-sidebar-panel">
+  <div class="admin-sidebar-heading"><div><span>ENTER WILD ONES</span><strong>Master Admin</strong></div><button type="button" class="admin-sidebar-close" data-admin-nav-close hidden aria-label="Close Admin menu">Close</button></div>
+  <div class="admin-sidebar-search" data-admin-nav-enhancement hidden><label for="admin-nav-search">Find a page</label><input id="admin-nav-search" data-admin-nav-search type="search" autocomplete="off" placeholder="Search by page or category"><p data-admin-nav-count aria-live="polite"></p></div>
+  <div class="admin-sidebar-quick"><strong>Quick actions</strong><a href="/admin/operations">Guest operations</a><a href="/admin/launch">Launch control</a><a href="/admin/interface-health">Interface health</a></div>
+  <nav aria-label="Master admin pages">
+<details class="admin-nav-group" data-admin-nav-group open><summary>Command center</summary>
 <a href="/admin/overview">Master Dashboard</a>
+<a href="/admin/interface-health">Admin Interface Health</a>
+<a href="/admin/financials">Four Realms Financials</a>
+<a href="/admin/accounting">Bills &amp; Payments</a>
+<a href="/admin/aureva-insights">AUREVA Sales &amp; VIP Roster</a>
+<a href="/admin/settings">Environment &amp; Settings</a>
+<a href="/admin/launch" aria-current="page">Launch Control</a>
+<a href="/admin/commissioning">Commissioning Wizard</a>
+<a href="/admin/launch-history">Launch History</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Guest management</summary>
 <a href="/admin">Applications &amp; Invites</a>
+<a href="/admin/users">User Management</a>
 <a href="/admin/operations">Guest Operations</a>
 <a href="/admin/passport-identity">Passport Identity Repair</a>
+<a href="/admin/community">Community Management</a>
+<a href="/admin/passport-health">Passport Health &amp; Activation</a>
+<a href="/admin/community-history">Community Launch History</a>
+<a href="/admin/account-security">Account Security</a>
 <a href="/admin/email">Email Health</a>
 <a href="/admin/packages">Package Reporting</a>
-<a href="/admin/financials">Four Realms Financials</a>
-<a href="/admin/accounting">Accounting Ledger</a>
 <a href="/admin/wallet">Wallet Activity</a>
-</div>
-<div><strong>Event operations</strong>
-<a href="/admin/launch" aria-current="page">Launch Control</a>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Event operations</summary>
 <a href="/admin/rehearsal">Rehearsal Checklist</a>
+<a href="/admin/rehearsal-lab">No-Charge Rehearsal Lab</a>
 <a href="/admin/event-day">Event Day Readiness</a>
 <a href="/admin/live">Live Festival Dashboard</a>
-<a href="/admin/aureva-insights">AUREVA Sales &amp; VIP Roster</a>
-</div>
-<div><strong>Waivers &amp; incidents</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Waivers &amp; incidents</summary>
 <a href="/admin/waivers">Waiver Center</a>
 <a href="/admin/waiver-archive">Waiver Archive</a>
 <a href="/admin/waiver-resign">Waiver Re-sign Campaign</a>
 <a href="/admin/incidents">Incident Register</a>
-</div>
-<div><strong>Staff &amp; site</strong>
+</details>
+<details class="admin-nav-group" data-admin-nav-group><summary>Staff &amp; site</summary>
 <a href="/check-in">Gate Check-In</a>
 <a href="/bar">Bartender Console</a>
 <a href="/">Public Site</a>
-</div>
-</nav></details>
+</details>
+  </nav>
+</div></details><script defer src="/assets/js/admin-sidebar.js"></script>
 <!-- /admin-navigation -->
 </header>
 <main class="command-shell"><section class="command-hero"><div><p class="eyebrow">WILD ONES · MASTER RELEASE GATE</p><h1>Launch Control.</h1><p>This board is intentionally fail-closed. Admission sales should remain closed until final pricing, live Stripe, invitation delivery, Passport authentication, physical gate scanning, bartender redemption, refunds and the full rehearsal are all certified. Apple Wallet and Google Wallet are optional; verified browser QR admission is the required path.</p></div><div class="command-actions"><select id="eventSelect" aria-label="Realm"></select><button id="commandRefresh" type="button">Refresh Launch Control</button><a href="/admin/rehearsal">Open Rehearsal</a></div></section>
 <section id="commandDecision" class="command-decision" data-state="nogo"><small>MASTER LAUNCH DECISION</small><strong>NO-GO</strong><span>Loading hard launch gates…</span></section>
 <section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Hard gates</p><h2>Nothing yellow. Nothing assumed.</h2><p>AUREVA stays RED until every required production and physical gate below is green.</p></div></div><div id="indicatorGrid" class="signal-grid"></div></section>
-<section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Pricing lock</p><h2>Commercial configuration.</h2><p>These values come directly from the production environment. $1.00 commissioning values are treated as blockers.</p></div></div><div id="pricingGrid" class="command-grid"></div></section>
+<section class="command-panel" id="safeFixPanel"><div class="command-panel-head"><div><p class="command-kicker">Safe remediation</p><h2>Resolve what can be automated.</h2><p>Refresh production readiness, audit historical admissions, recover missing or stale archive evidence, and optionally verify an existing AUREVA commissioning ticket entered below. Each action reports its own result. Manual approvals, capacity commissioning, payments, refunds and sales remain separately protected.</p></div><div class="command-actions"><button id="fixAllSafeIssues" type="button" disabled>Fix All Safe Issues</button></div></div><div id="safeFixResults" class="safe-fix-results" role="status" aria-live="polite" aria-atomic="false"></div></section>
+<section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Pricing lock</p><h2>Commercial configuration.</h2><p>These values come directly from the production environment. $1.00 commissioning values are treated as blockers.</p></div></div><div id="pricingGrid" class="command-grid"></div><div id="vipPricingSection" class="vip-commercial" hidden><h3>AUREVA VIP Pass.</h3><p class="command-status">One admission + drink package + late checkout. VIP uses the same admission inventory; no additional seat is reserved.</p><div id="vipPricingGrid" class="command-grid"></div><p id="vipPricingNote" class="command-status" role="status"></p></div></section>
 <section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Admission inventory</p><h2>Commission reconciled capacity.</h2><p>One-time protected action. Confirm the approved AUREVA capacity and reconcile every existing paid, disputed, pending-refund, and comp admission before sales can open. An unmatched seat or pending checkout blocks commissioning automatically.</p></div><div class="command-actions"><button type="button" id="commissionInventory" disabled>Commission admission inventory</button></div></div><p class="command-status">Keep sales closed until the backend confirms reconciliation. Commissioning never changes public ticket sales state.</p></section>
 <section id="commissioningPanel" class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Production commissioning</p><h2>Controlled AUREVA rehearsal.</h2><p>One allowlisted guest, one real checkout only after confirming the amount. Audit and verification controls never open unrestricted sales or create a payment.</p></div></div><div id="commissioningMetrics" class="command-grid"></div><p id="commissioningNote" class="command-status" role="status">Loading commissioning prerequisites…</p><div class="command-actions"><button id="auditCommissioning" type="button">Run historical ticket audit</button><button id="verifyCommissioningArchive" type="button">Verify evidence archive</button><a id="commissioningPassport" href="/passport" target="_blank" rel="noopener noreferrer" hidden>Open test guest Passport</a></div><div class="command-panel-head"><div><h3>Verify controlled order</h3><p>Enter the ticket ID after the guest completes checkout; no payment or signature is fabricated.</p></div></div><label for="commissioningTicket">AUREVA ticket ID</label><div class="command-actions"><input id="commissioningTicket" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="WLD-AUR-TKT-…"><button id="verifyCommissioningTicket" type="button" disabled>Verify order and admission evidence</button></div><div id="commissioningResult" class="command-status" role="status" aria-live="polite"></div><p><a href="/admin/rehearsal">Record physical rehearsal results</a> · <a href="/admin/waivers">Review waiver evidence</a> · <a href="/admin/operations">Review refunds</a> · <a href="/check-in">Gate scanner</a> · <a href="/bar">Bartender console</a></p></section>
+<section class="command-panel" id="protectedCommissioning"><div class="command-panel-head"><div><p class="command-kicker">Protected commissioning controls</p><h2>Operation First Light</h2><p>Run a fresh production report across live Stripe, Neon, Passport identities, invitations, tickets and the exact deployed release. No approval is fabricated and no payment is created.</p></div><div class="command-actions"><button type="button" id="refreshLaunchGates">Refresh launch gates</button><button type="button" id="runProtectedReport">Run &amp; archive commissioning report</button><a href="/admin/launch-history">Launch History</a><button type="button" id="downloadProtectedReport" disabled>Download report</button></div></div><div id="operationFirstLightGates" class="safe-fix-results" aria-live="polite"><p>Refresh to read current production launch gates and purchase-deferral eligibility. No gate is marked passed locally.</p></div><div id="protectedReport" class="safe-fix-results" role="status" aria-live="polite"></div>
+<div class="commissioning-subpanel"><h3>Historical sandbox admission</h3><p>Inspect one ticket at a time. Only unused, consistently linked sandbox admissions qualify. The original ticket, payment, invitation, waivers and audit history are preserved. A completed reconciliation releases only the exact matching Neon reservation; no Stripe refund is sent.</p><label for="sandboxTicketId">AUREVA sandbox ticket ID</label><div class="command-actions"><input id="sandboxTicketId" maxlength="40" autocomplete="off" spellcheck="false" placeholder="WLD-AUR-TKT-…"><button id="inspectSandboxTicket" type="button">Inspect sandbox admission</button><button id="reconcileSandboxTicket" type="button" disabled>Void unused sandbox admission &amp; release seat</button><button id="classifyUsedRehearsal" type="button" disabled>Archive used rehearsal evidence</button></div><p>Used rehearsals require separate classification. This archive action preserves the existing occupied seat and evidence; it does not authorize release or clear launch blockers.</p><div id="sandboxPlanResult" class="safe-fix-results" role="status" aria-live="polite"></div></div>
+<div class="commissioning-subpanel" id="purchaseDeferralPanel" hidden><h3>Owner-approved purchase deferral</h3><p>Do not make a dedicated live rehearsal purchase. The exact $155 order remains unverified. A recorded, build-specific deferral expires after seven days if no real order is verified. This payment deferral is separate from any sales-only exception; no operational rehearsal is marked passed. After explicit sales authorization, the first observed paid customer admission is reconciled automatically; stale or failed monitoring holds further sales. No test payment or sale is created by approval.</p><div class="command-actions"><button id="approvePurchaseDeferral" type="button" disabled>Record owner purchase deferral</button></div><div id="purchaseDeferralResult" class="safe-fix-results" role="status" aria-live="polite"></div></div><div class="commissioning-subpanel" id="salesExceptionPanel" hidden><h3>Owner-approved sales-only exception</h3><p>Permits ticket sales only for listed pending rehearsal items. No item is marked passed. Event admission remains locked until operational certification is complete. Approval applies to this exact certified release and checklist; it expires within seven days and no later than 48 hours before the event. Failed, unrelated, and infrastructure gates cannot be deferred.</p><div class="command-actions"><button type="button" id="approveSalesException" disabled>Record sales-only owner approval</button></div><div id="salesExceptionResult" class="safe-fix-results" role="status" aria-live="polite"></div></div><div class="commissioning-subpanel"><h3>First Light sales authorization</h3><p>The Open button remains disabled until a fresh production report confirms all mandatory gates and the exact deployed commit. Opening requires typed confirmation and a second server-side verification. The application/invitation requirement remains intact.</p><div class="command-actions"><button type="button" id="openFirstLight" disabled>Open First Light Sales</button><button type="button" id="closeFirstLight" disabled>Close AUREVA Sales</button></div><div id="protectedLaunchResult" class="safe-fix-results" role="status" aria-live="polite"></div></div></section>
 <section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Configuration verdict</p><h2>Infrastructure gates.</h2></div></div><section id="commandVerdict" class="command-verdict" data-state="blocked"><strong>CHECKING…</strong><span>Evaluating launch blockers.</span></section></section>
 <section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Certification progress</p><h2><span data-event-name>Selected Realm</span>.</h2></div></div><div id="launchMetrics" class="command-grid"></div></section>
 <section class="command-panel"><div class="command-panel-head"><div><p class="command-kicker">Critical runtime</p><h2>Production systems.</h2></div></div><div id="configGrid" class="command-grid"></div></section>

@@ -1,6 +1,9 @@
 -- Additive migration; execute in a reviewed transaction on an isolated
 -- rehearsal database first. Never run automatically from a GET or deploy.
 BEGIN;
+-- Candidate 008 stays outside deploy discovery. Any live application requires
+-- separate authorization and review of existing schema and access grants.
+
 CREATE TABLE IF NOT EXISTS wildones_finance_bills (
   bill_id UUID PRIMARY KEY,
   cycle_id TEXT NOT NULL CHECK(cycle_id='wild-ones-cycle-2026-2027'),

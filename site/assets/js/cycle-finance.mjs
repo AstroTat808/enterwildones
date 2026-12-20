@@ -4,6 +4,7 @@ const int=n=>Number.isSafeInteger(n)&&n>=0;
 const validSigned=n=>Number.isSafeInteger(n);
 const safeSum=values=>{const n=values.reduce((a,b)=>a+b,0);return validSigned(n)?n:null;};
 export const BUDGET_FIELDS=[
+  ['target','Original expense budget including fees'],
   ['incurred','Incurred event expenses (excluding processor fees)'],
   ['incurredFees','Processor fees already incurred'],
   ['production','Remaining production / talent / venue costs'],
@@ -14,15 +15,15 @@ export const BUDGET_FIELDS=[
   ['futureFees','Projected fees on additional receipts']
 ];
 export function readRealmBudget(input){
-  if(!input?.confirmed)return null;
+  if(input?.confirmed!==true)return null;
   const parsed=Object.fromEntries(BUDGET_FIELDS.map(([k])=>[k,decimalUnits(input[k],{max:100000000})]));
   if(Object.values(parsed).some(v=>v===null))return null;
   return parsed;
 }
 export function readSharedBudget(input){
-  if(!input?.confirmed)return null;
-  const incurred=decimalUnits(input.incurred,{max:100000000}),remaining=decimalUnits(input.remaining,{max:100000000});
-  return incurred===null||remaining===null?null:{incurred,remaining};
+  if(input?.confirmed!==true)return null;
+  const target=decimalUnits(input.target),incurred=decimalUnits(input.incurred,{max:100000000}),remaining=decimalUnits(input.remaining,{max:100000000});
+  return target===null||incurred===null||remaining===null?null:{target,incurred,remaining};
 }
 export function realmResult(realm,budget){
   if(!int(realm?.recordedNetCents)||!budget||!BUDGET_FIELDS.every(([k])=>int(budget[k])))return null;
@@ -33,12 +34,12 @@ export function realmResult(realm,budget){
   if(totalCosts===null||projectedReceipts===null)return null;
   const currentContribution=realm.recordedNetCents-incurredCosts,projectedProfit=projectedReceipts-totalCosts;
   if(!validSigned(currentContribution)||!validSigned(projectedProfit))return null;
-  return {incurredCosts,remainingCosts,totalCosts,projectedReceipts,currentContribution,projectedProfit,
+  return {budgetCents:budget.target,actualVarianceCents:budget.target-incurredCosts,forecastVarianceCents:budget.target-totalCosts,incurredCosts,remainingCosts,totalCosts,projectedReceipts,currentContribution,projectedProfit,
     margin:projectedReceipts?Math.round(10000*projectedProfit/projectedReceipts)/100:null,
     additionalReceiptsToCoverBudget:Math.max(0,totalCosts-realm.recordedNetCents)};
 }
 export function cycleResult(realms,budgets,shared){
-  if(!Array.isArray(realms)||realms.length!==4||new Set(realms.map(r=>r.eventId)).size!==4||!shared||!int(shared.incurred)||!int(shared.remaining))return null;
+  if(!Array.isArray(realms)||realms.length!==4||new Set(realms.map(r=>r.eventId)).size!==4||!budgets||!shared||!int(shared.target)||!int(shared.incurred)||!int(shared.remaining))return null;
   const results=realms.map(r=>realmResult(r,budgets[r.eventId]));
   if(results.some(r=>!r))return null;
   const total=key=>safeSum(results.map(r=>r[key]));
@@ -50,11 +51,15 @@ export function cycleResult(realms,budgets,shared){
   if(totalCosts===null||overhead===null)return null;
   const projectedProfit=receipts-totalCosts,currentContribution=recorded-currentCosts;
   if(!validSigned(projectedProfit)||!validSigned(currentContribution))return null;
-  return {recordedReceipts:recorded,projectedReceipts:receipts,currentCosts,remainingCosts,totalCosts,sharedOverhead:overhead,currentContribution,projectedProfit,margin:receipts?Math.round(10000*projectedProfit/receipts)/100:null};
+  const target=safeSum([...results.map(r=>r.budgetCents),shared.target]);
+  if(target===null)return null;
+  return {budgetCents:target,actualVarianceCents:target-currentCosts,forecastVarianceCents:target-totalCosts,recordedReceipts:recorded,projectedReceipts:receipts,currentCosts,remainingCosts,totalCosts,sharedOverhead:overhead,currentContribution,projectedProfit,margin:receipts?Math.round(10000*projectedProfit/receipts)/100:null};
 }
 export function validFinanceSnapshot(d){
   const ids=['aureva-2026','halora-2027','sunveil-2027','nocturne-2027'];
-  const keys=['admissionRevenueCents','addonRevenueCents','recordedNetCents','vipNetCents','vipUpgradeNetCents','refundedBundleAddonsCents','paymentRecords','recognizedPayments','paidAdmissionOrders','sandboxExcluded','pendingExcluded','reviewExcluded','settledInactive','duplicateRefunded'];
-  if(d?.cycleId!=='wild-ones-cycle-2026-2027'||d.currency!=='usd'||!Number.isFinite(Date.parse(d.generatedAt))||!Array.isArray(d.realms)||d.realms.length!==4||!d.totals)return false;
-  return d.realms.every((r,i)=>r.eventId===ids[i]&&keys.every(k=>int(r[k]))&&r.recordedNetCents===r.admissionRevenueCents+r.addonRevenueCents&&r.vipNetCents<=r.recordedNetCents&&r.vipUpgradeNetCents<=r.vipNetCents)&&keys.every(k=>int(d.totals[k])&&safeSum(d.realms.map(r=>r[k]))===d.totals[k]);
+  const keys=['grossCents','unknownRefunds','admissionRevenueCents','addonRevenueCents','recordedNetCents','vipNetCents','vipUpgradeNetCents','refundedBundleAddonsCents','paymentRecords','recognizedPayments','paidAdmissionOrders','sandboxExcluded','pendingExcluded','reviewExcluded','settledInactive','duplicateRefunded'];
+  if(d?.source!=='enterwildones-recorded-live-usd-payments'||d.cycleId!=='wild-ones-cycle-2026-2027'||d.currency!=='usd'||!Number.isFinite(Date.parse(d.generatedAt))||!Array.isArray(d.realms)||d.realms.length!==4||!d.totals)return false;
+  const reconciles=r=>r.unknownRefunds>0?r.settledRefundCents===null:
+    int(r.settledRefundCents)&&r.grossCents-r.settledRefundCents===r.recordedNetCents;
+  return reconciles(d.totals)&&d.realms.every((r,i)=>r&&reconciles(r)&&r.eventId===ids[i]&&keys.every(k=>int(r[k]))&&r.recordedNetCents===r.admissionRevenueCents+r.addonRevenueCents&&r.vipNetCents<=r.recordedNetCents&&r.vipUpgradeNetCents<=r.vipNetCents)&&keys.every(k=>int(d.totals[k])&&safeSum(d.realms.map(r=>r[k]))===d.totals[k]);
 }

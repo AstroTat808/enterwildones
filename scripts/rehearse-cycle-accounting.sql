@@ -1,5 +1,8 @@
 \set ON_ERROR_STOP on
 BEGIN;
+DO $$ BEGIN
+ IF current_database()<>'accounting_qa' OR current_user<>'accounting_qa' THEN RAISE EXCEPTION 'disposable fixture database required'; END IF;
+END $$;
 INSERT INTO wildones_finance_bills(bill_id,cycle_id,scope,vendor,invoice_ref,category,bill_date,due_date,description,amount_cents)
 VALUES('00000000-0000-4000-8000-000000000001','wild-ones-cycle-2026-2027','aureva-2026','QA Vendor','INV-1','production','2027-01-01','2027-01-20','synthetic only',10000);
 INSERT INTO wildones_finance_entries(entry_id,bill_id,kind,amount_cents,effective_date,method,reference)
@@ -51,6 +54,19 @@ DO $$ BEGIN
   INSERT INTO wildones_finance_entries(entry_id,bill_id,kind,amount_cents,effective_date,method,reference) VALUES('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001','payment',100,'2027-01-05','cash','after void');
   RAISE EXCEPTION 'post-void payment accepted';
  EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
+INSERT INTO wildones_finance_requests(request_id,action,payload_sha256,result)
+VALUES('00000000-0000-4000-8000-000000000001','create_bill',repeat('b',64),'{}');
+DO $$ BEGIN
+ BEGIN
+  INSERT INTO wildones_finance_requests(request_id,action,payload_sha256,result)
+  VALUES('00000000-0000-4000-8000-000000000001','create_bill',repeat('c',64),'{}');
+  RAISE EXCEPTION 'duplicate request accepted';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN
+  UPDATE wildones_finance_requests SET result='{}';
+  RAISE EXCEPTION 'request modified';
+ EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
 END $$;
 ROLLBACK;
 \echo 'PASS: relational invoice uniqueness, balances, overpayment guard, reversal, void, document preservation, immutable records.'

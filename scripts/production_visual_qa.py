@@ -92,7 +92,7 @@ READINESS={"event":{**REALMS[0],"ticketSalesOpen":False},"events":REALMS,"config
 # Synthetic production commissioning contract: no live account, payment or inventory.
 READINESS["archive"]={"mode":"local_verified","configured":True,"required":False,"healthy":False,"checkedAt":None}
 READINESS["commissioning"]={"applicable":True,"expected":{"admissionCents":5500,"drinkCents":7500,"lateStayCents":2500,"credits":6,"totalCents":15500,"departureTime":"10:00 AM"},"exactPricing":True,"allowlistCount":0,"publicSalesOpen":False,"inventoryReady":False,"checkoutReady":False}
-READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"First Light","priceCents":5500},"ticketPhases":[],"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
+READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"ticketPhases":[{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},{"phase":2,"name":"FULL RADIANCE","priceCents":6500},{"phase":3,"name":"ZENITH","priceCents":7500}],"ticketScheduleComplete":True,"vip":{"applicable":True,"configured":True,"current":{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},"phases":[{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":2,"releaseName":"FULL RADIANCE","priceCents":16500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":3,"releaseName":"ZENITH","priceCents":17500,"drinkCredits":6,"departureTime":"10:00 AM"}]},"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
 READINESS["inventory"]={"configured":True,"capacity":200,"commissioned":False,"ready":False,"remaining":None,"held":0,"issued":0,"expectedIssued":47}
 READINESS["launchBlockers"].extend(["Admission capacity / inventory reconciliation","Evidence archive recovery verification missing or stale"])
 READINESS["coreReady"]=False
@@ -167,7 +167,7 @@ def fixtures(page,state):
  elif state=="command":
   page.route("**/api/admin/readiness*",lambda r:fulfill(r,READINESS)); page.route("**/api/admin/auth",lambda r:fulfill(r,{"authenticated":True}))
  elif state=="check-in": page.route("**/api/check-in",lambda r:fulfill(r,{"event":REALMS[0]}))
- elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"event":REALMS[0]}))
+ elif state=="bar": page.route("**/api/bar",lambda r:fulfill(r,{"authenticated":True,"event":REALMS[0]}))
 
 def same_origin(url):
  return urlparse(url).netloc==urlparse(BASE).netloc
@@ -520,6 +520,27 @@ def state_checks(page,case,width=None,browser_name="chromium"):
   for name,style in gradient.items():
    if "gradient" not in style["bg"]:f.append("homepage Passport "+name+" is missing gradient text paint")
    if style["fill"] not in ("transparent","rgba(0, 0, 0, 0)"):f.append("homepage Passport "+name+" gradient text fill is not transparent")
+  credential=page.evaluate("""() => {
+    const section=document.querySelector('.v2-passport');
+    const card=section.querySelector('.v2-passport-credential');
+    const art=card?.querySelector('img');
+    const copy=section.querySelector('.v2-passport-inner');
+    const link=copy?.querySelector('a.button[href="/passport"]');
+    if (!art || !copy || !link) return ['missing credential, copy or Passport link'];
+    const [frame,mark,text,button,bounds]=[card,art,copy,link,section].map(el=>el.getBoundingClientRect());
+    const issues=[];
+    if (!art.naturalWidth || art.naturalWidth!==art.naturalHeight ||
+        getComputedStyle(art).objectFit!=='contain' || mark.width<=0 || mark.height<=0 ||
+        mark.left<frame.left || mark.right>frame.right || mark.top<frame.top || mark.bottom>frame.bottom)
+      issues.push('master artwork missing, cropped or distorted');
+    if (matchMedia('(min-width:861px)').matches ? text.right>frame.left : text.bottom>frame.top)
+      issues.push('incorrect column or stacked layout');
+    if ([frame,button].some(r=>r.left<bounds.left-1 || r.right>bounds.right+1 ||
+        r.top<bounds.top-1 || r.bottom>bounds.bottom+1 || r.width<=0 || r.height<=0))
+      issues.push('credential or link outside section');
+    return issues;
+  }""")
+  f.extend("homepage Passport "+issue for issue in credential)
  elif case.name=="realm-quiz":
   vp=page.viewport_size or {}
   if vp.get("height",0)>=768:
@@ -594,6 +615,18 @@ def state_checks(page,case,width=None,browser_name="chromium"):
    page.locator('[data-tab="'+t+'"]').click(); page.wait_for_timeout(40)
    if not page.locator("#view"+t[0].upper()+t[1:]).is_visible():f.append("tab failed "+t)
  elif case.state=="command" and page.locator("#indicatorGrid > *").count()<3:f.append("command indicators missing")
+ if case.name=="admin-launch":
+  vip=page.locator("#vipPricingGrid .vip-commercial-card")
+  if vip.count()!=3:f.append("VIP commercial release cards missing")
+  else:
+   expected=[("$155.00","FIRST LIGHT RELEASE"),("$165.00","FULL RADIANCE"),("$175.00","ZENITH")]
+   for i,(price,label) in enumerate(expected):
+    if vip.nth(i).locator("strong").inner_text()!=price or label not in vip.nth(i).locator("small").inner_text():f.append("VIP release price or label mismatch")
+   if page.locator('#vipPricingGrid [data-current="true"]').count()!=1 or "CURRENT VIP PRICE" not in vip.first.inner_text():f.append("Current VIP release missing")
+   note=page.locator("#vipPricingNote").inner_text()
+   if "6 prepaid drink credits" not in note or "10:00 AM HST" not in note:f.append("VIP benefit details missing")
+   if not vip.evaluate_all("(cards)=>cards.every(c=>c.scrollWidth<=c.clientWidth+1)"):f.append("VIP pricing cards overflow")
+
  elif case.state=="check-in" and not page.locator("#gate").is_visible():f.append("gate console missing")
  elif case.state=="bar" and not page.locator("#bar").is_visible():f.append("bar console missing")
  if case.name in ("passport-login","apply-aureva","public-tickets"):
@@ -759,7 +792,9 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-state-checks suite={suite} case={case.name} viewport={vp} failures={len(checks)}",flush=True)
      if not images_ready:checks.append("visible images did not finish decoding within 10 seconds")
      if browser_name=="webkit":print(f"WEBKIT_STAGE before-dom-menu suite={suite} case={case.name} viewport={vp}",flush=True)
-     audit=dom(page);menu=mobile_menu(page,w,browser_name)
+     audit=dom(page)
+     audit["buttonGeometry"]=page.evaluate((Path(__file__).with_name("button_geometry.js")).read_text(encoding="utf-8"))
+     menu=mobile_menu(page,w,browser_name)
      if browser_name=="webkit":print(f"WEBKIT_STAGE after-dom-menu suite={suite} case={case.name} viewport={vp} menu={menu}",flush=True)
      rep.update(audit);rep.update({"pageErrors":errors,"consoleErrors":console,"requestFailures":reqfail,"assetFailures":assetfail,"stateFailures":checks,"mobileMenuOk":menu})
      rep["failed"]=any([rep["status"]>=400,errors,console,reqfail,assetfail,audit["overflow"],audit["dups"],audit["unlabeled"],audit["unnamed"],audit["broken"],audit["missingAlt"],not audit["title"],not audit["h1"],audit["text"]<20,checks,menu is False])
@@ -830,7 +865,10 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  (root/"report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
  expected=len(groups)*len(cases)+1
  if len(results)!=expected: raise RuntimeError(f"Missing browser cases: expected {expected}, got {len(results)}")
- failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results)},indent=2))
+ button_findings=[f for r in results for f in r.get("buttonGeometry",{}).get("findings",[])]
+ button_counts={severity:sum(f["severity"]==severity for f in button_findings) for severity in ("high","review")}
+ if button_counts["high"]:print(f'::warning::Live button geometry scan reported {button_counts["high"]} high-priority findings; inspect report.json.')
+ failures=[r for r in results if r.get("failed")];print(json.dumps({"checks":len(results),"failures":len(failures),"tinyWarnings":sum(len(r.get("tiny",[])) for r in results),"buttonGeometryFindings":button_counts},indent=2))
  if failures:print(json.dumps(failures[:12],indent=2))
  return 1 if failures else 0
 
@@ -871,7 +909,7 @@ def source_mode():
  masthead=(SITE/"assets/css/masthead-lockup.css").read_text(encoding="utf-8") if (SITE/"assets/css/masthead-lockup.css").exists() else ""
  branding=(SITE/"assets/js/branding.js").read_text(encoding="utf-8")
  emblem_svg=(SITE/"assets/images/realms/enter-wild-ones-emblem.svg").read_text(encoding="utf-8")
- for s in ('viewBox="120 0 960 735"','width="960"','height="735"'):
+ for s in ('viewBox="60 0 1080 826.875"','width="960"','height="735"'):
   if s not in emblem_svg:fail.append("canonical masthead SVG dimension contract missing "+s)
  for s in (".wo-guest-masthead",".brand-icon",".brand-label","masthead-scrolled","--wo-masthead-icon-w","aspect-ratio:960 / 735","object-fit:contain","align-self:center"):
   if s not in masthead:fail.append("shared masthead regression guard missing "+s)
@@ -985,7 +1023,7 @@ def wait_mode(before):
  before=(before or "").strip();candidates=[]
  if re.fullmatch(r"[0-9a-fA-F]{40}",before) and before!="0"*40:
   try:
-   for name in subprocess.check_output(["git","diff","--name-only",before,"HEAD","--","site"],text=True).splitlines():
+   for name in subprocess.check_output(["git","diff","--name-only",before,"--","site"],text=True).splitlines():
     p=Path(name)
     if p.is_file() and p.stat().st_size<=5000000:candidates.append(p)
   except Exception:pass

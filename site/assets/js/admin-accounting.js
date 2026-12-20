@@ -11,6 +11,12 @@ for(const [k,v] of Object.entries(scopes))option(q('bill-form').elements.scope,k
 option(q('filter-form').elements.scope,'all','All realms');for(const [k,v] of Object.entries(scopes))option(q('filter-form').elements.scope,k,v);
 for(const c of categories)option(q('bill-form').elements.category,c,human(c));
 q('bill-form').elements.billDate.value=today();
+const initialScope=new URLSearchParams(location.search).get('realm');
+if(Object.hasOwn(scopes,initialScope)&&initialScope!=='shared'){
+  q('filter-form').elements.scope.value=initialScope;
+  q('bill-form').elements.scope.value=initialScope;
+  q('back-financials').href='/admin/financials?realm='+encodeURIComponent(initialScope);
+}
 let page=1,selected=null,loading=false,detailVersion=0,mutating=false;
 let uncertain=null;
 function lockForms(locked){for(const form of [q('bill-form'),...q('detail-content').querySelectorAll('form')])for(const el of form.elements)el.disabled=locked;}
@@ -30,12 +36,12 @@ function renderList(d){
 async function load(){
  if(loading)return;loading=true;q('ledger-refresh').disabled=true;
  try{const params=new URLSearchParams(new FormData(q('filter-form')));params.set('page',String(page));const d=await request(api+'?'+params);renderList(d);q('ledger-data').hidden=false;q('ledger-status').textContent='Ledger loaded · '+new Date(d.generatedAt).toLocaleString('en-US',{timeZone:'Pacific/Honolulu'})+' HST';}
- catch(e){q('ledger-data').hidden=true;q('ledger-status').textContent=e.message;}finally{loading=false;q('ledger-refresh').disabled=false;}
+ catch(e){q('ledger-data').hidden=true;q('detail-content').replaceChildren();q('ledger-bills').replaceChildren();q('ledger-status').textContent=e.message;}finally{loading=false;q('ledger-refresh').disabled=false;}
 }
 function textInput(form,name,label,type='text',extra={}){const l=node('label',label),i=node('input');i.type=type;i.name=name;i.required=true;Object.assign(i,extra);l.append(i);form.append(l);return i;}
 function selectInput(form,name,label,values){const l=node('label',label),s=node('select');s.name=name;for(const v of values)option(s,v,human(v));l.append(s);form.append(l);return s;}
 function actionForm(root,title,action,billId,setup){
- const block=node('section',undefined,'ledger-detail-block');block.append(node('h3',title));const form=node('form',undefined,'finance-input-grid');setup(form);const button=node('button',title,'button');button.type='submit';form.append(button);block.append(form);root.append(block);
+ const block=node('section',undefined,'ledger-detail-block');block.append(node('h3',title));const form=node('form',undefined,'finance-input-grid');setup(form);const button=node('button',({reverse_payment:'Reverse record',record_payment:'Record payment',void_bill:'Void bill',attach_document:'Attach file'})[action],'button');button.type='submit';form.append(button);block.append(form);root.append(block);
  form.addEventListener('submit',async ev=>{ev.preventDefault();if(mutating)return;let fields=Object.fromEntries(new FormData(form));try{if(action==='attach_document'){const file=form.elements.file.files[0];if(!file||file.size>1048576)throw Error('Choose a file no larger than 1 MiB.');fields={kind:fields.kind,filename:file.name,mediaType:file.type,base64:await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);})};}await save(form,{action,billId,...fields},q('detail-status'));}catch(e){q('detail-status').textContent=e.message;}});
  return form;
 }

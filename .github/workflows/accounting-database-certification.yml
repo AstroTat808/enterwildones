@@ -2,7 +2,9 @@ name: Accounting Database Certification
 on:
   pull_request:
     paths:
-      - 'netlify/database/migrations/004_cycle_accounting/**'
+      - 'scripts/commissioning/008_cycle_accounting/**'
+      - 'netlify/database/migrations/**'
+      - 'scripts/validate-cycle-accounting.mjs'
       - 'netlify/functions/_cycle-accounting.mjs'
       - 'netlify/functions/admin-accounting.mjs'
       - 'scripts/rehearse-cycle-accounting.sql'
@@ -10,7 +12,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'netlify/database/migrations/004_cycle_accounting/**'
+      - 'scripts/commissioning/008_cycle_accounting/**'
+      - 'netlify/database/migrations/**'
+      - 'scripts/validate-cycle-accounting.mjs'
       - 'netlify/functions/_cycle-accounting.mjs'
       - 'netlify/functions/admin-accounting.mjs'
 permissions:
@@ -44,12 +48,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify isolated database and apply existing migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = 127.0.0.1
+          test "$(psql -XAtc 'SELECT current_database()')" = accounting_qa
+          test "$(psql -XAtc 'SELECT current_user')" = accounting_qa
+          test "$(psql -XAtc "SELECT count(*) FROM pg_tables WHERE schemaname='public'")" = 0
+          test -z "$(find netlify/database/migrations -name '008_*' -print)"
+          for id in 001 002 003 004 005 006 007; do
+            files=(netlify/database/migrations/"$id"_*/migration.sql)
+            test "${#files[@]}" = 1
+            psql -X -v ON_ERROR_STOP=1 -f "${files[0]}"
+          done
+      - name: Rehearse transactional schema rollback without deleting data
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sql=scripts/commissioning/008_cycle_accounting/migration.sql
+          test "$(grep -c '^COMMIT;$' "$source_sql")" = 1
+          sed 's/^COMMIT;$/ROLLBACK;/' "$source_sql" | psql -X -v ON_ERROR_STOP=1
+          test "$(psql -XAtc "SELECT to_regclass('wildones_finance_bills') IS NULL AND to_regclass('wildones_finance_balances') IS NULL AND to_regclass('wildones_cycle_rewards') IS NOT NULL")" = t
       - name: Apply additive migration to disposable database
-        run: psql -v ON_ERROR_STOP=1 -f netlify/database/migrations/004_cycle_accounting/migration.sql
+        run: psql -v ON_ERROR_STOP=1 -f scripts/commissioning/008_cycle_accounting/migration.sql
       - name: Verify migration reapplication and protected history
         run: |
-          psql -v ON_ERROR_STOP=1 -f netlify/database/migrations/004_cycle_accounting/migration.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/commissioning/008_cycle_accounting/migration.sql
           psql -v ON_ERROR_STOP=1 -f scripts/rehearse-cycle-accounting.sql
+          test "$(psql -XAtc 'SELECT count(*) FROM wildones_finance_bills')" = 0
       - name: Verify concurrent overpayment protection
         shell: bash
         run: |
@@ -64,4 +91,5 @@ jobs:
           set -e
           if [ "$sa" -eq 0 ] && [ "$sb" -eq 0 ] || [ "$sa" -ne 0 ] && [ "$sb" -ne 0 ]; then cat /tmp/accounting-a.log /tmp/accounting-b.log; exit 1; fi
           test "$(psql -Atc "SELECT paid_cents||':'||outstanding_cents FROM wildones_finance_balances WHERE bill_id='10000000-0000-4000-8000-000000000001'")" = '6000:4000'
+          grep -q 'payment exceeds balance' /tmp/accounting-a.log /tmp/accounting-b.log
           echo 'PASS: exactly one concurrent payment committed.'

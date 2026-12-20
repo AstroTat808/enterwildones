@@ -20,6 +20,7 @@ ROUTES = {
     "/admin/aureva-insights": "admin-aureva-insights.html",
     "/admin/financials": "admin-financials.html",
     "/admin/accounting": "admin-accounting.html",
+    "/admin/overview": "admin-overview.html",
 }
 
 class Handler(SimpleHTTPRequestHandler):
