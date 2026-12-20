@@ -274,8 +274,9 @@
   .tx-actions .button:hover,.tx-actions .button:focus-visible,.tx-hero-card .button:hover,.tx-hero-card .button:focus-visible{transform:translateY(-2px);filter:brightness(1.03);box-shadow:0 18px 44px rgba(0,0,0,.34)}
 }
 
-/* Passport dashboard */
-.passport-page .shell{padding-top:calc(var(--bar-height,84px) + 56px);padding-bottom:88px}
+/* Passport dashboard: the fixed masthead can compact without moving the
+   credential layout, including while a guest scrolls toward a purchase CTA. */
+.passport-page .shell{padding-top:calc(var(--wo-masthead-expanded-height,var(--bar-height,84px)) + 56px);padding-bottom:88px}
 .passport-page .shell-inner{width:min(1200px,100%)}
 .passport-page .passport-header{
   position:relative;
@@ -427,7 +428,7 @@
   .tx-page::before,.passport-page::before,.invite-page::before,.ticket-access-page::before,.tx-generated-page::before{background-image:url('/assets/images/campaign/four-realms-portals-768.webp');background-size:cover;opacity:.21}
   .tx-hero-shell{width:min(100% - 24px,900px);padding-top:calc(var(--bar-height,74px) + 28px);padding-bottom:48px}
   .tx-hero-card{padding:34px 20px;border-radius:20px}
-  .passport-page .shell{padding-left:12px;padding-right:12px;padding-top:calc(var(--bar-height,74px) + 28px)}
+  .passport-page .shell{padding-left:12px;padding-right:12px;padding-top:calc(var(--wo-masthead-expanded-height,var(--bar-height,74px)) + 28px)}
   .passport-page .passport-header{min-height:390px;padding:42px 18px;border-radius:22px}
   .passport-page #realms.passport-grid{grid-template-columns:1fr}
   .passport-page .loginrow{grid-template-columns:1fr}

@@ -2,15 +2,21 @@ import { isAurevaVipBundle } from './_addons.mjs';
 import { isVipUpgradePayment } from './_bundled-addons.mjs';
 
 const confirmedStates=new Set(['paid','refunded','disputed','refund_pending','refund_review']);
-const integer=v=>Number.isSafeInteger(v)&&v>=0?v:0;
+function integer(v){
+  if(!Number.isSafeInteger(v)||v<0)throw new Error('Invalid or missing payment amount in cents.');
+  return v;
+}
 export function isLivePayment(p){
   return /^cs_live_[A-Za-z0-9_]+$/.test(String(p?.paymentId||''))&&p.currency==='usd'&&
     /^pi_[A-Za-z0-9_]+$/.test(String(p.stripePaymentIntentId||''))&&confirmedStates.has(p.status);
 }
 function canonicalPayments(payments){
-  const byId=new Map();
+  const byId=new Map(),byIntent=new Map();
   for(const p of payments||[]){
     if(!isLivePayment(p))continue;
+    if(byIntent.has(p.stripePaymentIntentId)&&byIntent.get(p.stripePaymentIntentId)!==p.paymentId)
+      throw new Error('Conflicting payment sessions for one payment intent.');
+    byIntent.set(p.stripePaymentIntentId,p.paymentId);
     // Canonical reads exclude checkout-latest aliases; retain defensive deduplication.
     if(byId.has(p.paymentId)&&JSON.stringify(byId.get(p.paymentId))!==JSON.stringify(p))throw new Error('Conflicting live payment snapshots.');
     byId.set(p.paymentId,p);
@@ -20,8 +26,10 @@ function canonicalPayments(payments){
 export function settledItemRefundCents(payment){
   const unique=new Map();
   for(const r of payment.partialRefunds||[]){
-    if(r?.status!=='succeeded'||!r.refundId)continue;
-    unique.set(r.refundId,Math.max(unique.get(r.refundId)||0,integer(r.amount)));
+    if(r?.status!=='succeeded')continue;
+    if(!r.refundId || (unique.has(r.refundId)&&unique.get(r.refundId)!==r.amount))
+      throw new Error('Missing or conflicting refund identity.');
+    unique.set(r.refundId,integer(r.amount));
   }
   return [...unique.values()].reduce((sum,n)=>sum+n,0);
 }
@@ -32,8 +40,9 @@ function reviewRequired(p){
 }
 export function netPaidCents(p){
   if(!isLivePayment(p)||p.status!=='paid'||reviewRequired(p))return 0;
-  const amount=integer(p.amountTotal),refunded=Math.max(settledItemRefundCents(p),integer(p.settledRefundCents));
-  return Math.max(0,amount-refunded);
+  const amount=integer(p.amountTotal),refunded=Math.max(settledItemRefundCents(p),integer(p.settledRefundCents??0));
+  if(refunded>amount)throw new Error('Settled refunds exceed the payment.');
+  return amount-refunded;
 }
 export function paymentRevenueSummary(payments){
   const result={admissionRevenueCents:0,addonRevenueCents:0,refundedBundleAddonsCents:0};

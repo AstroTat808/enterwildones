@@ -21,4 +21,9 @@ result=vipSummary(eventId,tickets,[direct,original,partial],ents.map(x=>x.paymen
 assert.equal(result.activeVipGuests,1);assert.equal(result.vipUpgradeNetRevenueCents,2500);assert.equal(result.vipNetRevenueCents,18000);
 assert.equal(paymentRevenueSummary([partial]).refundedBundleAddonsCents,7500);
 assert.throws(()=>paymentRevenueSummary([direct,{...direct,amountTotal:1}]),/Conflicting/);
+assert.throws(()=>paymentRevenueSummary([direct,{...direct,paymentId:'cs_live_other'}]),/one payment intent/);
+assert.throws(()=>netPaidCents({...direct,amountTotal:undefined}),/missing payment amount/);
+assert.throws(()=>netPaidCents({...partial,settledRefundCents:12000}),/exceed/);
+assert.throws(()=>netPaidCents({...partial,partialRefunds:[...partial.partialRefunds,{status:'succeeded',refundId:'re_a',amount:1}]}),/conflicting refund/);
+assert.equal(netPaidCents({...direct,amountTotal:0}),0);
 console.log('VIP reporting: canonical live records, test exclusion, gross orders, active unique guests, net refund deduplication, disputed and ambiguous payment isolation passed.');

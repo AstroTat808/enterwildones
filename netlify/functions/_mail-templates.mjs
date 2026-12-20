@@ -127,7 +127,8 @@ function money(cents) {
 
 export function renderTicketEmail({ event, name, ticket, payment, ticketUrl, support }) {
   const items = [
-    { label: 'Admission · ' + (ticket.ticketTierName || 'General'), amount: Number(payment?.admissionPriceCents ?? ticket.ticketPriceCents ?? 0) },
+    { label: 'Admission · ' + (ticket.ticketTierName || 'General'), amount: Number(payment?.admissionGrossCents ?? payment?.admissionPriceCents ?? ticket.ticketPriceCents ?? 0) },
+    ...(payment?.rewardCreditCents===2000?[{label:'Master Cycle admission credit',amount:-2000}]:[]),
     ...(Array.isArray(payment?.selectedAddons) ? payment.selectedAddons : []).map(x => ({
       label: x.name + (x.addonType === 'drink_package' ? ` · ${x.credits} credits` :
         x.departureTime ? ` · until ${x.departureTime} HST` : ''),

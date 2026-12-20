@@ -1,12 +1,13 @@
 // Exercise the HTML a signed-in administrator actually receives, including function routes.
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { createAdminSession } from '../netlify/functions/_admin-auth.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = name => readFile(new URL(name, root), 'utf8');
 const pages = new Map();
+const rendered = {};
 const redirects = (await read('netlify.toml')).split('[[redirects]]').slice(1);
 for (const rule of redirects) {
   const route = rule.match(/^\s*from\s*=\s*"(\/admin(?:\/[^"]*)?)"/m)?.[1];
@@ -18,7 +19,7 @@ for (const rule of redirects) {
 
 // Landing pages may record access in the audit log. All business stores are read-only.
 const blobs = `export const getStore = name => ({
-  list: async () => ({blobs: []}), get: async () => null,
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {
@@ -39,14 +40,22 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
   const response = await handler(new Request(url, { headers: { cookie } }));
   assert.equal(response.status, 200, config.path + ' must open directly from the menu');
   assert.match(response.headers.get('content-type'), /text\/html/, config.path);
-  pages.set(config.path, await response.text());
+  const html=await response.text();
+  pages.set(config.path,html);
+  rendered[config.path]={html,headers:Object.fromEntries(response.headers)};
 }
 
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
+assert.ok(expected.has('/admin/launch-history'));
+assert.ok(expected.has('/admin/commissioning'));
+assert.match(pages.get('/admin/commissioning'), /Operation First Light/);
 for (const [route, html] of pages) {
   const menu = html.match(/<nav aria-label="Master admin pages">([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(menu, 'Missing admin menu on ' + route);
+  assert.match(html,/data-admin-nav-search/,route+' searchable navigation');
+  assert.match(html,/data-admin-nav-close/,route+' close control');
+  assert.match(html,/src="\/assets\/js\/admin-sidebar.js"/,route+' shared sidebar script');
   const links = [...menu.matchAll(/<a href="([^"]+)"([^>]*)>/g)].filter(match => match[1] !== '#');
   assert.equal(links.length, expected.size, route + ' destination count');
   assert.deepEqual(new Set(links.map(match => match[1])), expected, route + ' destinations');
@@ -54,4 +63,30 @@ for (const [route, html] of pages) {
 }
 assert.match(pages.get('/admin/passport-identity'), /Inspect identity/);
 assert.match(pages.get('/admin/waiver-archive'), /<input name="ticketId" required/);
+assert.match(pages.get('/admin/community-history'), /History data unavailable/);
+assert.doesNotMatch(pages.get('/admin/community-history'), /Active Passport identities: 0/);
+const navigationCss=await read('site/assets/css/admin-navigation.css');
+assert.match(navigationCss,/\.topbar > \.admin-directory\[open\]>summary \{ position:fixed; z-index:1102;/,'The open mobile Admin menu trigger must remain above the fixed drawer.');
 console.log(`PASS: ${pages.size} admin pages each expose all ${expected.size} destinations.`);
+
+// Optional export for the offline browser geometry suite. No real records or credentials.
+const render=process.argv.indexOf('--render');
+if(render!==-1){
+  assert.ok(process.argv[render+1],'A fixture output path is required');
+  await writeFile(process.argv[render+1],JSON.stringify(rendered));
+}
+let apiCount=0;
+for(const file of await readdir(new URL('netlify/functions/',root))){
+  if(!file.endsWith('.mjs'))continue;
+  const modulePath='netlify/functions/'+file;
+  if(!/\bpath\s*:\s*['"]\/api\/admin\//.test(await read(modulePath)))continue;
+  const {default:handler,config}=await import(new URL(modulePath,root));
+  const url='https://enterwildones.com'+config.path;
+  for(const method of ['GET','POST']){
+    if(config.path==='/api/admin/auth'&&method==='POST')continue; // Login is intentionally public and rate-limited.
+    const r=await handler(new Request(url,{method,headers:{origin:'https://enterwildones.com','content-type':'application/json'},...(method==='POST'?{body:'{}'}:{})}));
+    assert.ok([401,403,405].includes(r.status),config.path+' '+method+' must reject an unauthenticated request, got '+r.status);
+  }
+  apiCount++;
+}
+console.log('PASS: '+apiCount+' administrator API endpoints reject unauthenticated access.');
