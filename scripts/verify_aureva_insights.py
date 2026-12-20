@@ -49,8 +49,17 @@ def main():
             # Place the sticky masthead at the top for the full-page evidence.
             page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
             page.wait_for_timeout(550)
-            expect(page.locator(".guest-heading")).to_contain_text("QA Guest Beta")
-            expect(page.locator(".vip-guest summary")).to_have_accessible_name("INACTIVE · Details for QA Guest Beta · QA-VIP-2")
+            # Clearing the filter restores both guests. Verify each disclosure
+            # against its own ticket and retain the expanded refund history.
+            expect(page.locator("#roster-count")).to_have_text("2 of 2 guest records")
+            entries=page.locator("#roster-list .vip-entry")
+            expect(entries).to_have_count(2)
+            for ticket,guest,status in (("QA-VIP-1","QA Guest Alpha","ACTIVE VIP"),("QA-VIP-2","QA Guest Beta","INACTIVE")):
+                entry=entries.filter(has=page.locator(f'details[data-ticket-id="{ticket}"]'))
+                expect(entry).to_have_count(1)
+                expect(entry.locator(".guest-heading strong")).to_have_text(guest)
+                expect(entry.locator(".vip-guest summary")).to_have_accessible_name(f"{status} · Details for {guest} · {ticket}")
+            expect(page.locator('details[data-ticket-id="QA-VIP-2"][open] .guest-payment')).to_contain_text("$75.00")
             page.screenshot(path=str(out/f"{width}.png"),full_page=True,animations="disabled",caret="hide")
             state["data"]["capacity"].update({"ready":False,"remaining":None})
             page.locator("#refresh-insights").click()
