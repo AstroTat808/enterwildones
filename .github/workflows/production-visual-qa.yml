@@ -200,8 +200,16 @@ jobs:
           persist-credentials: false
       - name: Compose only the two reviewed VIP upgrade and reporting cases
         run: python scripts/seed_vip_upgrades_visual_baseline.py --previous .visual-baselines-launch-vip --reference .visual-vip-upgrades-reference --target .visual-baselines-vip-upgrades
+      - name: Checkout reviewed homepage finale reference
+        uses: actions/checkout@v4
+        with:
+          ref: 15c47f0483027c8187fc1484b1c4951fe4b97e2a
+          path: .visual-home-finale-reference
+          persist-credentials: false
+      - name: Compose only the four reviewed homepage finale and footer screenshots
+        run: python scripts/seed_home_finale_visual_baseline.py --previous .visual-baselines-vip-upgrades --reference .visual-home-finale-reference --target .visual-baselines-home-finale
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-vip-upgrades
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-home-finale
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4

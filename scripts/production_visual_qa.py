@@ -520,6 +520,27 @@ def state_checks(page,case,width=None,browser_name="chromium"):
   for name,style in gradient.items():
    if "gradient" not in style["bg"]:f.append("homepage Passport "+name+" is missing gradient text paint")
    if style["fill"] not in ("transparent","rgba(0, 0, 0, 0)"):f.append("homepage Passport "+name+" gradient text fill is not transparent")
+  credential=page.evaluate("""() => {
+    const section=document.querySelector('.v2-passport');
+    const card=section.querySelector('.v2-passport-credential');
+    const art=card?.querySelector('img');
+    const copy=section.querySelector('.v2-passport-inner');
+    const link=copy?.querySelector('a.button[href="/passport"]');
+    if (!art || !copy || !link) return ['missing credential, copy or Passport link'];
+    const [frame,mark,text,button,bounds]=[card,art,copy,link,section].map(el=>el.getBoundingClientRect());
+    const issues=[];
+    if (!art.naturalWidth || art.naturalWidth!==art.naturalHeight ||
+        getComputedStyle(art).objectFit!=='contain' || mark.width<=0 || mark.height<=0 ||
+        mark.left<frame.left || mark.right>frame.right || mark.top<frame.top || mark.bottom>frame.bottom)
+      issues.push('master artwork missing, cropped or distorted');
+    if (matchMedia('(min-width:861px)').matches ? text.right>frame.left : text.bottom>frame.top)
+      issues.push('incorrect column or stacked layout');
+    if ([frame,button].some(r=>r.left<bounds.left-1 || r.right>bounds.right+1 ||
+        r.top<bounds.top-1 || r.bottom>bounds.bottom+1 || r.width<=0 || r.height<=0))
+      issues.push('credential or link outside section');
+    return issues;
+  }""")
+  f.extend("homepage Passport "+issue for issue in credential)
  elif case.name=="realm-quiz":
   vp=page.viewport_size or {}
   if vp.get("height",0)>=768:

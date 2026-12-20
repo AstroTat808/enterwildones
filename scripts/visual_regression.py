@@ -307,6 +307,33 @@ def verify_home_chrome(base_url:str):
             if "gradient" not in st["bg"]:row["issues"].append(key+" missing gradient")
             if st["fill"] not in ("transparent","rgba(0, 0, 0, 0)"):row["issues"].append(key+" gradient fill not transparent")
           row["metrics"]=metrics
+          # Keep reviewable evidence of the whole panel, including stacked mobile artwork.
+          panel=page.locator(".v2-passport")
+          panel.scroll_into_view_if_needed()
+          page.evaluate("document.fonts.ready")
+          panel.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
+          # Keep content-visibility:auto sections in the real viewport. Tall
+          # phones need more than one scroll position to show the whole panel.
+          for part,selector in (("title","h2"),("action","a.button"),("credential",".v2-passport-credential")):
+            subject=panel.locator(selector)
+            subject.evaluate("""el => {
+              const r=el.getBoundingClientRect();
+              const bar=document.querySelector('.topbar').getBoundingClientRect().bottom;
+              window.scrollBy({top:r.top+r.height/2-(innerHeight+bar)/2,behavior:'instant'});
+            }""")
+            page.wait_for_timeout(550)
+            box=subject.bounding_box()
+            bar=page.locator(".topbar").bounding_box()
+            if (not box or not bar or box["y"]<bar["y"]+bar["height"]-1 or
+                box["y"]+box["height"]>h+1 or box["x"]< -1 or box["x"]+box["width"]>w+1):
+              raise AssertionError("Homepage Passport "+part+" outside usable viewport")
+            path=OUT/("home-finale-"+label+"-"+part+".png")
+            page.screenshot(path=str(path),animations="disabled")
+            with Image.open(path) as shot:
+              rect=(floor(box["x"]*dpr),floor(box["y"]*dpr),
+                    ceil((box["x"]+box["width"])*dpr),ceil((box["y"]+box["height"])*dpr))
+              if shot.crop(rect).convert("L").getextrema()[1]<100:
+                raise AssertionError("Blank homepage Passport "+part+" capture")
         except Exception as e:
           row["issues"].append(str(e))
         if row["issues"]:failures.append({"viewport":label,"issues":row["issues"]})
@@ -537,7 +564,21 @@ def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
           assert metrics["height"] >= 48 and metrics["lines"] == 1 and metrics["within"] and metrics["separated"], f"Wallet action geometry: {metrics}"
           if w <= 980:
             assert abs(metrics["width"] - metrics["hostWidth"]) <= 1, f"Wallet must span the mobile member card: {metrics}"
-        if not case.get("preserve_scroll") and not case.get("target"):
+        if case.get("action") in ("scroll-passport","scroll-footer"):
+          # A generic lazy-load sweep used to reset these cases to the hero.
+          # Re-anchor after fonts and lazy images settle, then verify the target.
+          target=page.locator(case["wait"])
+          page.evaluate("document.fonts.ready")
+          target.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
+          target.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+          page.wait_for_timeout(550)
+          if not target.evaluate("""el => {
+            const r=el.getBoundingClientRect();
+            return window.scrollY>0 && r.height>0 &&
+              Math.min(innerHeight,r.bottom)-Math.max(0,r.top) >= Math.min(r.height,innerHeight)*.8;
+          }"""):
+            raise AssertionError(case["name"]+" target outside screenshot")
+        elif not case.get("preserve_scroll") and not case.get("target"):
           page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
           page.wait_for_timeout(140)
           page.evaluate("window.scrollTo(0,0)")
