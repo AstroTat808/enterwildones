@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 import production_visual_qa as qa
 import serve_pr_visual_qa as local
 from verify_aureva_insights import fixture as insights_fixture
+from verify_cycle_financials import fixture as finance_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 DETECTOR = (ROOT / "scripts/button_geometry.js").read_text(encoding="utf-8")
@@ -17,6 +18,7 @@ VIEWPORTS = [(320,568),(390,844),(768,1024),(1440,900)]
 
 def inventory():
     cases = [case for suite in qa.SUITES.values() for case in suite]
+    cases.append(qa.Case("cycle-finance-auth","/admin/financials","plain","#realm-comparison .realm-finance"))
     cases.append(qa.Case("aureva-insights-auth","/admin/aureva-insights","plain","#roster-list .vip-guest"))
     cases.append(qa.Case("wallet-auth","/wallet/","passport","#tickets article"))
     cases += [qa.Case("passport-"+state, "/passport", "passport-"+state, "#account:not([hidden])")
@@ -91,6 +93,8 @@ def main():
                         else:route.continue_()
                     page.route("**/*",isolate)
                     qa.fixtures(page,case.state)
+                    if case.name=="cycle-finance-auth":
+                        page.route("**/api/admin/financials",lambda r:qa.fulfill(r,finance_fixture()))
                     if case.name=="aureva-insights-auth":
                         page.route("**/api/admin/aureva-insights",lambda r:qa.fulfill(r,insights_fixture()))
                     if case.name=="wallet-auth":
@@ -106,6 +110,11 @@ def main():
                             page.wait_for_selector(case.wait,state="visible",timeout=4000)
                             if urlparse(page.url).path!=case.path or page.locator(".vip-guest").count()!=2:
                                 raise AssertionError("Authenticated insights fixture missing")
+                        if case.name=="cycle-finance-auth":
+                            page.wait_for_selector(case.wait,state="visible",timeout=4000)
+                            if urlparse(page.url).path!=case.path or page.locator(".realm-finance").count()!=4:
+                                raise AssertionError("Missing Four Realms finance fixture")
+                            page.locator(".realm-budget").evaluate_all("items=>items.forEach(d=>d.open=true)")
                         if case.wait:
                             try:page.wait_for_selector(case.wait,state="visible",timeout=4000)
                             except Exception:row["coverageNote"]="Expected fixture state did not render; only visible controls were inspected."

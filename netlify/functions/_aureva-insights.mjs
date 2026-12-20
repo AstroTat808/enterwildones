@@ -84,7 +84,7 @@ export function drinkDetails(ent,ledger,ledgerAvailable){
     wristbandActivated:valid?Boolean(ledger.wristbandActivatedAt):null,priceCents:validCents(ent.priceCents)?ent.priceCents:null};
 }
 // Reconcile each payment once. Provider summaries include item refunds.
-function recordedReceipts(live){
+export function recordedReceipts(live){
   let grossCents=0,knownRefundCents=0,unknownRefunds=0;
   const refunds=new Map();
   for(const p of live){

@@ -16,6 +16,7 @@
 <details class="admin-nav-group" data-admin-nav-group open><summary>Command center</summary>
 <a href="/admin/overview">Master Dashboard</a>
 <a href="/admin/interface-health">Admin Interface Health</a>
+<a href="/admin/financials">Four Realms Financials</a>
 <a href="/admin/aureva-insights" aria-current="page">AUREVA Sales &amp; VIP Roster</a>
 <a href="/admin/settings">Environment &amp; Settings</a>
 <a href="/admin/launch">Launch Control</a>
@@ -56,7 +57,7 @@
 </div></details><script defer src="/assets/js/admin-sidebar.js"></script>
 <!-- /admin-navigation --></header>
 <main id="main" class="admin-shell">
-<section class="admin-hero"><p class="eyebrow">REALM I · MASTER ADMIN</p><h1>AUREVA<br>Sales &amp; VIP.</h1><p class="lede">Track recorded receipts, available admissions and VIP benefits.</p><nav class="admin-links" aria-label="Insights shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/operations">Guest Operations &amp; Refunds</a><a href="/admin/launch">Launch Control</a><a href="#vip-roster">VIP Roster</a><a href="#reports">CSV reports</a><a href="#sellout-forecast">Forecast</a><a href="#profitability">Profitability</a><a href="#festival-command">Event operations</a></nav></section>
+<section class="admin-hero"><p class="eyebrow">REALM I · MASTER ADMIN</p><h1>AUREVA<br>Sales &amp; VIP.</h1><p class="lede">Track recorded receipts, available admissions and VIP benefits.</p><nav class="admin-links" aria-label="Insights shortcuts"><a href="/admin/overview">Master Dashboard</a><a href="/admin/financials">Financials</a><a href="/admin/operations">Guest Operations &amp; Refunds</a><a href="/admin/launch">Launch Control</a><a href="#vip-roster">VIP Roster</a><a href="#reports">CSV reports</a><a href="#sellout-forecast">Forecast</a><a href="#profitability">Profitability</a><a href="#festival-command">Event operations</a></nav></section>
 <div class="insights-refresh"><button id="refresh-insights" class="button ghost" type="button">Refresh now</button><label for="auto-refresh"><input id="auto-refresh" type="checkbox" checked> Refresh every 30 seconds while visible</label><p id="insights-status" role="status" aria-live="polite">Verifying production reporting…</p></div>
 <div id="insights-data" hidden>
 <section class="insight-panel" aria-labelledby="capacity-heading"><p class="eyebrow">Admission control</p><h2 id="capacity-heading">Capacity &amp; active release</h2><p id="inventory-note" class="muted"></p><div id="capacity-metrics" class="insight-grid"></div><div id="capacity-track" class="capacity-track" role="img" aria-label="Admission capacity" hidden><span id="issued-bar"></span><span id="held-bar"></span></div><p id="capacity-legend" class="muted"></p><p id="current-release"></p><p id="sales-state"></p></section>
