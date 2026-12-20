@@ -73,6 +73,7 @@ APPS=[
 ]
 ADMIN_APPS={"event":REALMS[0],"events":REALMS,"applications":APPS}
 OVERVIEW={"totals":{"applications":145,"approved":97,"tickets":82,"checkedIn":31,"admissionRevenueCents":287500,"addonRevenueCents":84200,"drinkCreditsRedeemed":47},"events":[{"event":e,"applications":40+i,"tickets":20+i,"checkedIn":10+i,"admissionRevenueCents":70000+i*2500,"addonRevenueCents":18000+i*1000,"drinkPackages":12+i,"lateStayPasses":7+i} for i,e in enumerate(REALMS)],"generatedAt":"2026-09-17T22:00:00Z"}
+OVERVIEW["vip"]={"vipTicketSales":12,"vipUpgradeOrders":4,"activeVipGuests":14,"activeUpgradedVipGuests":3,"vipTicketNetRevenueCents":183500,"vipUpgradeNetRevenueCents":27500,"vipNetRevenueCents":211000,"vipReviewPayments":1,"vipGuestReconciliationCount":0}
 PACKAGES={"event":REALMS[0],"summary":{"drinkPackages":21,"drinkCreditsPurchased":126,"drinkCreditsRedeemed":47,"drinkCreditsRemaining":79,"wristbandsActivated":18,"lateStayPasses":8,"addonRevenueCents":63800,"refundedOrDisputed":2},"entitlements":[{"ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","creditsPurchased":6,"creditsRedeemed":2,"creditsRemaining":4,"wristbandCode":"A042"},{"ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active"}]}
 OPS={"event":REALMS[0],"events":REALMS,"stats":{"applications":88,"ticketsActive":47,"checkedIn":31,"invitationsActive":9,"comps":3,"refunded":2,"admissionRevenueCents":164500,"addonRevenueCents":63800,"approved":62,"invitationsRedeemed":54,"invitationsFulfilled":47,"activeAddons":29,"checkins":31,"pending":14},"tickets":[{"ticketId":"WLD-AUR-001","guestName":"Rehearsal Guest","email":"qa@example.com","status":"paid","ticketSource":"stripe","amountTotal":3500,"issuedAt":"2026-09-17T12:00:00Z"},{"ticketId":"WLD-AUR-002","guestName":"Checked In Guest","email":"checked@example.com","status":"checked_in","ticketSource":"comp","amountTotal":0,"issuedAt":"2026-09-17T11:00:00Z","checkedInAt":"2026-09-17T19:00:00Z"}],"invitations":[{"invitationId":"qa-invite-1","guestName":"Invited Guest","email":"invite@example.com","status":"redeemed","createdAt":"2026-09-16T12:00:00Z","expiresAt":"2026-10-01T12:00:00Z","purchaseCount":0}],"entitlements":[{"entitlementId":"qa-ent-1","ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","priceCents":6000,"purchasedAt":"2026-09-17T12:30:00Z","creditsRedeemed":2,"creditsRemaining":4},{"entitlementId":"qa-ent-2","ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active","priceCents":2000,"purchasedAt":"2026-09-17T12:40:00Z","departureTime":"10:00 AM"}]}
 ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
@@ -81,6 +82,8 @@ ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
  {"addonType":"vip","name":"VIP Access","priceCents":9000,"description":"Priority entry and VIP areas.","status":"coming_soon","purchased":False},
  {"addonType":"parking","name":"Reserved Parking","priceCents":2500,"description":"Reserved event parking.","status":"sold_out","purchased":False}
 ]}
+ADDONS["vipUpgrade"]={"state":"available","priceCents":2500,"missing":[{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True}]}
+ADDONS["waiverDisclosure"]={"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}
 ACCESS={"event":REALMS[0],"eligible":True,"purchaseAvailable":True,"priceCents":5500,"currency":"usd","offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"addons":[{"addonType":"drink_package","name":"Drink Package","priceCents":7500,"credits":6,"enabled":True,"description":"Six prepaid drink credits."},{"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"departureTime":"10:00 AM","enabled":True,"description":"Stay until 10 AM."}],"vip":{"name":"AUREVA VIP Pass","priceCents":15500,"admissionPriceCents":5500,"addonTypes":["drink_package","late_stay"],"drinkCredits":6,"departureTime":"10:00 AM"},"invitation":{"invitationId":"qa-invite","status":"redeemed","maxTickets":1},"existingTicketId":None,"waiverDisclosure":{"participant":{"waiverVersion":"qa-participant","waiverTextHash":"a"*64},"late_stay":{"waiverVersion":"qa-late","waiverTextHash":"b"*64}}}
 APP_CONFIG={"event":REALMS[2],"turnstileSiteKey":"qa","applicationsReady":True}
 IND_EVENT=[{"id":"gate","label":"Gate readiness","state":"green","detail":"Scanner ready"},{"id":"waivers","label":"Unsigned waivers","state":"yellow","detail":"4 pending"},{"id":"bar","label":"Bartender console","state":"green","detail":"Ready"},{"id":"wallet","label":"Apple Wallet","state":"yellow","detail":"Physical verification pending"}]
@@ -571,11 +574,19 @@ def state_checks(page,case,width=None,browser_name="chromium"):
  elif case.state=="public-tickets":
   if "SUNVEIL" not in page.locator("[data-name]").inner_text():f.append("SUNVEIL branding missing")
  elif case.state=="ticket-addons":
-  if page.locator("#addons .card").count()!=4:f.append("add-on state matrix incomplete")
+  if page.locator("#addons .card").count()!=5:f.append("add-on state matrix incomplete")
+  if "$25.00" not in page.locator(".vip-upgrade-price").inner_text():f.append("VIP remaining amount incorrect")
+  if not page.locator(".vip-upgrade-card button").is_disabled():f.append("VIP late waiver acknowledgement missing")
+  page.locator(".vip-upgrade-card input").check()
+  if page.locator(".vip-upgrade-card button").is_disabled():f.append("VIP upgrade did not enable after waiver acknowledgement")
+  page.locator(".vip-upgrade-card input").uncheck()
   for x in ("active","available","sold-out","coming-soon"):
    if page.locator(".addon-status-badge--"+x).count()<1:f.append("missing add-on state "+x)
  elif case.state=="admin-apps" and page.locator("#applicationList [data-select-id]").count()<2:f.append("admin application rows missing")
- elif case.state=="overview" and page.locator("#events .event").count()!=4:f.append("dashboard realm summaries missing")
+ elif case.state=="overview":
+  if page.locator("#events .event").count()!=4:f.append("dashboard realm summaries missing")
+  if not page.locator("#vip-overview").is_visible() or page.locator("#vip-metrics .card").count()!=9:f.append("VIP dashboard metrics missing")
+  if "$2,110.00" not in page.locator("#vip-metrics").inner_text():f.append("VIP net revenue incorrect")
  elif case.state=="packages" and page.locator("#report .metric").count()<8:f.append("package metrics missing")
  elif case.state=="operations":
   if page.locator("#ticketRows .ops-row").count()<2:f.append("operations rows missing")
