@@ -32,9 +32,12 @@ function renderRoster(){
   const oldOpen=new Set([...q('roster-list').querySelectorAll('details[open]')].map(n=>n.dataset.ticketId));
   const focused=document.activeElement?.closest?.('summary')?.parentElement?.dataset?.ticketId;
   const cards=rows.map(x=>{
+    const row=el('article',undefined,'vip-entry');
     const card=el('details',undefined,'vip-guest');card.dataset.ticketId=x.ticketId;card.dataset.vipStatus=x.vipStatus;card.open=oldOpen.has(x.ticketId);
-    const summary=el('summary'),name=el('span'),status=el('strong',x.vipStatus==='active'?'ACTIVE VIP':x.vipStatus==='review'?'REVIEW':'INACTIVE');
-    name.append(el('strong',x.guestName),el('small',x.ticketId+' · '+x.source));summary.append(name,status);card.append(summary);
+    const summary=el('summary'),name=el('header',undefined,'guest-heading'),status=el('strong',x.vipStatus==='active'?'ACTIVE VIP':x.vipStatus==='review'?'REVIEW':'INACTIVE');
+    name.append(el('strong',x.guestName),el('small',x.ticketId+' · '+x.source));summary.append(status,el('span','Details'));
+    summary.setAttribute('aria-label',status.textContent+' · Details for '+x.guestName+' · '+x.ticketId);
+    card.append(summary);row.append(name,card);
     const detail=el('div',undefined,'guest-detail'),guest=el('section'),drink=el('section'),late=el('section'),payments=el('section',undefined,'guest-payments');
     guest.append(el('h3','Guest'),definitions([['Email',x.email],['Admission',human(x.ticketStatus)],['Release',x.release],['Checked in',x.checkedIn?'Yes':'No']]));
     drink.append(el('h3','Drink credits'),definitions([['Benefit',human(x.drink?.status)],['Purchased',x.drink?.creditsPurchased],['Redeemed',x.drink?.creditsRedeemed],['Remaining',x.drink?.creditsRemaining],['Wristband',x.drink?.wristbandActivated===null||x.drink?.wristbandActivated===undefined?'—':x.drink.wristbandActivated?'Activated':'Not activated']]));
@@ -51,12 +54,12 @@ function renderRoster(){
       payments.append(item);
     }
     if(!x.payments.length)payments.append(el('p','No matching confirmed live payment record. Review guest identity.','insight-stale'));
-    detail.append(guest,drink,late,payments);card.append(detail);return card;
+    detail.append(guest,drink,late,payments);card.append(detail);return row;
   });
   q('roster-list').replaceChildren(...cards);
   q('roster-count').textContent=rows.length+' of '+snapshot.roster.length+' guest records';
   if(!rows.length)q('roster-list').append(el('p','No VIP records match the current filters.','muted'));
-  if(focused)cards.find(n=>n.dataset.ticketId===focused)?.querySelector('summary')?.focus({preventScroll:true});
+  if(focused)[...q('roster-list').querySelectorAll('details')].find(n=>n.dataset.ticketId===focused)?.querySelector('summary')?.focus({preventScroll:true});
 }
 async function refresh(){
   if(loading)return;loading=true;q('refresh-insights').disabled=true;

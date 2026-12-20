@@ -46,6 +46,11 @@ def main():
             expect(page.locator(".guest-payment")).to_contain_text("$75.00")
             page.locator("#clear-vip-filter").click()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),f"Horizontal overflow at {width}"
+            # Place the sticky masthead at the top for the full-page evidence.
+            page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+            page.wait_for_timeout(550)
+            expect(page.locator(".guest-heading")).to_contain_text("QA Guest Beta")
+            expect(page.locator(".vip-guest summary")).to_have_accessible_name("INACTIVE · Details for QA Guest Beta · QA-VIP-2")
             page.screenshot(path=str(out/f"{width}.png"),full_page=True,animations="disabled",caret="hide")
             state["data"]["capacity"].update({"ready":False,"remaining":None})
             page.locator("#refresh-insights").click()
