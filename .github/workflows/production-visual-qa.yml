@@ -7,27 +7,18 @@ on:
   # All pull requests must run required QA, even for workflow or documentation changes.
   pull_request:
     branches: [main]
+  # Release Certification requires Production QA Gate on every exact main SHA.
+  # Do not path-filter pushes: script-only or CI-only releases must receive it too.
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/production-visual-qa.yml'
-      - 'site/**'
-      - 'netlify/functions/**'
-      - 'netlify.toml'
-      - 'scripts/production_visual_qa.py'
-      - 'scripts/visual_regression.py'
-      - 'lighthouserc.cjs'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.nvmrc'
   schedule:
     - cron: '17 14 * * *'
   workflow_dispatch:
 
 concurrency:
-  # v2 isolates the current QA contract from legacy runs that predate
-  # cancel-in-progress, so stale screenshot jobs cannot block fresh PR checks.
-  group: production-visual-qa-v2-${{ github.ref }}
+  # v9 isolates this complete refunded-main release candidate from older
+  # screenshot workers while preserving all mandatory browser and security checks.
+  group: production-visual-qa-v9-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -35,10 +26,12 @@ permissions:
   actions: read
 
 env:
-  # v14 approves ONLY the intentionally changed Launch Control inventory section.
-  # All other cases are seeded from exact production main and remain regression-gated.
-  VISUAL_BASELINE_KEY: enterwildones-approved-visual-baseline-v14
-  APPROVED_REALM_VISUAL_CASES: home-desktop,home-passport-close-desktop,home-footer-desktop,home-footer-phone,home-footer-wide,masthead-home-320,masthead-home-phone,masthead-home-430,masthead-home-768,masthead-home-1024,masthead-home-1366,masthead-home-1440,masthead-home-1920,masthead-event-phone,masthead-quiz-phone,masthead-passport-phone,masthead-invite-phone,masthead-apply-phone,realm-quiz-intro-desktop,realm-quiz-result-desktop,realm-quiz-intro-1366,realm-quiz-question-1366,realm-quiz-aureva-result-1366,realm-quiz-halora-result-1366,realm-quiz-sunveil-result-1366,realm-quiz-nocturne-result-1366,application-open-desktop,application-gated-desktop,passport-auth-desktop,passport-login-phone,master-cycle-card-320,master-cycle-card-390,master-cycle-card-430,master-cycle-card-pro-max,master-cycle-card-desktop,master-cycle-ceremony-320,master-cycle-ceremony-390,master-cycle-ceremony-430,master-cycle-ceremony-pro-max,master-cycle-ceremony-desktop,invite-desktop,ticket-access-desktop,public-ticket-desktop,ticket-addons-desktop,admin-applications-desktop,admin-packages-desktop,admin-operations-desktop,admin-event-day-desktop,admin-live-desktop,admin-launch-desktop,admin-rehearsal-desktop
+  # Preserve v15 for unrelated routes. The 16 reviewed Passport cases come from
+  # this fixed commit, never the candidate under test, including on cache misses.
+  VISUAL_BASELINE_KEY: enterwildones-approved-visual-baseline-v16-passport-purchase
+  PREVIOUS_VISUAL_BASELINE_KEY: enterwildones-approved-visual-baseline-v15-turnstile
+  PASSPORT_VISUAL_APPROVAL_SHA: 498eacb407dbda2a98896cdcbb07de2e51e0c2a5
+  VISUAL_FALLBACK_BASE_SHA: 868310a3e7cf1f2f64c60109b435dda86e3183b6
 
 jobs:
   source-audit:
@@ -64,6 +57,12 @@ jobs:
         run: python -m unittest discover -s scripts -p 'test_webkit_viewport_shards.py' -v
       - name: Verify fail-closed WebKit case and browser-cleanup guards
         run: python -m unittest discover -s scripts -p 'test_webkit_failure_guard.py' -v
+      - name: Verify exact PR preview routes for all Turnstile forms
+        run: python -m unittest discover -s scripts -p 'test_pr_visual_routes.py' -v
+      - name: Verify narrow Passport baseline approval and cache provenance
+        run: python -m unittest discover -s scripts -p 'test_passport_visual_baseline.py' -v
+      - name: Verify narrow integrated baseline approval
+        run: python -m unittest discover -s scripts -p 'test_integrated_visual_baseline.py' -v
       - name: Static source, asset, route, and regression audit
         env:
           VISUAL_RESULTS: visual-results
@@ -82,58 +81,125 @@ jobs:
     needs: [source-audit, deploy-sync]
     if: always() && needs.source-audit.result == 'success' && (github.event_name == 'pull_request' || needs.deploy-sync.result == 'success')
     runs-on: ubuntu-24.04
+    # The pinned official image includes Chromium's OS dependencies; avoid
+    # sporadic apt mirror stalls while preserving the exact browser and baselines.
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+      options: --ipc=host
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      # No setup-python: its host toolcache interpreter would differ from pip.
       - name: Install visual regression dependencies
         run: |
-          pip install playwright==1.55.0 pillow==11.3.0
-          bash scripts/prepare-playwright-apt.sh
-          python -m playwright install --with-deps chromium
+          python -m pip install playwright==1.55.0 pillow==11.3.0
+          python -m playwright install chromium
       - name: Restore approved screenshot baseline
         id: baseline
         uses: actions/cache/restore@v4
         with:
           path: .visual-baselines
-          key: ${{ env.VISUAL_BASELINE_KEY }}
-      - name: Checkout exact PR base for deterministic reference baseline
-        if: steps.baseline.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
+          key: ${{ env.VISUAL_BASELINE_KEY }}-${{ env.PASSPORT_VISUAL_APPROVAL_SHA }}
+      - name: Restore prior approved images at their original cache path
+        id: previous-baseline
+        if: steps.baseline.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          # Cache versions include paths: v15 must restore to this exact path.
+          path: .visual-baselines
+          key: ${{ env.PREVIOUS_VISUAL_BASELINE_KEY }}
+      - name: Preserve prior approved screenshots byte for byte
+        if: steps.baseline.outputs.cache-hit != 'true' && steps.previous-baseline.outputs.cache-hit == 'true'
+        run: mv .visual-baselines .visual-baselines-v15
+      - name: Checkout immutable reviewed Passport reference
+        if: steps.baseline.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .visual-reference
+          ref: ${{ env.PASSPORT_VISUAL_APPROVAL_SHA }}
+          path: .visual-passport-reference
           persist-credentials: false
-      - name: Capture exact PR base as fallback baseline
-        if: steps.baseline.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
+      - name: Checkout fixed pre-PR main when the prior cache has expired
+        if: steps.baseline.outputs.cache-hit != 'true' && steps.previous-baseline.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VISUAL_FALLBACK_BASE_SHA }}
+          path: .visual-base-reference
+          persist-credentials: false
+      - name: Add only the 16 reviewed Passport screenshots
+        if: steps.baseline.outputs.cache-hit != 'true'
         run: >-
-          python scripts/visual_regression.py
-          --mode capture-reference
-          --reference-site .visual-reference/site
-          --baseline-dir .visual-baselines-production
-      - name: Establish approved preview baseline for intentional visual changes
-        if: steps.baseline.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
-        run: >-
-          python scripts/visual_regression.py
-          --mode seed-approved-preview
+          python scripts/seed_passport_visual_baseline.py
           --baseline-dir .visual-baselines
-          --production-baseline-dir .visual-baselines-production
-          --approved-cases "admin-launch-desktop"
-      - name: Seed approved baseline from deployed production
-        if: steps.baseline.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-        run: python scripts/visual_regression.py --mode capture-production --baseline-dir .visual-baselines
-      - name: Save approved screenshot baseline on main
-        if: steps.baseline.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+          --previous-baseline-dir .visual-baselines-v15
+          --approved-reference-site .visual-passport-reference/site
+          --fallback-reference-site .visual-base-reference/site
+          --approved-sha "${{ env.PASSPORT_VISUAL_APPROVAL_SHA }}"
+      - name: Verify every restored baseline image and its approval source
+        run: >-
+          python scripts/seed_passport_visual_baseline.py
+          --verify-only
+          --baseline-dir .visual-baselines
+          --approved-sha "${{ env.PASSPORT_VISUAL_APPROVAL_SHA }}"
+      - name: Checkout immutable reviewed integrated release
+        uses: actions/checkout@v4
+        with:
+          ref: 8ab3d6e539aff6bd548b2211d0f00c09857c22ea
+          path: .visual-integrated-reference
+          persist-credentials: false
+      - name: Compose only six reviewed integrated screenshots
+        run: >-
+          python scripts/seed_integrated_visual_baseline.py
+          --previous .visual-baselines
+          --reference .visual-integrated-reference
+          --target .visual-baselines-integrated
+      - name: Checkout immutable reviewed VIP reference
+        uses: actions/checkout@v4
+        with:
+          ref: 20edc5ae808b7f12d8f7e15d8f372bde4cbd0633
+          path: .visual-vip-reference
+          persist-credentials: false
+      - name: Checkout immutable corrected mobile VIP reference
+        uses: actions/checkout@v4
+        with:
+          ref: 8d746a2ee90dccd6f322b93f1aa2377ce2f46850
+          path: .visual-vip-corrected-reference
+          persist-credentials: false
+      - name: Compose eight individually reviewed VIP cases only
+        run: python scripts/seed_vip_visual_baseline.py --previous .visual-baselines-integrated --reference .visual-vip-reference --corrected-reference .visual-vip-corrected-reference --target .visual-baselines-vip
+      - name: Checkout immutable reviewed readiness reference
+        uses: actions/checkout@v4
+        with:
+          ref: 686b56235d48306bb0be73bfa62ba65732d3b2ea
+          path: .visual-readiness-reference
+          persist-credentials: false
+      - name: Compose four individually reviewed readiness cases only
+        run: python scripts/seed_readiness_visual_baseline.py --previous .visual-baselines-vip --reference .visual-readiness-reference --target .visual-baselines-readiness
+      - name: Checkout immutable reviewed commissioning reference
+        uses: actions/checkout@v4
+        with:
+          ref: d4b2aec0554801de6d98bd6add8936e955382dd2
+          path: .visual-commissioning-reference
+          persist-credentials: false
+      - name: Compose one reviewed commissioning case only
+        run: python scripts/seed_commissioning_visual_baseline.py --previous .visual-baselines-readiness --reference .visual-commissioning-reference --target .visual-baselines-commissioning
+      - name: Checkout immutable reviewed Launch Control VIP pricing reference
+        uses: actions/checkout@v4
+        with:
+          ref: 67484af170819d9517cd817807e8d9676bf29f2f
+          path: .visual-launch-vip-reference
+          persist-credentials: false
+      - name: Compose only the reviewed Launch Control VIP pricing case
+        run: python scripts/seed_launch_vip_visual_baseline.py --previous .visual-baselines-commissioning --reference .visual-launch-vip-reference --target .visual-baselines-launch-vip
+      - name: Compare proposed UI to approved baseline
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-launch-vip
+      - name: Save approved screenshots on main only after passing comparison
+        if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: .visual-baselines
-          key: ${{ env.VISUAL_BASELINE_KEY }}
-      - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines
+          key: ${{ env.VISUAL_BASELINE_KEY }}-${{ env.PASSPORT_VISUAL_APPROVAL_SHA }}
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -148,35 +214,44 @@ jobs:
     name: Masthead · ${{ matrix.browser }}
     needs: source-audit
     runs-on: ubuntu-24.04
+    # Official Playwright images avoid apt mirror stalls, without changing tests.
+    container:
+      image: ${{ matrix.image }}
+      options: --ipc=host
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        include:
+          - browser: chromium
+            image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+          - browser: webkit
+            image: mcr.microsoft.com/playwright/python:v1.65.0-noble
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      # No setup-python: container pip and Python must resolve to one interpreter.
       - name: Install masthead browser dependencies
         run: |
           if [ "${{ matrix.browser }}" = "webkit" ]; then
-            pip install playwright==1.65.2 pillow==11.3.0
+            python -m pip install playwright==1.65.2 pillow==11.3.0
           else
-            pip install playwright==1.55.0 pillow==11.3.0
+            python -m pip install playwright==1.55.0 pillow==11.3.0
           fi
-          bash scripts/prepare-playwright-apt.sh
-          python -m playwright install --with-deps ${{ matrix.browser }}
+          python -m playwright install ${{ matrix.browser }}
       - name: Verify canonical masthead at all approved widths
         run: python scripts/visual_regression.py --mode verify-masthead --browser ${{ matrix.browser }}
+      - name: Verify Passport purchase and paid states at all required widths
+        run: python scripts/verify_passport_purchase.py --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
         with:
           name: masthead-${{ matrix.browser }}-${{ github.run_id }}
-          path: visual-regression-results/masthead-geometry-${{ matrix.browser }}.json
+          path: |
+            visual-regression-results/masthead-geometry-${{ matrix.browser }}.json
+            visual-regression-results/passport-purchase-${{ matrix.browser }}
           retention-days: 14
           if-no-files-found: error
 
@@ -206,11 +281,16 @@ jobs:
           if-no-files-found: warn
 
   webkit-mobile-contract:
-    name: WebKit mobile contract · ${{ matrix.suite }}
+    name: WebKit mobile contract · ${{ matrix.suite }}${{ matrix.suffix }}
     if: github.event_name == 'pull_request'
     needs: source-audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    # Preinstalled Linux browser libraries avoid apt mirror stalls; the exact
+    # approved Playwright 1.65.2 browser binary is still installed and tested.
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+      options: --ipc=host
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -225,71 +305,150 @@ jobs:
           - suite: admin
             case: admin-applications
             viewport: tablet
+          # Cover the compact masthead and wide-phone dashboard on the PR
+          # checkout as well as in the full published-site matrix.
+          - suite: public
+            case: home
+            viewport: phone
+            suffix: "-home-390"
+          - suite: transactional
+            case: passport-auth
+            viewport: phone-large
+            suffix: "-passport-430"
+          - suite: admin
+            case: admin-overview
+            viewport: phone-large
+            suffix: "-overview-430"
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install mobile WebKit
+      # The image already supplies Python; setup-python selects a mismatched host toolcache interpreter.
+      - name: Install exact approved mobile WebKit browser
         run: |
-          pip install playwright==1.65.2
-          bash scripts/prepare-playwright-apt.sh
-          python -m playwright install --with-deps webkit
+          python -m pip install playwright==1.65.2
+          python -m playwright install webkit
       - name: Exercise actual mobile header and menu interactions
         env:
-          PRODUCTION_BASE_URL: https://enterwildones.com
+          # On PRs, verify the checked-out SHA, not yesterday's production build.
+          # Post-merge browser-qa continues to test the real production domain.
+          PRODUCTION_BASE_URL: http://127.0.0.1:8765
           VISUAL_RESULTS: visual-results
-        run: >-
-          python scripts/production_visual_qa.py
-          --mode browser --suite ${{ matrix.suite }} --browser webkit
-          --viewport-name ${{ matrix.viewport }} --case-name ${{ matrix.case }}
+        run: |
+          # Container jobs use POSIX sh by default; avoid bash-only pipefail.
+          set -eu
+          python -m py_compile scripts/serve_pr_visual_qa.py
+          python scripts/serve_pr_visual_qa.py --port 8765 > /tmp/wildones-pr-webkit-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8765/passport; then break; fi
+            if [ "$attempt" -eq 25 ]; then cat /tmp/wildones-pr-webkit-server.log; exit 1; fi
+            sleep 1
+          done
+          python scripts/production_visual_qa.py \
+            --mode browser --suite ${{ matrix.suite }} --browser webkit \
+            --viewport-name ${{ matrix.viewport }} --case-name ${{ matrix.case }}
       - name: Save full case verdict and mobile crash evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkit-mobile-probe-${{ matrix.suite }}
+          name: webkit-mobile-probe-${{ matrix.suite }}${{ matrix.suffix }}
           path: visual-results/${{ matrix.suite }}-webkit-${{ matrix.viewport }}-${{ matrix.case }}
           retention-days: 14
           if-no-files-found: warn
 
-  webkit-pr-preview-critical:
-    name: WebKit candidate-site regression
+  turnstile-form-qa:
+    name: Turnstile forms · ${{ matrix.browser }}
     if: github.event_name == 'pull_request'
     needs: source-audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    permissions:
-      contents: read
+    container:
+      image: ${{ matrix.image }}
+      options: --ipc=host
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+            version: '1.55.0'
+          - browser: webkit
+            image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+            version: '1.65.2'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install actual WebKit and route-aware local preview dependencies
+      - name: Install approved browser binary
         run: |
-          pip install playwright==1.65.2 pillow==11.3.0
-          bash scripts/prepare-playwright-apt.sh
-          python -m playwright install --with-deps webkit
-      - name: Verify candidate site's real WebKit DOM, geometry and overflow
+          python -m pip install playwright==${{ matrix.version }}
+          python -m playwright install ${{ matrix.browser }}
+      - name: Exercise all guest Turnstile forms at every viewport
         env:
+          PRODUCTION_BASE_URL: http://127.0.0.1:8765
           VISUAL_RESULTS: visual-results
-        run: python scripts/verify_aureva_webkit_preview.py
+        run: |
+          set -eu
+          python scripts/serve_pr_visual_qa.py --port 8765 > /tmp/wildones-pr-turnstile.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8765/passport; then break; fi
+            if [ "$attempt" -eq 25 ]; then cat /tmp/wildones-pr-turnstile.log; exit 1; fi
+            sleep 1
+          done
+          python scripts/production_visual_qa.py --mode browser --suite transactional --browser ${{ matrix.browser }} --case-name passport-login
+          python scripts/production_visual_qa.py --mode browser --suite transactional --browser ${{ matrix.browser }} --case-name public-tickets
+          python scripts/production_visual_qa.py --mode browser --suite public --browser ${{ matrix.browser }} --case-name apply-aureva
+      - name: Preserve all viewport measurements and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnstile-form-qa-${{ matrix.browser }}-${{ github.run_id }}
+          path: visual-results
+          retention-days: 14
+          if-no-files-found: warn
+
+  logo-integrity:
+    name: Logo Integrity
+    needs: [source-audit, deploy-sync]
+    if: always() && needs.source-audit.result == 'success' && (github.event_name == 'pull_request' || needs.deploy-sync.result == 'success')
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned rendering and image validation dependencies
+        run: |
+          python -m pip install playwright==1.55.0 pillow==11.3.0
+          python -m playwright install chromium
+      - name: Verify artwork dimensions, decoding, clearance and approved hashes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python scripts/audit_logo_integrity.py
+          else
+            python scripts/audit_logo_integrity.py --hosted
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr-preview-webkit-critical
-          path: visual-results/pr-preview-webkit/
-          retention-days: 14
-          if-no-files-found: warn
+          name: logo-integrity-report-${{ github.run_id }}
+          path: visual-results/logo-integrity/report.json
+          retention-days: 30
+          if-no-files-found: error
 
   production-qa-gate:
     name: Production QA Gate
     if: always()
-    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, webkit-pr-preview-critical]
+    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Enforce pre-merge critical gates
@@ -299,7 +458,8 @@ jobs:
           LIGHTHOUSE_RESULT: ${{ needs.lighthouse-ci.result }}
           MASTHEAD_BROWSER_RESULT: ${{ needs.masthead-browser-qa.result }}
           WEBKIT_MOBILE_RESULT: ${{ needs.webkit-mobile-contract.result }}
-          WEBKIT_PREVIEW_RESULT: ${{ needs.webkit-pr-preview-critical.result }}
+          LOGO_RESULT: ${{ needs.logo-integrity.result }}
+          TURNSTILE_FORMS_RESULT: ${{ needs.turnstile-form-qa.result }}
           IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           echo "Source + build audit: $SOURCE_RESULT"
@@ -310,9 +470,11 @@ jobs:
           test "$VISUAL_RESULT" = "success"
           test "$LIGHTHOUSE_RESULT" = "success"
           test "$MASTHEAD_BROWSER_RESULT" = "success"
+          echo "Logo integrity: $LOGO_RESULT"
+          test "$LOGO_RESULT" = "success"
           if [ "$IS_PULL_REQUEST" = "true" ]; then
             test "$WEBKIT_MOBILE_RESULT" = "success"
-            test "$WEBKIT_PREVIEW_RESULT" = "success"
+            test "$TURNSTILE_FORMS_RESULT" = "success"
           fi
 
   deploy-sync:
@@ -329,6 +491,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare deterministic admin navigation exactly as the production build
+        run: node scripts/prepare-admin-navigation.mjs
       - name: Wait for production to match the pushed static payload
         env:
           PRODUCTION_BASE_URL: https://enterwildones.com
@@ -367,6 +534,11 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: deploy-sync
     runs-on: ubuntu-24.04
+    # Retain every Chromium/WebKit suite and viewport. Docker ships OS dependencies;
+    # Playwright installs the exact selected browser version before every audit.
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+      options: --ipc=host
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -462,20 +634,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      # Use the same image-provided interpreter for install and actual browser execution.
       - name: Verify all viewport shards cover every WebKit width exactly once
         run: python -m unittest discover -s scripts -p 'test_webkit_viewport_shards.py' -v
       - name: Install Playwright
         run: |
           if [ "${{ matrix.browser }}" = "webkit" ]; then
-            pip install playwright==1.65.2
+            python -m pip install playwright==1.65.2
           else
-            pip install playwright==1.55.0
+            python -m pip install playwright==1.55.0
           fi
-          bash scripts/prepare-playwright-apt.sh
-          python -m playwright install --with-deps ${{ matrix.browser }}
+          python -m playwright install ${{ matrix.browser }}
       - name: Full responsive production browser audit
         env:
           PRODUCTION_BASE_URL: https://enterwildones.com
@@ -493,7 +662,7 @@ jobs:
   qa-summary:
     name: Production QA summary
     if: always() && github.event_name != 'pull_request'
-    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa]
+    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Publish summary
@@ -506,6 +675,7 @@ jobs:
             echo '| Source + build audit | ${{ needs.source-audit.result }} |'
             echo '| Approved screenshot regression | ${{ needs.visual-regression.result }} |'
             echo '| Lighthouse + lab Core Web Vitals | ${{ needs.lighthouse-ci.result }} |'
+            echo '| Logo integrity | ${{ needs.logo-integrity.result }} |'
             echo '| Production QA Gate | ${{ needs.production-qa-gate.result }} |'
             echo '| Production deploy sync | ${{ needs.deploy-sync.result }} |'
             echo '| HTTP + security smoke | ${{ needs.runtime-smoke.result }} |'

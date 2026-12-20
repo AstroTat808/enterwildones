@@ -76,6 +76,19 @@ class WebKitCleanups(unittest.TestCase):
         self.assertEqual(page.wheel_calls, 1)
         self.assertGreater(offset, 72)
 
+    def test_guest_masthead_recovers_from_suppressed_mobile_webkit_scroll_events(self):
+        source = (SRC.parents[1] / "site/assets/js/branding.js").read_text(encoding="utf-8")
+        self.assertIn("window.addEventListener('scroll',schedule,{passive:true})", source)
+        self.assertIn("document.addEventListener('scroll',schedule,{passive:true,capture:true})", source)
+        self.assertIn("document.scrollingElement||document.documentElement", source)
+        self.assertIn("window.scrollY||0", source)
+        self.assertIn("setInterval(()=>{if(!document.hidden)apply();},250)", source)
+        self.assertIn("document.body.classList.contains('masthead-scrolled')!==compact", source)
+        self.assertIn("window.addEventListener('pagehide',()=>clearInterval(recovery)", source)
+        self.assertIn("if(top>2)observedPhysicalScroll=true", source)
+        self.assertIn("if(!observedPhysicalScroll && !compact)return", source)
+        self.assertIn("if(top<=2)observedPhysicalScroll=false", source)
+
     def test_webkit_masthead_requires_actual_scroll_class(self):
         source = SRC.read_text(encoding="utf-8")
         self.assertIn("page.mouse.wheel(0,top)", source)
@@ -88,12 +101,7 @@ class WebKitCleanups(unittest.TestCase):
         self.assertIn("page.on(\"crash\"", source)
         self.assertIn('full_page=(browser_name!="webkit")', source)
         self.assertNotIn("page.mouse.wheel(0,min(220,max_scroll))", source)
-        # Real scroll position AND the real class are now polled directly for
-        # the same five-second window; no artificial class toggle on tall pages.
-        self.assertIn("compact_poll_deadline=time.monotonic()+5.0", source)
-        self.assertIn('if state["compact"] and (max_scroll<=90 or state["scrollY"]>72):', source)
-        self.assertIn('if not compact_seen:', source)
-        self.assertIn('validate_masthead(compact_metrics,True)', source)
+        self.assertIn("page.locator('body.masthead-scrolled').wait_for", source)
         self.assertIn("if max_scroll>90:", source)
         self.assertIn("WEBKIT_FAIL_FAST", source)
         self.assertIn("WEBKIT_CLEANUP_TIMEOUT", source)

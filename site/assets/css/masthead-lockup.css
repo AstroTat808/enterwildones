@@ -5,7 +5,10 @@
    Brand geometry is a release contract. The emblem preserves the official
    960:735 artwork ratio, while one responsive token set controls every route. */
 body.wo-guest-masthead{
-  --wo-masthead-height:112px;
+  /* Reserve the expanded masthead space in page layouts that must remain
+     stationary when the fixed header compacts during scroll. */
+  --wo-masthead-expanded-height:112px;
+  --wo-masthead-height:var(--wo-masthead-expanded-height);
   --wo-masthead-brand-height:98px;
   --wo-masthead-icon-w:124px;
   --wo-masthead-gap:15px;
@@ -111,9 +114,7 @@ body.wo-guest-masthead.cinematic-home .v2-hero{padding-top:var(--wo-masthead-hei
 
 /* Premium compact state after scroll: smaller, still legible, and ratio-safe. */
 body.wo-guest-masthead.masthead-scrolled{
-  /* Match the homepage's existing 100px compact desktop masthead on
-     every realm, Passport and invite route; mobile overrides below stay. */
-  --wo-masthead-height:100px;
+  --wo-masthead-height:94px;
   --wo-masthead-brand-height:82px;
   --wo-masthead-icon-w:102px;
   --wo-masthead-gap:12px;
@@ -138,7 +139,7 @@ body.wo-guest-masthead.masthead-scrolled .topbar .brand-icon{
 
 @media(max-width:850px){
   body.wo-guest-masthead{
-    --wo-masthead-height:96px;
+    --wo-masthead-expanded-height:96px;
     --wo-masthead-brand-height:82px;
     --wo-masthead-icon-w:88px;
     --wo-masthead-gap:10px;
@@ -174,7 +175,7 @@ body.wo-guest-masthead.masthead-scrolled .topbar .brand-icon{
 
 @media(max-width:430px){
   body.wo-guest-masthead{
-    --wo-masthead-height:92px;
+    --wo-masthead-expanded-height:92px;
     --wo-masthead-brand-height:80px;
     --wo-masthead-icon-w:80px;
     --wo-masthead-gap:8px;
@@ -206,7 +207,7 @@ body.wo-guest-masthead.masthead-scrolled .topbar .brand-icon{
 
 @media(max-width:350px){
   body.wo-guest-masthead{
-    --wo-masthead-height:88px;
+    --wo-masthead-expanded-height:88px;
     --wo-masthead-brand-height:76px;
     --wo-masthead-icon-w:68px;
     --wo-masthead-gap:6.5px;

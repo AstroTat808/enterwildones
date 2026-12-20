@@ -173,25 +173,34 @@
 
   function mastheadScrollState(){
     if(!guestMasthead)return;
+    let pending=false;
+    let observedPhysicalScroll=false;
     const apply=()=>{
-      const compact=window.scrollY>72;
-      if(document.body.classList.contains('masthead-scrolled')!==compact){
+      // Mobile WebKit can suppress window scroll events. Keep actual scroll
+      // geometry authoritative after physical movement; preserve a deliberate
+      // compact preview class at scrollY=0 until any movement really occurs.
+      const root=document.scrollingElement||document.documentElement;
+      const top=Math.max(window.scrollY||0,root.scrollTop||0,document.body.scrollTop||0);
+      const compact=top>72;
+      if(top>2)observedPhysicalScroll=true;
+      if(!observedPhysicalScroll && !compact)return;
+      if(document.body.classList.contains('masthead-scrolled')!==compact)
         document.body.classList.toggle('masthead-scrolled',compact);
-      }
+      if(top<=2)observedPhysicalScroll=false;
     };
-    // Window scroll events may be coalesced or missed during momentum and
-    // programmatic scrolling in some iOS/WebKit builds. Both ordinary scroll
-    // events and a low-frequency state reconciliation keep the actual header
-    // synchronized to the REAL scroll position; neither forces compact mode.
-    addEventListener('scroll',apply,{passive:true});
-    addEventListener('scrollend',apply,{passive:true});
-    addEventListener('resize',apply,{passive:true});
-    addEventListener('pageshow',apply,{passive:true});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)apply();});
-    const timer=setInterval(()=>{if(!document.hidden)apply();},400);
-    // Preserve timer for the lifetime of this single document; browsers
-    // throttle it in inactive tabs. No busy rAF loop or layout measurements.
-    void timer;
+    const schedule=()=>{
+      if(pending)return;
+      pending=true;
+      requestAnimationFrame(()=>{pending=false;apply();});
+    };
+    window.addEventListener('scroll',schedule,{passive:true});
+    document.addEventListener('scroll',schedule,{passive:true,capture:true});
+    window.addEventListener('resize',schedule,{passive:true});
+    window.addEventListener('pageshow',schedule);
+    // Bounded, idempotent fallback for WebKit scroll-event suppression. This
+    // performs no DOM writes unless the true compact state has changed.
+    const recovery=setInterval(()=>{if(!document.hidden)apply();},250);
+    window.addEventListener('pagehide',()=>clearInterval(recovery),{once:true});
     apply();
   }
 
