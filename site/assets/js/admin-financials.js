@@ -1,4 +1,4 @@
-import {BUDGET_FIELDS,readRealmBudget,readSharedBudget,realmResult,cycleResult,validFinanceSnapshot} from './cycle-finance.mjs';
+import {splitScenario,compareBills,BUDGET_FIELDS,readRealmBudget,readSharedBudget,realmResult,cycleResult,validFinanceSnapshot} from './cycle-finance.mjs';
 const q=id=>document.getElementById(id);
 const colors={light:'#e7c777',balance:'#72e1d7',fire:'#ff9b59',night:'#c7a5ef'};
 const money=n=>Number.isSafeInteger(n)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100):'—';
@@ -9,24 +9,32 @@ const signed=n=>n>=0?'finance-positive':'finance-negative';
 function metrics(id,items){q(id).replaceChildren(...items.map(([label,value,klass])=>{const c=node('div',undefined,'finance-metric');c.append(node('small',label),node('strong',value,klass));return c;}));}
 function defs(items){const d=node('dl');for(const [label,value,klass] of items)d.append(node('dt',label),node('dd',value,klass));return d;}
 function theme(n,r){n.style.setProperty('--realm-color',colors[r.realm]||'#e7c777');}
-let ledgerVersion=0;
+let ledgerVersion=0,ledger=null;
+function clearLedger(){
+  ledger=null;
+  for(const id of ['actual-ledger-metrics','actual-ledger-realms'])q(id).replaceChildren();
+  q('actual-ledger-status').textContent='Ledger snapshot expired. Refresh to compare bills.';
+}
 async function refreshLedger(snapshot){
   const version=++ledgerVersion,scope=q('finance-realm').value;
   q('open-accounting').href='/admin/accounting?realm='+encodeURIComponent(scope);
-  const status=q('actual-ledger-status'),roots=['actual-ledger-metrics','actual-ledger-realms'];
-  for(const id of roots)q(id).replaceChildren();
+  const status=q('actual-ledger-status');
+  clearLedger();
   status.textContent='Loading saved expense ledger…';
   try{
     const response=await fetch('/api/admin/accounting?view=summary',{cache:'no-store',credentials:'same-origin'});
     if(response.status===401){hideData('Session expired.',true);location.replace('/admin');return;}
     if(version!==ledgerVersion||data!==snapshot)return;
-    if(response.status===503&&(await response.clone().json()).locked===true){
+    if(response.status===503&&(await response.json()).locked===true){
+      if(version!==ledgerVersion||data!==snapshot)return;
       status.textContent='Accounting is locked pending separate migration approval. No ledger balances are available.';return;
     }
     if(!response.ok)throw Error('Ledger unavailable');
     const d=await response.json();if(data!==snapshot||version!==ledgerVersion)return;
     const keys=['incurredCents','paidCents','outstandingCents','feeCents','billCount','overdueCount'],ids=[...snapshot.realms.map(r=>r.eventId),'shared'];
-    if(d.currency!=='usd'||stale(d)||d.cycleId!==snapshot.cycleId||!Array.isArray(d.scopes)||d.scopes.length!==5||!d.totals||!ids.every(id=>d.scopes.filter(s=>s.scope===id).length===1)||!d.scopes.every(s=>keys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)&&s.incurredCents===s.paidCents+s.outstandingCents)||!keys.every(k=>Number.isSafeInteger(d.totals[k])&&d.scopes.reduce((n,s)=>n+s[k],0)===d.totals[k]))throw Error('Ledger mismatch');
+    if(d.currency!=='usd'||stale(d)||d.cycleId!==snapshot.cycleId||!Array.isArray(d.scopes)||d.scopes.length!==5||!d.totals||!ids.every(id=>d.scopes.filter(s=>s.scope===id).length===1)||!d.scopes.every(s=>keys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)&&s.incurredCents===s.paidCents+s.outstandingCents&&s.feeCents<=s.incurredCents&&s.overdueCount<=s.billCount&&(s.billCount>0)===(s.incurredCents>0))||!keys.every(k=>Number.isSafeInteger(d.totals[k])&&d.scopes.reduce((n,s)=>n+s[k],0)===d.totals[k]))throw Error('Ledger mismatch');
+    ledger=d;
+    comparison();
     const rows=d.scopes.filter(r=>scope==='all'||scope===r.scope);
     const t=scope==='all'?d.totals:rows[0],receipts=scope==='all'?snapshot.totals:selectedRealms()[0];
     metrics('actual-ledger-metrics',[['Recorded incurred expenses',money(t.incurredCents)],['Recorded vendor payments',money(t.paidCents)],['Outstanding vendor bills',money(t.outstandingCents)],['Recorded processor fees (included)',money(t.feeCents)],['Overdue bills',t.overdueCount],['Recorded receipts less entered bills',t.billCount&&!receipts.unknownRefunds&&!receipts.reviewExcluded?money(receipts.recordedNetCents-t.incurredCents):'—']]);
@@ -59,12 +67,33 @@ function renderReceipts(){
   const max=Math.max(1,...rows.map(r=>r.recordedNetCents));
   q('realm-bars').replaceChildren(...rows.map(r=>{const c=node('div',undefined,'finance-bar');theme(c,r);const label=node('div',undefined,'finance-bar-label');label.append(node('strong',r.name),node('span',money(r.recordedNetCents)));const track=node('div',undefined,'finance-bar-track'),bar=node('span');bar.style.width=(100*r.recordedNetCents/max)+'%';track.setAttribute('aria-hidden','true');track.append(bar);c.append(label,track);return c;}));
 }
+function clearSplit(){
+  for(const input of q('split-inputs').querySelectorAll('input'))input.value='';
+  comparison();
+}
+q('clear-split').addEventListener('click',clearSplit);
+q('split-inputs').addEventListener('input',comparison);
 function comparison(){
   if(!data)return;
+  const amounts=Object.fromEntries([...q('split-inputs').querySelectorAll('input')].map(i=>[i.name,i.value]));
+  const split=splitScenario(data.realms,budgets,shared,amounts);
+  q('split-panel').hidden=!split;
+  if(split){
+    const remainder=split.difference;
+    q('split-status').textContent=split.byRealm
+      ? money(split.total)+' assigned. Review projected profit after shared costs in the realm comparison.'
+      : remainder===undefined ? 'Assign '+money(split.total)+' across all four realms.'
+      : remainder>0 ? money(remainder)+' left to assign.' : money(-remainder)+' over the shared total.';
+  }
+  if(ledger&&stale(ledger))clearLedger();
   q('realm-comparison').replaceChildren(...selectedRealms().map(r=>{
     const card=node('article',undefined,'realm-finance');theme(card,r);const b=r.reviewExcluded||r.unknownRefunds?null:realmResult(r,budgets[r.eventId]);
     card.append(node('h3',r.name),node('p','Realm '+r.cycleOrder+' · '+date(r.startsAt)),node('p',r.recognizedPayments?'Recorded live payment activity':'No recognized live payments in this source', 'muted'));
     card.append(defs([['Admission receipts',money(r.admissionRevenueCents)],['Add-on receipts',money(r.addonRevenueCents)],['Recorded net receipts',money(r.recordedNetCents)],['VIP receipts (subset)',money(r.vipNetCents)],['Paid admission orders',r.paidAdmissionOrders],['Excluded records needing review',r.reviewExcluded],['Original expense budget',money(b?.budgetCents)],['Entered incurred costs',money(b?.incurredCosts)],['Budget less incurred costs',money(b?.actualVarianceCents)],['Projected budget variance',money(b?.forecastVarianceCents)],['Entered-cost contribution',money(b?.currentContribution),b?signed(b.currentContribution):undefined],['Projected receipts',money(b?.projectedReceipts)],['Projected total expenses',money(b?.totalCosts)],['Projected profit before shared costs',money(b?.projectedProfit),b?signed(b.projectedProfit):undefined],['Projected margin',b?.margin!=null?b.margin.toFixed(2)+'%':'—'],['Additional receipts to cover entered budget',money(b?.additionalReceiptsToCoverBudget)]]));
+    const bills=compareBills(b,ledger?.scopes.find(s=>s.scope===r.eventId));
+    if(bills)card.append(defs([['Budget less recorded bills',money(bills.remaining)],['Entered costs less recorded bills',money(bills.difference)]]));
+    const after=split?.byRealm?.[r.eventId];
+    if(after)card.append(defs([['Shared cost scenario',money(after.share)],['Projected profit after shared costs',money(after.profit),signed(after.profit)]]));
     if(r.reviewExcluded||r.unknownRefunds)card.append(node('p','Reconcile flagged payments or missing refunds to see projections.','finance-warning'));else
     if(!b)card.append(node('p','Budget not confirmed. Profit is withheld.','muted'));return card;
   }));
@@ -81,6 +110,12 @@ function makeInput(key,label){
 }
 function makeBudgets(){
   if(q('realm-budgets').children.length)return;
+  q('split-inputs').replaceChildren(...data.realms.map(r=>{
+    const label=makeInput(r.eventId,r.name+' share');
+    const input=label.querySelector('input');
+    input.max='2000000';input.autocomplete='off';
+    return label;
+  }));
   q('realm-budgets').replaceChildren(...data.realms.map(r=>{
     const details=node('details',undefined,'realm-budget');theme(details,r);details.dataset.eventId=r.eventId;const title=node('summary');title.append(node('strong',r.name+' budget'));details.append(title,node('p','Enter actual incurred costs and remaining planned expenses in USD. Include processor fees separately. Enter zero explicitly for non-applicable items. Do not include shared costs here.','muted'));
     const form=node('form');form.autocomplete='off';const inputs=node('div',undefined,'finance-input-grid');for(const [key,label] of BUDGET_FIELDS)inputs.append(makeInput(key,label));form.append(inputs);
@@ -93,10 +128,11 @@ function makeBudgets(){
   }));
 }
 function hideData(message,clear=false){
+  clearLedger();++ledgerVersion;
   data=null;loadedAt=null;expired=true;q('finance-data').hidden=true;
   for(const id of ['cycle-receipts','realm-bars','realm-comparison','cycle-profit','actual-ledger-metrics','actual-ledger-realms'])q(id).replaceChildren();
   q('finance-status').textContent=message;q('finance-status').classList.add('finance-warning');
-  if(clear){budgets=Object.create(null);shared=null;q('realm-budgets').replaceChildren();q('shared-form').reset();}
+  if(clear){budgets=Object.create(null);shared=null;q('realm-budgets').replaceChildren();q('shared-form').reset();q('split-inputs').replaceChildren();}
 }
 function stale(snapshot){
   const age=Date.now()-Date.parse(snapshot.generatedAt);
@@ -135,12 +171,12 @@ async function refresh(){
     q('finance-status').classList.remove('finance-warning');q('finance-status').textContent='Updated '+date(data.generatedAt,true)+' · recorded payment snapshots; not a provider payout report.';
   }catch{hideData('Current receipts unavailable. Previous financial results hidden; entered assumptions remain private in this tab.');}finally{loading=false;q('finance-refresh').disabled=false;}
 }
-q('shared-form').addEventListener('submit',ev=>{ev.preventDefault();shared=readSharedBudget({target:q('shared-target').value,incurred:q('shared-incurred').value,remaining:q('shared-remaining').value,confirmed:q('shared-confirm').checked});q('shared-status').textContent=shared?'Shared costs applied once to cycle totals.':'Enter and confirm both amounts.';comparison();});
-function invalidateShared(){shared=null;q('shared-status').textContent='Shared costs not confirmed.';comparison();}
+q('shared-form').addEventListener('submit',ev=>{ev.preventDefault();shared=readSharedBudget({target:q('shared-target').value,incurred:q('shared-incurred').value,remaining:q('shared-remaining').value,confirmed:q('shared-confirm').checked});q('shared-status').textContent=shared?'Shared costs applied once to cycle totals.':'Enter and confirm all three amounts.';comparison();});
+function invalidateShared(){shared=null;q('shared-status').textContent='Shared costs not confirmed.';clearSplit();}
 q('shared-form').addEventListener('input',e=>{if(e.target!==q('shared-confirm'))q('shared-confirm').checked=false;invalidateShared();});q('shared-form').addEventListener('reset',invalidateShared);
 q('finance-refresh').addEventListener('click',refresh);
 setInterval(()=>{if(!document.hidden&&q('finance-auto').checked)refresh();},60000);
-setInterval(()=>{if(!expired&&loadedAt!==null&&(performance.now()-loadedAt>150000||stale(data)))hideData('Receipt snapshot stale. Refresh before using the comparison.');},1000);
+setInterval(()=>{if(ledger&&stale(ledger))comparison();if(!expired&&loadedAt!==null&&(performance.now()-loadedAt>150000||stale(data)))hideData('Receipt snapshot stale. Refresh before using the comparison.');},1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(loadedAt!==null&&(performance.now()-loadedAt>150000||stale(data)))hideData('Receipt snapshot stale.');if(q('finance-auto').checked)refresh();}});
 refresh();
 

@@ -129,6 +129,10 @@ The Master Admin financial page scopes the configured 2026–2027 cycle to all f
 
 For each realm, enter the original expense target separately from incurred and remaining costs. Include incurred and projected fees once. Positive variance is under budget. The cycle adds shared expenses once, with no automatic allocation. Forecast receipts are explicit scenarios. AUREVA release-based estimates are available in Sales & VIP. No scenario inputs are persisted. Projections are withheld for unresolved receipts, incomplete budgets or stale snapshots.
 
+The optional shared cost scenario accepts four explicit USD shares after all budgets and shared costs are confirmed. Their sum must match incurred plus remaining shared costs to the cent. Only the realm projections after shared costs change. No allocation policy is assumed, persisted or posted. The cycle deducts overhead once. Editing shared costs clears the split.
+
+When commissioned, recorded bills are compared separately with each confirmed direct budget and its entered incurred costs. Both comparisons include fees once and use bill amounts before payments. Neither payments nor outstanding balances are new expenses. No comparison appears for an empty, locked, stale or unreconciled ledger.
+
 ### Accounts payable commissioning boundary
 
 The protected accounting endpoint returns a locked response before any database connection. No request, deployment flag or environment setting unlocks the ledger. The financial view keeps ledger totals unavailable until commissioning. Vendor bills, reversals and payment history are a proposed USD accounts payable subledger. No processor or bank instructions are issued. Recording an existing payment reduces the outstanding balance once. Manual forecasts do not post expenses.

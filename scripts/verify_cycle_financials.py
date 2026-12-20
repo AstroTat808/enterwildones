@@ -32,6 +32,9 @@ def main():
             state={"status":200,"data":fixture()}
             page.route("**/api/admin/financials",lambda route:route.fulfill(status=state["status"],content_type="application/json",body=json.dumps(state["data"])))
             def ledger(route):
+                if state.get("locked"):
+                    route.fulfill(status=503,content_type="application/json",body='{"locked":true}')
+                    return
                 rows=[dict(scope=k,incurredCents=10000 if i==0 else 0,paidCents=2500 if i==0 else 0,outstandingCents=7500 if i==0 else 0,feeCents=0,billCount=1 if i==0 else 0,overdueCount=0) for i,k in enumerate([r["eventId"] for r in state["data"]["realms"]]+["shared"])]
                 payload=dict(cycleId=state["data"]["cycleId"],generatedAt=state["data"]["generatedAt"],currency="usd",scopes=rows,totals={k:sum(r[k] for r in rows) for k in rows[0] if k!="scope"})
                 route.fulfill(status=200,content_type="application/json",body=json.dumps(payload))
@@ -82,13 +85,46 @@ def main():
             expect(page.locator("#cycle-profit")).to_contain_text("$505.00")
             expect(page.locator("#cycle-profit")).to_contain_text("$820.00")
             expect(page.locator("#cycle-profit")).to_contain_text("$10.00")
+            first=page.locator("#realm-comparison .realm-finance").first
+            expect(first).to_contain_text("Budget less recorded bills")
+            expect(first).to_contain_text("-$45.00")
+            expect(page.locator("#realm-comparison .realm-finance").last).not_to_contain_text("Budget less recorded bills")
+            page.locator("#split-panel summary").click()
+            shares=page.locator("#split-inputs input")
+            for i,value in enumerate(["10.01","0","19.99","9.99"]):
+                shares.nth(i).fill(value)
+            expect(page.locator("#split-status")).to_contain_text("$0.01 left")
+            expect(first).not_to_contain_text("Projected profit after shared costs")
+            shares.last.fill("10.01")
+            expect(page.locator("#split-status")).to_contain_text("$0.01 over")
+            shares.last.fill("10")
+            expect(page.locator("#split-status")).to_contain_text("$40.00 assigned")
+            expect(first).to_contain_text("$224.99")
+            expect(page.locator("#cycle-profit")).to_contain_text("$505.00")
             page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
             page.wait_for_timeout(400)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),f"Horizontal overflow at {width}"
             page.screenshot(path=str(out/f"{width}.png"),full_page=True,animations="disabled",caret="hide")
             page.locator("#finance-refresh").click()
             expect(page.locator("#cycle-profit")).to_contain_text("$505.00")
+            expect(first).to_contain_text("$224.99")
+            page.select_option("#finance-realm","aureva-2026")
+            expect(first).to_contain_text("$224.99")
+            expect(page.locator("#split-panel")).to_be_hidden()
+            page.select_option("#finance-realm","all")
+            state["locked"]=True
+            page.locator("#finance-refresh").click()
+            expect(page.locator("#actual-ledger-status")).to_contain_text("Accounting is locked")
+            expect(first).not_to_contain_text("Budget less recorded bills")
+            expect(first).to_contain_text("$224.99")
+            expect(page.locator("#actual-ledger-metrics")).to_be_empty()
+            page.locator("#clear-split").click()
+            expect(first).not_to_contain_text("Projected profit after shared costs")
+            expect(shares.first).to_have_value("")
+            shares.first.fill("5")
             page.locator("#shared-remaining").fill("26")
+            expect(shares.first).to_have_value("")
+            expect(page.locator("#split-panel")).to_be_hidden()
             expect(page.locator("#cycle-profit .finance-metric")).to_have_count(0)
             state["data"]["generatedAt"]="2000-01-01T00:00:00Z"
             page.locator("#finance-refresh").click()
