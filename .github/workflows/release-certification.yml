@@ -157,6 +157,7 @@ jobs:
           node scripts/validate-aureva-insights.mjs
           node scripts/validate-aureva-profit-monitor.mjs
           node scripts/validate-cycle-financials.mjs
+          node scripts/validate-cycle-accounting.mjs
 
   launch-readiness:
     name: Release · Launch Readiness

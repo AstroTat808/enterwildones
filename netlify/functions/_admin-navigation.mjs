@@ -4,6 +4,7 @@ export const ADMIN_GROUPS = [
     ['/admin/overview', 'Master Dashboard'],
     ['/admin/interface-health', 'Admin Interface Health'],
     ['/admin/financials', 'Four Realms Financials'],
+    ['/admin/accounting', 'Bills &amp; Payments'],
     ['/admin/aureva-insights', 'AUREVA Sales &amp; VIP Roster'],
     ['/admin/settings', 'Environment &amp; Settings'],
     ['/admin/launch', 'Launch Control'],

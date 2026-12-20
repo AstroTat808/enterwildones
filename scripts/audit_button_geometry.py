@@ -95,6 +95,9 @@ def main():
                     qa.fixtures(page,case.state)
                     if case.name=="cycle-finance-auth":
                         page.route("**/api/admin/financials",lambda r:qa.fulfill(r,finance_fixture()))
+                        page.route("**/api/admin/accounting?view=summary",lambda r:r.fulfill(status=503,content_type="application/json",body='{"locked":true}'))
+                    if case.path=="/admin/accounting":
+                        page.route("**/api/admin/accounting*",lambda r:r.fulfill(status=503,content_type="application/json",body='{"locked":true,"error":"Accounting is locked."}'))
                     if case.name=="aureva-insights-auth":
                         page.route("**/api/admin/aureva-insights",lambda r:qa.fulfill(r,insights_fixture()))
                     if case.name=="wallet-auth":

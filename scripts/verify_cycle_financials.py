@@ -31,6 +31,11 @@ def main():
             page.on("pageerror",lambda error:errors.append(str(error)))
             state={"status":200,"data":fixture()}
             page.route("**/api/admin/financials",lambda route:route.fulfill(status=state["status"],content_type="application/json",body=json.dumps(state["data"])))
+            def ledger(route):
+                rows=[dict(scope=k,incurredCents=10000 if i==0 else 0,paidCents=2500 if i==0 else 0,outstandingCents=7500 if i==0 else 0,feeCents=0,billCount=1 if i==0 else 0,overdueCount=0) for i,k in enumerate([r["eventId"] for r in state["data"]["realms"]]+["shared"])]
+                payload=dict(cycleId=state["data"]["cycleId"],generatedAt=state["data"]["generatedAt"],currency="usd",scopes=rows,totals={k:sum(r[k] for r in rows) for k in rows[0] if k!="scope"})
+                route.fulfill(status=200,content_type="application/json",body=json.dumps(payload))
+            page.route("**/api/admin/accounting?view=summary",ledger)
             def export_csv(route):
                 assert route.request.headers["x-requested-with"]=="CycleFinancials"
                 assert "realm=halora-2027" in route.request.url
@@ -42,12 +47,16 @@ def main():
             expect(page.locator(".realm-finance")).to_have_count(4)
             expect(page.locator("#cycle-profit-status")).to_contain_text("0 of 4 realm budgets")
             expect(page.locator("#cycle-profit .finance-metric")).to_have_count(0)
+            expect(page.locator("#actual-ledger-metrics")).to_contain_text("$75.00")
+            expect(page.locator("#actual-ledger-metrics")).to_contain_text("$225.00")
             for i,realm in enumerate(state["data"]["realms"]):
                 page.select_option("#finance-realm",realm["eventId"])
                 expect(page.locator(".realm-finance")).to_have_count(1)
                 expect(page.locator(".realm-finance h3")).to_have_text(realm["name"])
                 expect(page.locator(".realm-budget:visible")).to_have_count(1)
                 expect(page.locator("#shared-form")).to_be_hidden()
+                expect(page.locator("#actual-ledger-realms h3")).to_have_text(realm["name"])
+                expect(page.locator("#open-accounting")).to_have_attribute("href","/admin/accounting?realm="+realm["eventId"])
                 if i==1:
                     expect(page.locator("#cycle-receipts")).to_contain_text("$90.00")
                     with page.expect_download() as download:
