@@ -18,7 +18,7 @@ function render(d){
   q('capacity-legend').textContent=c.ready?c.issued+' issued · '+c.held+' held · '+c.remaining+' available':'Availability withheld until reconciliation passes.';
   q('current-release').textContent=d.offer?'Current scheduled release: '+d.offer.name+' · '+money(d.offer.priceCents)+(d.offer.next?' · Next '+d.offer.next.name+' '+money(d.offer.next.priceCents)+' on '+time(d.offer.next.startsAt):''):'Approved release configuration is unavailable.';
   q('sales-state').textContent=d.salesOpen?'Sales flag enabled; all launch and checkout protections still apply.':'Public admission sales locked.';
-  metrics('revenue-metrics',[['Admission net revenue',money(r.admissionRevenueCents)],['Add-on net revenue',money(r.addonRevenueCents)],['Total net revenue',money(r.totalNetRevenueCents)],['VIP passes sold (gross)',v.vipTicketSales],['VIP upgrade orders (gross)',v.vipUpgradeOrders],['VIP upgrade net revenue',money(v.vipUpgradeNetRevenueCents)],['Total VIP net revenue (subset)',money(v.vipNetRevenueCents)],['Recorded item refunds settled',money(r.refundedBundleAddonsCents)],['Payments requiring review',r.reviewPayments],['Sandbox payment records excluded',r.excludedSandboxPayments]]);
+  metrics('revenue-metrics',[['Recorded gross receipts',money(r.grossCents)],['Settled refunds',money(r.settledRefundCents)],['Refund amounts unverified',r.unknownRefunds],['Admission net receipts',money(r.admissionRevenueCents)],['Add-on net receipts',money(r.addonRevenueCents)],['Total net receipts',money(r.totalNetRevenueCents)],['VIP passes sold (gross)',v.vipTicketSales],['VIP upgrade orders (gross)',v.vipUpgradeOrders],['VIP upgrade net revenue',money(v.vipUpgradeNetRevenueCents)],['Total VIP net revenue (subset)',money(v.vipNetRevenueCents)],['Payments requiring review',r.reviewPayments],['Sandbox payment records excluded',r.excludedSandboxPayments]]);
   q('tier-cards').replaceChildren(...d.tiers.rows.map(t=>{const card=el('article',undefined,'tier-card');card.append(el('h3',t.name),el('p',t.priceCents===null?'Original tier not verified':money(t.priceCents)+' admission'),definitions([['Gross admission orders',t.orders],['Standard orders',t.standardOrders],['VIP orders',t.vipOrders],['Active paid admissions',t.activeAdmissions],['Admission net',money(t.admissionNetCents)],['Attached add-on net',money(t.attachedAddonNetCents)]]));return card;}));
   q('tier-note').textContent=d.tiers.unmatchedAdmissionOrders+' admission order(s) require ticket identity reconciliation. Historical/unclassified prices are never assigned to the current release.';
   metrics('roster-metrics',[['Active VIP roster',d.rosterSummary.active],['Inactive / refunded',d.rosterSummary.inactive],['Guests needing review',d.rosterSummary.review],['Drink ledger review',d.rosterSummary.ledgerReview],['Unmatched VIP orders',d.rosterSummary.unmatchedVipOrders]]);
@@ -55,14 +55,24 @@ async function downloadExport(kind,button){
   if(button.disabled)return;
   button.disabled=true;q('export-status').textContent='Preparing fresh authorized snapshot…';
   try{
-    const r=await fetch('/api/admin/aureva-insights?export='+encodeURIComponent(kind),{cache:'no-store',credentials:'same-origin'});
-    if(r.status===401){snapshot=null;q('insights-data').hidden=true;location.replace('/admin');return;}
-    if(!r.ok||!r.headers.get('content-type')?.includes('text/csv'))throw new Error('Export unavailable');
-    const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+    const r=await fetch('/api/admin/aureva-insights?export='+encodeURIComponent(kind),{headers:{'X-Requested-With':'AurevaInsights'},cache:'no-store',credentials:'same-origin'});
+    if(r.status===401||r.status===403){clearSnapshot();location.replace('/admin');return;}
+    if(r.redirected||!r.ok||!r.headers.get('content-type')?.startsWith('text/csv'))throw new Error('Export unavailable');
+    const blob=await r.blob();
+    if(!snapshot||!blob.size)throw new Error('Expired export');
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='aureva-'+kind+'-'+new Date().toISOString().slice(0,10)+'.csv';
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     q('export-status').textContent='CSV download initiated. Keep guest records private.';
   }catch{q('export-status').textContent='CSV export unavailable. No file was downloaded.';}finally{button.disabled=false;}
+}
+function clearSnapshot(){
+  snapshot=null;
+  q('insights-data').hidden=true;
+  for(const id of ['roster-list','vip-search','command-arrivals','command-drinks','command-late','forecast-cards']){
+    if(id==='vip-search')q(id).value='';
+    else q(id).replaceChildren();
+  }
 }
 function renderRoster(){
   if(!snapshot)return;
@@ -71,9 +81,12 @@ function renderRoster(){
   const oldOpen=new Set([...q('roster-list').querySelectorAll('details[open]')].map(n=>n.dataset.ticketId));
   const focused=document.activeElement?.closest?.('summary')?.parentElement?.dataset?.ticketId;
   const cards=rows.map(x=>{
+    const row=el('article',undefined,'vip-entry');
     const card=el('details',undefined,'vip-guest');card.dataset.ticketId=x.ticketId;card.dataset.vipStatus=x.vipStatus;card.open=oldOpen.has(x.ticketId);
-    const summary=el('summary'),name=el('span'),status=el('strong',x.vipStatus==='active'?'ACTIVE VIP':x.vipStatus==='review'?'REVIEW':'INACTIVE');
-    name.append(el('strong',x.guestName),el('small',x.ticketId+' · '+x.source));summary.append(name,status);card.append(summary);
+    const summary=el('summary'),name=el('header',undefined,'guest-heading'),status=el('strong',x.vipStatus==='active'?'ACTIVE VIP':x.vipStatus==='review'?'REVIEW':'INACTIVE');
+    name.append(el('strong',x.guestName),el('small',x.ticketId+' · '+x.source));summary.append(status,el('span','Details'));
+    summary.setAttribute('aria-label',status.textContent+' · Details for '+x.guestName+' · '+x.ticketId);
+    card.append(summary);row.append(name,card);
     const detail=el('div',undefined,'guest-detail'),guest=el('section'),drink=el('section'),late=el('section'),payments=el('section',undefined,'guest-payments');
     guest.append(el('h3','Guest'),definitions([['Email',x.email],['Admission',human(x.ticketStatus)],['Release',x.release],['Checked in',x.checkedIn?'Yes':'No']]));
     drink.append(el('h3','Drink credits'),definitions([['Benefit',human(x.drink?.status)],['Purchased',x.drink?.creditsPurchased],['Redeemed',x.drink?.creditsRedeemed],['Remaining',x.drink?.creditsRemaining],['Wristband',x.drink?.wristbandActivated===null||x.drink?.wristbandActivated===undefined?'—':x.drink.wristbandActivated?'Activated':'Not activated']]));
@@ -90,25 +103,25 @@ function renderRoster(){
       payments.append(item);
     }
     if(!x.payments.length)payments.append(el('p','No matching confirmed live payment record. Review guest identity.','insight-stale'));
-    detail.append(guest,drink,late,payments);card.append(detail);return card;
+    detail.append(guest,drink,late,payments);card.append(detail);return row;
   });
   q('roster-list').replaceChildren(...cards);
   q('roster-count').textContent=rows.length+' of '+snapshot.roster.length+' guest records';
   if(!rows.length)q('roster-list').append(el('p','No VIP records match the current filters.','muted'));
-  if(focused)cards.find(n=>n.dataset.ticketId===focused)?.querySelector('summary')?.focus({preventScroll:true});
+  if(focused)[...q('roster-list').querySelectorAll('details')].find(n=>n.dataset.ticketId===focused)?.querySelector('summary')?.focus({preventScroll:true});
 }
 async function refresh(){
   if(loading)return;loading=true;q('refresh-insights').disabled=true;
   try{
     const response=await fetch('/api/admin/aureva-insights',{cache:'no-store',credentials:'same-origin'});
-    if(response.status===401){snapshot=null;q('insights-data').hidden=true;location.replace('/admin');return;}
+    if(response.status===401){clearSnapshot();location.replace('/admin');return;}
     if(!response.ok)throw new Error('Unavailable');
     const data=await response.json();
     if(!data.capacity||!data.revenue||!data.vip||!Array.isArray(data.roster)||!Array.isArray(data.tiers?.rows))throw new Error('Incomplete snapshot');
     snapshot=data;render(data);
-    q('insights-status').classList.remove('insight-stale');q('insights-status').textContent='Updated '+time(data.generatedAt)+' · reconciled local records; provider and ledger updates may arrive between refreshes.';
+    q('insights-status').classList.remove('insight-stale');q('insights-status').textContent='Updated '+time(data.generatedAt)+' · recorded USD payments and inventory. Provider and ledger updates may arrive between refreshes.';
   }catch{
-    snapshot=null;q('insights-data').hidden=true;q('roster-list').replaceChildren();
+    clearSnapshot();
     q('insights-status').classList.add('insight-stale');q('insights-status').textContent='Current figures unavailable. Previous data hidden until a fresh verified snapshot is loaded.';
   }finally{loading=false;q('refresh-insights').disabled=false;}
 }

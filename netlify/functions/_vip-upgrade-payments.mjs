@@ -25,6 +25,9 @@ export async function recoverAurevaAddonRecord(session){
   const store=blobStore(STORES.payments),key=eventKey(eventId,session.id),latestKey=addonLatestKey(eventId,ticketId,type);
   let record=await store.get(key,{type:'json'});
   const latest=await store.get(latestKey,{type:'json'});
+  if(record?.status==='void'||record?.sandboxReconciliationId||
+     (!record&&(latest?.status==='void'||latest?.sandboxReconciliationId)))
+    throw new Error('Historical sandbox add-on payment is void.');
   if(!record){
     if(latest?.status!=='checkout_preparing'||!latest.cartAttemptId||!addonSessionMatches(session,latest))throw new Error('Missing protected checkout snapshot.');
     if(Number(session.amount_total)!==latest.amountTotal||session.currency!=='usd')throw new Error('Checkout amount mismatch.');

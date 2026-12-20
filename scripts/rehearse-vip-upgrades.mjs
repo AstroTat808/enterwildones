@@ -90,6 +90,15 @@ const signed=async(type,obj,n)=>{
   return webhook(new Request(origin+'/api/stripe/webhook',{method:'POST',headers:{'stripe-signature':'t='+t+',v1='+sig},body:raw}));
 };
 const g=await makeGuest(1),key=eventKey(eventId,g.ticketId);
+const overview=(await import('../netlify/functions/admin-overview.mjs')).default;
+assert.equal((await overview(new Request(origin+'/api/admin/overview'))).status,401);
+assert.equal((await call({...g,token:'not-a-ticket'},upgrade)).status,400);
+const foreign=await makeGuest('mismatch');
+await ents.setJSON(eventKey(eventId,foreign.ticketId+'/drink_package'),{
+  eventId,ticketId:foreign.ticketId,userId:g.userId,addonType:'drink_package',status:'active'
+});
+assert.equal((await call(foreign,upgrade)).status,409);
+assert.equal(requests.length,0,'No provider call on failed identity checks');
 assert.equal((await quote(g)).vipUpgrade.priceCents,10000);
 assert.equal((await call(g,{...upgrade,waiverDisclosure:null})).status,409);
 assert.equal((await call(g,{...upgrade,expectedAmountCents:1})).status,409);
@@ -99,6 +108,13 @@ const first=requests[0];assert.deepEqual(first.items,[7500,2500]);assert.equal(f
 assert.equal((await call(g,upgrade)).status,200);assert.equal(requests.length,1,'Repeat checkout must reuse the same session');
 assert.equal((await call(g,{addonType:'drink_package'})).status,409,'An overlapping individual checkout must be blocked');
 const session=sessions.get(first.id);session.payment_status='paid';session.status='complete';
+await assert.rejects(finalizeAddonSession({...session,payment_status:'unpaid'}),/not paid/);
+await assert.rejects(finalizeAddonSession({...session,amount_total:1}),/amount mismatch/);
+const protectedKey=eventKey(eventId,first.id),snapshot=await payments.get(protectedKey);
+await payments.setJSON(protectedKey,{...snapshot,status:'void',sandboxReconciliationId:'fixture'});
+await assert.rejects(finalizeAddonSession(session),/void/);
+assert.equal(await ents.get(eventKey(eventId,g.ticketId+'/drink_package')),null);
+await payments.setJSON(protectedKey,snapshot);
 assert.equal((await signed('checkout.session.completed',session,1)).status,200);
 assert.equal((await signed('checkout.session.completed',session,1)).status,200);
 await finalizeAddonSession(session,{source:'checkout_return'});

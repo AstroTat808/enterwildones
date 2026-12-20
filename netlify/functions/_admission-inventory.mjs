@@ -294,7 +294,7 @@ export async function getAdmissionInventory(eventId, { initialize = true } = {})
       error: !matching ? 'Database and environment ticket capacity differ.' : row.commissioned !== true ? 'Inventory has not been reconciled and commissioned.' : null
     };
   } catch (error) {
-    console.error('Admission inventory read failed:', error);
+    console.error('Admission inventory read failed.');
     return { ...empty, error: 'Admission inventory database/table is unavailable.' };
   } finally {
     await pool?.end();

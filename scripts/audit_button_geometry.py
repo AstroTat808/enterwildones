@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Read-only button geometry audit of every static HTML template and known synthetic route.
+No payment, email, live API, real identity, or state-changing interaction is performed.
+"""
+import argparse, json, os, threading
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+import production_visual_qa as qa
+import serve_pr_visual_qa as local
+from verify_aureva_insights import fixture as insights_fixture
+
+ROOT = Path(__file__).resolve().parents[1]
+DETECTOR = (ROOT / "scripts/button_geometry.js").read_text(encoding="utf-8")
+VIEWPORTS = [(320,568),(390,844),(768,1024),(1440,900)]
+
+def inventory():
+    cases = [case for suite in qa.SUITES.values() for case in suite]
+    cases.append(qa.Case("aureva-insights-auth","/admin/aureva-insights","plain","#roster-list .vip-guest"))
+    cases.append(qa.Case("wallet-auth","/wallet/","passport","#tickets article"))
+    cases += [qa.Case("passport-"+state, "/passport", "passport-"+state, "#account:not([hidden])")
+              for state in ("redeemed-locked","redeemed-eligible","purchased")]
+    routes = {}
+    for file in sorted((ROOT / "site").rglob("*.html")):
+        rel = file.relative_to(ROOT / "site").as_posix()
+        path = "/" if rel=="index.html" else "/" + rel.removesuffix(".html")
+        if path.endswith("/index"): path=path.removesuffix("index")
+        if path.startswith("/admin-"): path=path.replace("/admin-","/admin/",1)
+        routes[path]=rel
+    for case in cases:
+        path=urlparse(case.path).path
+        for prefix,template in (("/apply/","apply.html"),("/public-tickets/","public-tickets.html")):
+            if path.startswith(prefix):routes[path]=template
+        if path=="/ticket/addons":routes[path]="ticket-addons.html"
+    # Every physical template must be represented even if no protected fixture exists.
+    tested={routes.get(urlparse(c.path).path) for c in cases}
+    for path,rel in routes.items():
+        if rel not in tested:
+            cases.append(qa.Case("template:"+rel,path,"plain",None))
+    return cases,routes
+
+def detector_self_test(browser):
+    page=browser.new_page(viewport={"width":320,"height":568})
+    page.set_content("""<style>button{display:block;font:16px Arial;height:48px;margin:8px}
+    #bad{width:66px;height:80px}#clip{width:30px;white-space:nowrap;overflow:hidden}
+    #good{width:260px}#tiny{width:16px;height:16px;padding:0}</style>
+    <button id="bad">Open Wild Ones Wallet</button><button id="good">Open Wild Ones Wallet</button>
+    <button id="clip">Clipped text</button><button id="tiny">X</button><button hidden>Hidden</button>""")
+    report=page.evaluate(DETECTOR)
+    by_id=lambda id:{x["code"] for x in report["findings"] if x["selector"]==id}
+    assert report["scanned"]==4,report
+    assert "label-three-or-more-lines" in by_id("#bad"),report
+    assert "label-or-content-overflow" in by_id("#clip"),report
+    assert "target-under-24px" in by_id("#tiny"),report
+    assert not by_id("#good"),report
+    page.close()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--browser",choices=["chromium","webkit"],required=True)
+    parser.add_argument("--output",type=Path,required=True)
+    args=parser.parse_args()
+    cases,routes=inventory()
+    local.ROUTES.update(routes)
+    server=ThreadingHTTPServer(("127.0.0.1",0),local.Handler)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    base=f"http://127.0.0.1:{server.server_port}"
+    rows=[]
+    try:
+        with sync_playwright() as p:
+            browser=getattr(p,args.browser).launch()
+            detector_self_test(browser)
+            for width,height in VIEWPORTS:
+                context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<900,has_touch=width<900,reduced_motion="reduce",service_workers="block")
+                for case in cases:
+                    page=context.new_page()
+                    unmatched=set()
+                    def isolate(route):
+                        url=urlparse(route.request.url)
+                        if url.netloc!=urlparse(base).netloc:
+                            route.abort()
+                        elif url.path.startswith("/api/"):
+                            if url.path=="/api/events" and route.request.method=="GET":
+                                route.continue_()
+                            else:
+                                unmatched.add(route.request.method+" "+url.path)
+                                route.fulfill(status=401,content_type="application/json",body='{"authenticated":false,"error":"No synthetic fixture"}')
+                        elif route.request.method!="GET":
+                            route.abort()
+                        else:route.continue_()
+                    page.route("**/*",isolate)
+                    qa.fixtures(page,case.state)
+                    if case.name=="aureva-insights-auth":
+                        page.route("**/api/admin/aureva-insights",lambda r:qa.fulfill(r,insights_fixture()))
+                    if case.name=="wallet-auth":
+                        wallet=json.loads(json.dumps(qa.PASSPORT))
+                        for x in wallet["realms"]:
+                            x["event"].update(startsAt="2027-01-23T19:00:00-10:00",timezone="Pacific/Honolulu")
+                        page.route("**/api/passport",lambda r:qa.fulfill(r,wallet))
+                    row={"case":case.name,"path":case.path,"width":width,"browser":args.browser}
+                    try:
+                        response=page.goto(base+case.path,wait_until="domcontentloaded",timeout=20000)
+                        row["status"]=response.status if response else 0
+                        if case.name=="aureva-insights-auth":
+                            page.wait_for_selector(case.wait,state="visible",timeout=4000)
+                            if urlparse(page.url).path!=case.path or page.locator(".vip-guest").count()!=2:
+                                raise AssertionError("Authenticated insights fixture missing")
+                        if case.wait:
+                            try:page.wait_for_selector(case.wait,state="visible",timeout=4000)
+                            except Exception:row["coverageNote"]="Expected fixture state did not render; only visible controls were inspected."
+                        page.wait_for_timeout(250)
+                        page.evaluate("Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,1500))])")
+                        row.update(page.evaluate(DETECTOR))
+                        if unmatched:row["unmatchedFixtureEndpoints"]=sorted(unmatched)
+                        if case.name.startswith("template:"):
+                            row["coverageNote"]="Static template initial state only; authenticated/generated states require their own fixtures."
+                    except Exception as exc:
+                        row["scanError"]=str(exc)[:500]
+                    rows.append(row)
+                    page.close()
+                context.close()
+            browser.close()
+    finally:
+        server.shutdown();server.server_close()
+    expected=len(cases)*len(VIEWPORTS)
+    report={"browser":args.browser,"expectedCases":expected,"cases":rows,
+            "staticTemplates":sorted(set(routes.values())),
+            "limitations":"Server-generated pages and unexercised interactive states are not claimed as covered. Two-line labels and compact controls require review; geometry findings are diagnostic until reviewed."}
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    args.output.write_text(json.dumps(report,indent=2),encoding="utf-8")
+    counts={k:sum(1 for row in rows for f in row.get("findings",[]) if f["severity"]==k) for k in ("high","review")}
+    errors=[r for r in rows if r.get("scanError") or r.get("status",0)>=400]
+    incomplete=[r for r in rows if r.get("coverageNote") or r.get("unmatchedFixtureEndpoints")]
+    summary=f"{args.browser}: {len(rows)}/{expected} pages/states/viewports; {sum(r.get('scanned',0) for r in rows)} controls; {counts['high']} high-priority and {counts['review']} review findings; {len(incomplete)} limited-coverage cases."
+    print(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as stream:
+            stream.write("## Button geometry audit\n\n"+summary+"\n\nSee the JSON artifact for exact route, selector, dimensions, wrapping and coverage notes.\n")
+    if counts["high"]:print(f"::warning::Button geometry audit found {counts['high']} high-priority findings; inspect the JSON artifact.")
+    if errors:print(json.dumps(errors[:6],indent=2))
+    return int(len(rows)!=expected or bool(errors))
+
+if __name__=="__main__":raise SystemExit(main())

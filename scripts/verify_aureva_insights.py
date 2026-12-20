@@ -3,18 +3,20 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-import visual_regression as visual
-from seed_passport_visual_baseline import reference_server
 
 def fixture():
-    row={"phase":1,"name":"First Light","priceCents":5500,"orders":2,"standardOrders":1,"vipOrders":1,"activeAdmissions":2,"admissionNetCents":11000,"attachedAddonNetCents":10000}
+    row={"phase":1,"name":"First Light","priceCents":5500,"orders":2,"standardOrders":0,"vipOrders":2,"activeAdmissions":2,"admissionNetCents":11000,"attachedAddonNetCents":12500}
     guest={"ticketId":"QA-VIP-1","guestName":"QA Guest Alpha","email":"alpha@example.invalid","ticketStatus":"paid","vipStatus":"active","source":"Original VIP","release":"FIRST LIGHT RELEASE","checkedIn":False,"drink":{"status":"active","ledgerVerified":True,"creditsPurchased":6,"creditsRedeemed":2,"creditsRemaining":4,"wristbandActivated":True},"lateStay":{"status":"active","departureTime":"10:00 AM","priceCents":2500},"ledgerNeedsReview":False,"payments":[{"paymentId":"cs_live_fixture","type":"VIP admission","status":"paid","originalCents":15500,"settledRefundCents":0,"refundItems":[]}]}
-    data = {"generatedAt":"2026-12-08T22:00:00Z","salesOpen":False,"ledgerAvailable":True,"offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"capacity":{"capacity":200,"databaseCapacity":200,"issued":7,"held":2,"remaining":191,"ready":True,"occupiedTicketRecords":7,"complimentaryOccupied":1,"sandboxOccupied":0,"note":"Reconciled"},"revenue":{"admissionRevenueCents":11000,"addonRevenueCents":10000,"totalNetRevenueCents":21000,"refundedBundleAddonsCents":0,"reviewPayments":0,"excludedSandboxPayments":0},"vip":{"vipTicketSales":1,"vipUpgradeOrders":1,"vipUpgradeNetRevenueCents":10000,"vipNetRevenueCents":25500},"tiers":{"rows":[row,{**row,"phase":2,"name":"Full Radiance","priceCents":6500,"orders":0},{**row,"phase":3,"name":"Zenith","priceCents":7500,"orders":0}],"unmatchedAdmissionOrders":0},"roster":[guest,{**guest,"ticketId":"QA-VIP-2","guestName":"QA Guest Beta","email":"beta@example.invalid","vipStatus":"inactive","payments":[{**guest["payments"][0],"settledRefundCents":7500,"refundItems":[{"refundId":"re_fixture","addonType":"drink_package","status":"succeeded","amountCents":7500,"updatedAt":"2026-12-08T22:00:00Z"}]}]}],"rosterSummary":{"active":1,"inactive":1,"review":0,"ledgerReview":0,"unmatchedVipOrders":0}}
+    empty={k:0 for k in row}
+    data={"generatedAt":"2026-12-08T22:00:00Z","salesOpen":False,"ledgerAvailable":True,"offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"capacity":{"capacity":200,"databaseCapacity":200,"issued":7,"held":2,"remaining":191,"ready":True,"occupiedTicketRecords":7,"complimentaryOccupied":1,"sandboxOccupied":0,"note":"Reconciled"},"revenue":{"currency":"usd","grossCents":31000,"settledRefundCents":7500,"unknownRefunds":0,"admissionRevenueCents":11000,"addonRevenueCents":12500,"totalNetRevenueCents":23500,"refundedBundleAddonsCents":7500,"reviewPayments":0,"excludedSandboxPayments":0},"vip":{"vipTicketSales":2,"vipUpgradeOrders":0,"vipUpgradeNetRevenueCents":0,"vipNetRevenueCents":23500},"tiers":{"rows":[row,{**empty,"phase":2,"name":"Full Radiance","priceCents":6500,"orders":0},{**empty,"phase":3,"name":"Zenith","priceCents":7500,"orders":0}],"unmatchedAdmissionOrders":0},"roster":[guest,{**guest,"ticketId":"QA-VIP-2","guestName":"QA Guest Beta","email":"beta@example.invalid","vipStatus":"inactive","drink":{**guest["drink"],"status":"refunded","creditsRedeemed":0,"creditsRemaining":6,"wristbandActivated":False},"payments":[{**guest["payments"][0],"paymentId":"cs_live_fixture_b","settledRefundCents":7500,"refundItems":[{"refundId":"re_fixture","addonType":"drink_package","status":"succeeded","amountCents":7500,"updatedAt":"2026-12-08T22:00:00Z"}]}]}],"rosterSummary":{"active":1,"inactive":1,"review":0,"ledgerReview":0,"unmatchedVipOrders":0}}
+
     data["command"]={"eligibleAdmissions":7,"checkedIn":1,"notCheckedIn":6,"checkinRate":14,"activeVip":1,"vipCheckedIn":1,"lateStayActive":1,"lateStayCheckedIn":1,"verifiedDrinkPackages":1,"wristbandsActivated":1,"drinkCreditsPurchased":6,"drinkCreditsRedeemed":2,"drinkCreditsRemaining":4,"reviewTickets":0,"orphanBenefits":0,"drinkLedgerReview":0,"drinkTotalsReady":True,"recentCheckins":[{"ticketId":"QA-VIP-1","guestName":"QA Guest Alpha","vip":True,"checkedInAt":"2027-01-23T19:00:00-10:00"}],"recentDrinkActivity":[{"ticketId":"QA-VIP-1","guestName":"QA Guest Alpha","vip":True,"creditsRedeemed":2,"creditsRemaining":4,"updatedAt":"2027-01-23T19:05:00-10:00"}],"lateStayGuests":[{"ticketId":"QA-VIP-1","guestName":"QA Guest Alpha","vip":True,"checkedIn":True,"departureTime":"10:00 AM"}]}
-    data["forecast"]={"available":True,"remaining":191,"held":2,"currentNetCents":21000,"phases":[{"phase":1,"name":"First Light","admissionPriceCents":5500,"vipPriceCents":15500},{"phase":2,"name":"Full Radiance","admissionPriceCents":6500,"vipPriceCents":16500,"startsAt":"2027-01-10T00:00:00-10:00"},{"phase":3,"name":"Zenith","admissionPriceCents":7500,"vipPriceCents":17500,"startsAt":"2027-01-17T00:00:00-10:00"}]}
+    data["forecast"]={"available":True,"remaining":191,"held":2,"currentNetCents":23500,"phases":[{"phase":1,"name":"First Light","admissionPriceCents":5500,"vipPriceCents":15500},{"phase":2,"name":"Full Radiance","admissionPriceCents":6500,"vipPriceCents":16500,"startsAt":"2027-01-10T00:00:00-10:00"},{"phase":3,"name":"Zenith","admissionPriceCents":7500,"vipPriceCents":17500,"startsAt":"2027-01-17T00:00:00-10:00"}]}
     return data
 
 def main():
+    import visual_regression as visual
+    from seed_passport_visual_baseline import reference_server
     cli=argparse.ArgumentParser()
     cli.add_argument("--browser",choices=("chromium","webkit"),required=True)
     args=cli.parse_args()
@@ -29,10 +31,16 @@ def main():
             page.on("pageerror",lambda error:errors.append(str(error)))
             state={"status":200,"data":fixture()}
             page.route("**/api/admin/aureva-insights",lambda route:route.fulfill(status=state["status"],content_type="application/json",body=json.dumps(state["data"])))
-            page.route("**/api/admin/aureva-insights?export=*",lambda route:route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="ticket_id,status\r\nQA-VIP-1,active\r\n"))
+            def csv_download(route):
+                assert route.request.headers.get("x-requested-with")=="AurevaInsights"
+                assert route.request.url in {base+"/api/admin/aureva-insights?export="+kind for kind in ("vip-roster","financial-reconciliation")}
+                route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="ticket_id,status\r\nQA-VIP-1,active\r\n")
+            page.route("**/api/admin/aureva-insights?export=*",csv_download)
             page.goto(base+"/admin/aureva-insights",wait_until="domcontentloaded")
             expect(page.locator("#insights-data")).to_be_visible()
             expect(page.locator("#capacity-legend")).to_contain_text("191 available")
+            expect(page.locator("#revenue-metrics")).to_contain_text("$235.00")
+            expect(page.locator("#revenue-metrics")).to_contain_text("$75.00")
             expect(page.locator("#roster-count")).to_have_text("2 of 2 guest records")
             expect(page.locator("#command-arrivals")).to_contain_text("QA Guest Alpha")
             expect(page.locator("#command-drinks")).to_contain_text("2 redeemed")
@@ -47,7 +55,7 @@ def main():
                     page.locator(selector).click()
                 assert download.value.suggested_filename.startswith("aureva-"+kind+"-")
                 assert download.value.path().read_text().startswith("ticket_id,status")
-
+            expect(page.locator("#forecast-cards .tier-card").first).to_contain_text("$29,840.00")
             page.locator("#vip-search").fill("alpha")
             expect(page.locator(".vip-guest")).to_have_count(1)
             page.locator(".vip-guest summary").click()
@@ -61,19 +69,45 @@ def main():
             expect(page.locator(".guest-payment")).to_contain_text("$75.00")
             page.locator("#clear-vip-filter").click()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),f"Horizontal overflow at {width}"
+            # Place the sticky masthead at the top for the full-page evidence.
+            page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+            page.wait_for_timeout(550)
+            # Clearing the filter restores both guests. Verify each disclosure
+            # against its own ticket and retain the expanded refund history.
+            expect(page.locator("#roster-count")).to_have_text("2 of 2 guest records")
+            entries=page.locator("#roster-list .vip-entry")
+            expect(entries).to_have_count(2)
+            for ticket,guest,status in (("QA-VIP-1","QA Guest Alpha","ACTIVE VIP"),("QA-VIP-2","QA Guest Beta","INACTIVE")):
+                entry=entries.filter(has=page.locator(f'details[data-ticket-id="{ticket}"]'))
+                expect(entry).to_have_count(1)
+                expect(entry.locator(".guest-heading strong")).to_have_text(guest)
+                expect(entry.locator(".vip-guest summary")).to_have_accessible_name(f"{status} · Details for {guest} · {ticket}")
+            expect(page.locator('details[data-ticket-id="QA-VIP-2"][open] .guest-payment')).to_contain_text("$75.00")
             page.screenshot(path=str(out/f"{width}.png"),full_page=True,animations="disabled",caret="hide")
             state["data"]["capacity"].update({"ready":False,"remaining":None})
             page.locator("#refresh-insights").click()
             expect(page.locator("#capacity-legend")).to_contain_text("withheld")
             expect(page.locator("#forecast-controls")).to_be_hidden()
+            state["data"]["roster"]=[]
+            state["data"]["rosterSummary"].update({"active":0,"inactive":0})
+            page.locator("#refresh-insights").click()
+            expect(page.locator("#roster-count")).to_have_text("0 of 0 guest records")
+            expect(page.locator(".vip-guest")).to_have_count(0)
             state["status"]=503
             page.locator("#refresh-insights").click()
             expect(page.locator("#insights-data")).to_be_hidden()
+            expect(page.locator("#command-arrivals")).to_be_empty()
             expect(page.locator("#insights-status")).to_contain_text("Previous data hidden")
+            # Session expiry must clear the roster and return to sign-in.
+            state["status"]=401
+            page.route(base+"/admin",lambda route:route.fulfill(status=200,content_type="text/html",body="<h1>Sign in</h1>"))
+            page.locator("#refresh-insights").click()
+            expect(page).to_have_url(base+"/admin")
+            expect(page.get_by_role("heading",name="Sign in")).to_be_visible()
             assert not errors,errors
             context.close()
         browser.close()
-    print(f"AUREVA insights {args.browser}: 4 responsive widths, search, status filter, CSV downloads, refund history, command feeds, forecast, refresh and unavailable states passed.")
+    print(f"AUREVA insights {args.browser}: 4 responsive widths, search, status filter, refund history, refresh and unavailable states passed.")
     return 0
 if __name__=="__main__":
     raise SystemExit(main())

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 // Fail the build before publication if any approved campaign asset is absent or altered.
 import './validate-campaign.mjs';
 import './prepare-admin-navigation.mjs';
@@ -16,3 +16,6 @@ if (!info.isFile() || info.size < 10000) {
 }
 
 console.log(`Prepared html5-qrcode browser bundle (${info.size} bytes).`);
+
+// Synthetic builds and all tests must start with an inactive production marker.
+await writeFile(new URL('../netlify/functions/_published-build.mjs',import.meta.url),"export const PUBLISHED_BUILD_SHA = '';\n");

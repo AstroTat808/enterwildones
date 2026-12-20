@@ -36,11 +36,33 @@ def verify(base_url, browser_name):
                 expect(page.locator("#account")).to_be_visible()
                 card = page.locator('[data-event-slug="aureva"]')
                 expect(card).to_be_visible()
-                card.scroll_into_view_if_needed()
                 page.evaluate("document.fonts.ready")
-                card.locator(".passport-card-logo").evaluate(
-                    "async image => { if (!image.complete) await new Promise((resolve, reject) => { image.onload=resolve; image.onerror=reject; }); if (!image.naturalWidth) throw new Error('Credential artwork failed to load'); }"
+                page.locator(".passport-card-logo").evaluate_all(
+                    "async images => { await Promise.all(images.map(image => image.decode())); }"
                 )
+                # A fixed masthead may shrink, but its scroll-state change must
+                # not shift the credential in document coordinates. A shift at
+                # this boundary also races element screenshots on mobile.
+                page.wait_for_function("document.body.classList.contains('wo-guest-masthead') && !document.body.classList.contains('masthead-scrolled')", timeout=5000)
+                document_geometry = """card => {
+                    const r = card.getBoundingClientRect();
+                    const root=document.scrollingElement||document.documentElement;
+                    return {top:r.top+Math.max(window.scrollY||0,root.scrollTop||0,document.body.scrollTop||0),left:r.left+window.scrollX,
+                        width:r.width,height:r.height,
+                        shellPadding:parseFloat(getComputedStyle(document.querySelector('.passport-page .shell')).paddingTop),
+                        mastheadHeight:document.querySelector('.topbar').getBoundingClientRect().height};
+                }"""
+                before_scroll = card.evaluate(document_geometry)
+                page.evaluate("window.scrollTo({top:240,behavior:'instant'})")
+                page.wait_for_function("document.body.classList.contains('masthead-scrolled')", timeout=5000)
+                after_scroll = card.evaluate(document_geometry)
+                row["scrollGeometry"] = {"expanded": before_scroll, "compact": after_scroll}
+                if after_scroll["mastheadHeight"] >= before_scroll["mastheadHeight"]:
+                    raise AssertionError("Passport masthead did not compact on scroll")
+                for key in ("top", "left", "width", "height", "shellPadding"):
+                    if abs(after_scroll[key] - before_scroll[key]) > 1:
+                        raise AssertionError(f"Passport credential shifted on masthead compaction: {key}")
+                card.scroll_into_view_if_needed()
                 purchased = case["state"] == "passport-purchased"
                 eligible = case["state"] == "passport-redeemed-eligible"
                 expect(card.locator(".passport-state")).to_have_text(
