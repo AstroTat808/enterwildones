@@ -89,7 +89,7 @@ READINESS={"event":{**REALMS[0],"ticketSalesOpen":False},"events":REALMS,"config
 # Synthetic production commissioning contract: no live account, payment or inventory.
 READINESS["archive"]={"mode":"local_verified","configured":True,"required":False,"healthy":False,"checkedAt":None}
 READINESS["commissioning"]={"applicable":True,"expected":{"admissionCents":5500,"drinkCents":7500,"lateStayCents":2500,"credits":6,"totalCents":15500,"departureTime":"10:00 AM"},"exactPricing":True,"allowlistCount":0,"publicSalesOpen":False,"inventoryReady":False,"checkoutReady":False}
-READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"First Light","priceCents":5500},"ticketPhases":[],"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
+READINESS["pricing"]={"ticketPriceCents":5500,"ticketOffer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"ticketPhases":[{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},{"phase":2,"name":"FULL RADIANCE","priceCents":6500},{"phase":3,"name":"ZENITH","priceCents":7500}],"ticketScheduleComplete":True,"vip":{"applicable":True,"configured":True,"current":{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},"phases":[{"phase":1,"releaseName":"FIRST LIGHT RELEASE","priceCents":15500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":2,"releaseName":"FULL RADIANCE","priceCents":16500,"drinkCredits":6,"departureTime":"10:00 AM"},{"phase":3,"releaseName":"ZENITH","priceCents":17500,"drinkCredits":6,"departureTime":"10:00 AM"}]},"drinkPackagePriceCents":7500,"drinkPackageCredits":6,"lateStayPriceCents":2500,"lateStayDepartureTime":"10:00 AM","approved":False,"ready":False}
 READINESS["inventory"]={"configured":True,"capacity":200,"commissioned":False,"ready":False,"remaining":None,"held":0,"issued":0,"expectedIssued":47}
 READINESS["launchBlockers"].extend(["Admission capacity / inventory reconciliation","Evidence archive recovery verification missing or stale"])
 READINESS["coreReady"]=False
@@ -583,6 +583,18 @@ def state_checks(page,case,width=None,browser_name="chromium"):
    page.locator('[data-tab="'+t+'"]').click(); page.wait_for_timeout(40)
    if not page.locator("#view"+t[0].upper()+t[1:]).is_visible():f.append("tab failed "+t)
  elif case.state=="command" and page.locator("#indicatorGrid > *").count()<3:f.append("command indicators missing")
+ if case.name=="admin-launch":
+  vip=page.locator("#vipPricingGrid .vip-commercial-card")
+  if vip.count()!=3:f.append("VIP commercial release cards missing")
+  else:
+   expected=[("$155.00","FIRST LIGHT RELEASE"),("$165.00","FULL RADIANCE"),("$175.00","ZENITH")]
+   for i,(price,label) in enumerate(expected):
+    if vip.nth(i).locator("strong").inner_text()!=price or label not in vip.nth(i).locator("small").inner_text():f.append("VIP release price or label mismatch")
+   if page.locator('#vipPricingGrid [data-current="true"]').count()!=1 or "CURRENT VIP PRICE" not in vip.first.inner_text():f.append("Current VIP release missing")
+   note=page.locator("#vipPricingNote").inner_text()
+   if "6 prepaid drink credits" not in note or "10:00 AM HST" not in note:f.append("VIP benefit details missing")
+   if not vip.evaluate_all("(cards)=>cards.every(c=>c.scrollWidth<=c.clientWidth+1)"):f.append("VIP pricing cards overflow")
+
  elif case.state=="check-in" and not page.locator("#gate").is_visible():f.append("gate console missing")
  elif case.state=="bar" and not page.locator("#bar").is_visible():f.append("bar console missing")
  if case.name in ("passport-login","apply-aureva","public-tickets"):

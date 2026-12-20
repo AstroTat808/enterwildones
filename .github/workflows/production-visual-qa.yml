@@ -184,8 +184,16 @@ jobs:
           persist-credentials: false
       - name: Compose one reviewed commissioning case only
         run: python scripts/seed_commissioning_visual_baseline.py --previous .visual-baselines-readiness --reference .visual-commissioning-reference --target .visual-baselines-commissioning
+      - name: Checkout immutable reviewed Launch Control VIP pricing reference
+        uses: actions/checkout@v4
+        with:
+          ref: 67484af170819d9517cd817807e8d9676bf29f2f
+          path: .visual-launch-vip-reference
+          persist-credentials: false
+      - name: Compose only the reviewed Launch Control VIP pricing case
+        run: python scripts/seed_launch_vip_visual_baseline.py --previous .visual-baselines-commissioning --reference .visual-launch-vip-reference --target .visual-baselines-launch-vip
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-commissioning
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-launch-vip
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4

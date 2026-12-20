@@ -32,3 +32,5 @@
 .rehearsal-row .rehearsal-controls{gap:12px;flex-wrap:wrap}
 .rehearsal-row .rehearsal-controls>*{max-width:100%;min-width:0}
 @media(max-width:600px){.command-panel{padding:16px}.command-grid,.signal-grid,.physical-guide{grid-template-columns:minmax(0,1fr)}.command-decision strong{font-size:clamp(36px,11vw,60px);overflow-wrap:anywhere}}
+
+.vip-commercial{margin-top:24px;border-top:1px solid rgba(220,184,112,.25);padding-top:20px}.vip-commercial[hidden]{display:none!important}.vip-commercial h3{color:#efd394;margin:0 0 6px}.vip-commercial .command-grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}.vip-commercial-card[data-state=ready]{border-color:rgba(218,177,92,.56);background:linear-gradient(145deg,#21190d,#0c0a08)}.vip-commercial-card[data-current=true]{border-color:#e2bc6e;box-shadow:0 0 20px rgba(226,188,110,.10)}.vip-commercial-card strong{color:#ffe2a0}.vip-commercial-card span{line-height:1.55}#pricingGrid .command-card strong{overflow-wrap:anywhere}.vip-commercial .command-status{margin:10px 0}
