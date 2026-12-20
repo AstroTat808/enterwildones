@@ -53,6 +53,11 @@ for (const realm of realms) {
   field('VENUE_INSTRUCTIONS','Directions and arrival notes','notes',true);
 }
 for(const [name,label] of Object.entries({
+  INVITATION_CERTIFICATE_SHA:'Commit covered by the cohort invitation certificate',
+  MARKETING_POSTAL_ADDRESS:'Postal address required for marketing delivery',
+  CRM_BIRTHDAY:'Protected birthday email control',
+  CRM_CHECKOUT:'Protected expired checkout email control',
+  CRM_INVITATION:'Protected invitation email control',
   COMMUNITY_CERTIFIED_SHA:'Commit approved for community launch',
   COMMUNITY_ENABLED:'Enables community membership',
   LEGACY_IMPORT_ENABLED:'Permits legacy guest import in production',

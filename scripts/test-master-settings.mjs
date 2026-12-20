@@ -42,6 +42,12 @@ assert.match(catalogPage,/Runtime changes are locked/);
 assert.doesNotMatch(catalogPage,/data-key=|id="save"|sensitive-test-marker/);
 assert.equal((await locked(new Request(url,{headers,method:'POST',body:'{"commissioned":true}'}))).status,403);
 assert.equal(record,null);
+for(const suffix of ['INVITATION_CERTIFICATE_SHA','MARKETING_POSTAL_ADDRESS','CRM_CHECKOUT','CRM_INVITATION','CRM_BIRTHDAY']){
+  const name='WILDONES_'+suffix;
+  assert(catalog.has(name)&&!editable(name),name);
+  assert.equal((await write(0,{[name]:'true'})).status,422);
+  assert(!catalogPage.includes('data-key="'+name+'"'));
+}
 const html=await (await get()).text();
 assert(!html.includes('sensitive-test-marker'));
 assert(!html.includes('data-key="WILDONES_EMAIL_AUTOMATION_ENABLED"'));
