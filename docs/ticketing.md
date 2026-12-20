@@ -100,3 +100,11 @@ New VIP purchases combine one admission with both configured add-ons in one item
 ### VIP master reporting
 
 The Master Dashboard separates gross original VIP orders, dedicated VIP upgrade orders, active VIP guests, active guests upgraded after admission, and net VIP/upgrade revenue. Revenue uses canonical live USD Stripe records (not test sessions, checkout aliases or pending payments), subtracts unique settled refunds once, and excludes disputed or unallocated-refund payments until reconciliation. Active guest counts require an active admission and both paid, active benefits tied to the same ticket and user; complimentary admission with two paid live benefits is eligible. VIP revenue is already included in ordinary admission/add-on revenue; legacy independently purchased add-ons are not labeled dedicated upgrade revenue. Reporting is read-only.
+
+### AUREVA sales and VIP reporting
+
+The Master Admin menu links to /admin/aureva-insights. Its protected GET endpoint reads paginated event records and queries inventory and drink ledgers without initialization or writes. Remaining admissions require matching commissioned capacity, held and issued counts and occupied ticket identities. The sales indicator uses the existing runtime authorization check.
+
+The report uses canonical live USD payments and the original admission tier before reward credits. Net receipts reflect the payment after credits and settled refunds. Item refunds already included in a provider summary are counted once. Disputed and unresolved payments are shown separately and excluded from gross and net amounts. Fully refunded orders have zero net receipts. A missing full refund amount leaves the refund total unavailable. VIP and upgrades are subsets of receipts. This snapshot does not establish processor payout or bank settlement.
+
+The roster joins tickets to matching guest and payment identities. It shows verified ledger balances and flags discrepancies. Refreshes read independent stores and may span concurrent webhook updates. A failed refresh hides previous figures. The search runs locally in the authenticated view.

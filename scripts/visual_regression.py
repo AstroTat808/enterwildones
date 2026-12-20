@@ -115,6 +115,7 @@ ROUTES={
  "/public-tickets/sunveil":"public-tickets.html",
  "/ticket/addons":"ticket-addons.html",
  "/admin":"admin.html",
+ "/admin/aureva-insights":"admin-aureva-insights.html",
  "/admin/overview":"admin-overview.html",
  "/admin/packages":"admin-packages.html",
  "/admin/operations":"admin-operations.html",

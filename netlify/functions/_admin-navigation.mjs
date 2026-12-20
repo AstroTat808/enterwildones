@@ -3,6 +3,7 @@ export const ADMIN_GROUPS = [
   ['Command center', [
     ['/admin/overview', 'Master Dashboard'],
     ['/admin/interface-health', 'Admin Interface Health'],
+    ['/admin/aureva-insights', 'AUREVA Sales &amp; VIP Roster'],
     ['/admin/settings', 'Environment &amp; Settings'],
     ['/admin/launch', 'Launch Control'],
     ['/admin/commissioning', 'Commissioning Wizard'],
