@@ -281,7 +281,7 @@ jobs:
           if-no-files-found: warn
 
   webkit-mobile-contract:
-    name: WebKit mobile contract · ${{ matrix.suite }}
+    name: WebKit mobile contract · ${{ matrix.suite }}${{ matrix.suffix }}
     if: github.event_name == 'pull_request'
     needs: source-audit
     runs-on: ubuntu-24.04
@@ -305,6 +305,20 @@ jobs:
           - suite: admin
             case: admin-applications
             viewport: tablet
+          # Cover the compact masthead and wide-phone dashboard on the PR
+          # checkout as well as in the full published-site matrix.
+          - suite: public
+            case: home
+            viewport: phone
+            suffix: "-home-390"
+          - suite: transactional
+            case: passport-auth
+            viewport: phone-large
+            suffix: "-passport-430"
+          - suite: admin
+            case: admin-overview
+            viewport: phone-large
+            suffix: "-overview-430"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -339,7 +353,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkit-mobile-probe-${{ matrix.suite }}
+          name: webkit-mobile-probe-${{ matrix.suite }}${{ matrix.suffix }}
           path: visual-results/${{ matrix.suite }}-webkit-${{ matrix.viewport }}-${{ matrix.case }}
           retention-days: 14
           if-no-files-found: warn

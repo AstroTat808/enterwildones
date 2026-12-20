@@ -306,6 +306,12 @@ def verify_home_chrome(base_url:str):
             if "gradient" not in st["bg"]:row["issues"].append(key+" missing gradient")
             if st["fill"] not in ("transparent","rgba(0, 0, 0, 0)"):row["issues"].append(key+" gradient fill not transparent")
           row["metrics"]=metrics
+          # Keep reviewable evidence of the whole panel, including stacked mobile artwork.
+          panel=page.locator(".v2-passport")
+          panel.scroll_into_view_if_needed()
+          page.evaluate("document.fonts.ready")
+          panel.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
+          panel.screenshot(path=str(OUT/("home-finale-"+label+".png")),animations="disabled")
         except Exception as e:
           row["issues"].append(str(e))
         if row["issues"]:failures.append({"viewport":label,"issues":row["issues"]})
@@ -536,7 +542,21 @@ def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
           assert metrics["height"] >= 48 and metrics["lines"] == 1 and metrics["within"] and metrics["separated"], f"Wallet action geometry: {metrics}"
           if w <= 980:
             assert abs(metrics["width"] - metrics["hostWidth"]) <= 1, f"Wallet must span the mobile member card: {metrics}"
-        if not case.get("preserve_scroll") and not case.get("target"):
+        if case.get("action") in ("scroll-passport","scroll-footer"):
+          # A generic lazy-load sweep used to reset these cases to the hero.
+          # Re-anchor after fonts and lazy images settle, then verify the target.
+          target=page.locator(case["wait"])
+          page.evaluate("document.fonts.ready")
+          target.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
+          target.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+          page.wait_for_timeout(550)
+          if not target.evaluate("""el => {
+            const r=el.getBoundingClientRect();
+            return window.scrollY>0 && r.height>0 &&
+              Math.min(innerHeight,r.bottom)-Math.max(0,r.top) >= Math.min(r.height,innerHeight)*.8;
+          }"""):
+            raise AssertionError(case["name"]+" target outside screenshot")
+        elif not case.get("preserve_scroll") and not case.get("target"):
           page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
           page.wait_for_timeout(140)
           page.evaluate("window.scrollTo(0,0)")
