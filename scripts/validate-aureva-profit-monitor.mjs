@@ -34,3 +34,11 @@ assert.equal(profitScenarios({...f,currentNetCents:23500,remaining:191},100,budg
 assert.equal(profitScenarios({...f,currentNetCents:23500,remaining:191},100,budget)[0].breakEven.quantity,87);
 assert.equal(monitorFields({...snapshot,command:{...snapshot.command,checkedIn:'PRIVATE'}})[0][1],null);
 console.log('PASS: exact cents, staffing, fees, GA/VIP contribution, integer break-even, capacity and fee validation, nonmonotonic scenarios, aggregate privacy and monitor freshness.');
+import {currentSnapshot} from '../site/assets/js/aureva-monitor.mjs';
+const wall=Date.UTC(2026,11,20);
+const stamped={...snapshot,generatedAt:new Date(wall).toISOString()};
+assert.equal(currentSnapshot(stamped,100,101,wall+75000),true);
+assert.equal(currentSnapshot(stamped,100,101,wall+75001),false);
+assert.equal(currentSnapshot(stamped,100,101,wall-30001),false);
+assert.equal(currentSnapshot(stamped,100,75101,wall),false);
+assert.equal(currentSnapshot(snapshot,100,101,wall),false);

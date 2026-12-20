@@ -13,3 +13,8 @@ body.monitor-mode{overflow:hidden}body.monitor-mode > header,body.monitor-mode >
 .command-monitor .monitor-actions button{padding-inline:14px;letter-spacing:.07em;font-size:.8rem}
 .monitor-grid .insight-metric{overflow-wrap:anywhere}
 @media(max-width:480px){.command-monitor .monitor-actions button{flex:1 1 105px;padding-inline:6px;letter-spacing:.03em}.monitor-header h2{font-size:30px}.command-monitor .eyebrow{font-size:.7rem;letter-spacing:.1em}.profit-card dl{grid-template-columns:minmax(0,1fr)}.profit-card dd{text-align:left;margin:0 0 8px}}
+#profit-cost-metrics{grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
+#profit-cost-metrics strong{font-size:clamp(18px,2vw,24px)}
+#profit-cards{grid-template-columns:repeat(auto-fit,minmax(min(292px,100%),1fr))}
+.profit-input-grid label{grid-template-rows:1fr auto}
+#profit-form legend{line-height:1.35}

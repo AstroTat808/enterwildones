@@ -1,5 +1,5 @@
 import { buildBudget,profitScenarios } from './aureva-profit.mjs';
-import { monitorFields,monitorFresh } from './aureva-monitor.mjs';
+import { monitorFields,currentSnapshot } from './aureva-monitor.mjs';
 import { projectSellout } from './aureva-forecast.mjs';
 const q=id=>document.getElementById(id);
 const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'—';
@@ -58,11 +58,11 @@ function renderForecast(){
 const profitIds={talent:'cost-talent',production:'cost-production',venue:'cost-venue',admin:'cost-admin',other:'cost-other',staffCount:'staff-count',staffHours:'staff-hours',staffRate:'staff-rate',staffExtra:'staff-extra',existing:'cost-existing',perGuest:'cost-guest',perVip:'cost-vip',existingFees:'fee-existing',feePercent:'fee-percent',feeFlat:'fee-flat'};
 function renderProfit(){
   const f=snapshot?.forecast,results=q('profit-results');
-  const enabled=Boolean(snapshot?.capacity?.ready&&f?.available&&snapshot?.revenue?.currency==='usd'&&
+  const enabled=Boolean(currentSnapshot(snapshot,receivedAt,performance.now(),Date.now())&&snapshot?.capacity?.ready&&f?.available&&snapshot?.revenue?.currency==='usd'&&
     Number.isSafeInteger(f.currentNetCents)&&f.currentNetCents===snapshot.revenue.totalNetRevenueCents&&
     f.remaining===snapshot.capacity.remaining&&f.held===snapshot.capacity.held);
   q('profit-calculate').disabled=!enabled;
-  q('profit-base').textContent=enabled?money(f.currentNetCents)+' recorded net receipts · '+f.remaining+' unheld admission places · '+f.held+' held (excluded).':'Profitability withheld until approved prices, receipts and remaining inventory are verified.';
+  q('profit-base').textContent=enabled?money(f.currentNetCents)+' recorded net receipts · '+f.remaining+' unheld admission places · '+f.held+' held (excluded).':'Refresh to verify current receipts, remaining inventory and approved prices before estimating profit.';
   results.hidden=true;q('profit-cards').replaceChildren();q('profit-cost-metrics').replaceChildren();
   if(!enabled){q('profit-status').textContent='Current data unavailable; no estimate displayed.';return;}
   if(snapshot.revenue.reviewPayments!==0||snapshot.revenue.unknownRefunds!==0){
@@ -91,7 +91,7 @@ function clearBudget(){budget=null;renderProfit();}
 function renderMonitor(){
   if(!monitorOpen)return;
   q('monitor-clock').textContent=time(new Date().toISOString());
-  const fresh=monitorFresh(snapshot,receivedAt,performance.now());
+  const fresh=currentSnapshot(snapshot,receivedAt,performance.now(),Date.now());
   if(!fresh){if(monitorSnapshot!==null)q('monitor-metrics').replaceChildren();monitorSnapshot=null;q('monitor-status').textContent='DATA UNAVAILABLE / STALE — waiting for a verified refresh.';q('monitor-status').classList.add('insight-stale');return;}
   if(monitorSnapshot!==snapshot){metrics('monitor-metrics',monitorFields(snapshot));monitorSnapshot=snapshot;}
   q('monitor-status').classList.remove('insight-stale');
@@ -221,7 +221,10 @@ document.addEventListener('fullscreenchange',()=>{if(monitorOpen&&nativeMonitor&
 document.addEventListener('keydown',event=>{if(monitorOpen&&event.key==='Escape'){event.preventDefault();closeMonitor();}});
 q('export-vip').addEventListener('click',()=>downloadExport('vip-roster',q('export-vip')));
 q('export-finance').addEventListener('click',()=>downloadExport('financial-reconciliation',q('export-finance')));
-setInterval(()=>{if(monitorOpen&&!document.hidden)renderMonitor();},1000);
+setInterval(()=>{
+  if(monitorOpen&&!document.hidden)renderMonitor();
+  if(snapshot&&!q('profit-calculate').disabled&&!currentSnapshot(snapshot,receivedAt,performance.now(),Date.now()))renderProfit();
+},1000);
 setInterval(()=>{if(!document.hidden&&(monitorOpen||q('auto-refresh').checked))refresh();},30000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseWake();if(monitorOpen){receivedAt=null;renderMonitor();}return;}if(monitorOpen){renderMonitor();acquireWake();}if(monitorOpen||q('auto-refresh').checked)refresh();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseWake();if(monitorOpen){receivedAt=null;renderMonitor();}return;}renderProfit();if(monitorOpen){renderMonitor();acquireWake();}if(monitorOpen||q('auto-refresh').checked)refresh();});
 refresh();

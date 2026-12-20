@@ -9,3 +9,10 @@ export function monitorFields(snapshot){
 export function monitorFresh(snapshot,receivedAt,now,maxAge=75000){
   return Boolean(snapshot?.command&&snapshot?.capacity&&Number.isFinite(receivedAt)&&Number.isFinite(now)&&now>=receivedAt&&now-receivedAt<=maxAge);
 }
+
+// A newly received response can still contain an old server snapshot.
+export function currentSnapshot(snapshot,receivedAt,now,wallTime){
+  const generated=Date.parse(snapshot?.generatedAt);
+  return monitorFresh(snapshot,receivedAt,now)&&Number.isFinite(generated)&&
+    Number.isFinite(wallTime)&&wallTime-generated<=75000&&generated-wallTime<=30000;
+}
