@@ -26,17 +26,29 @@ async function request(url,options){
  if(!r.ok){let error;try{error=(await r.json()).error;}catch{}const e=Error(error||'Ledger operation unavailable.');e.status=r.status;throw e;}return r.json();
 }
 function metrics(root,items){root.replaceChildren(...items.map(([name,value])=>{const c=node('div',undefined,'finance-metric');c.append(node('small',name),node('strong',value));return c;}));}
-function renderList(d){
- const t=d.totals;metrics(q('ledger-summary'),[['Recorded bills',t.billCount],['Incurred expenses',money(t.incurredCents)],['Payments recorded',money(t.paidCents)],['Outstanding balance',money(t.outstandingCents)],['Overdue bills',t.overdueCount],['Processor fees included in expenses',money(t.feeCents)]]);
- q('ledger-scopes').replaceChildren(...d.scopes.map(s=>{const c=node('article',undefined,'realm-finance');c.append(node('h3',scopes[s.scope]),node('p','Incurred '+money(s.incurredCents)),node('p','Paid '+money(s.paidCents)),node('p','Outstanding '+money(s.outstandingCents)),node('p',s.overdueCount+' overdue bill(s)'));return c;}));
+function renderList(d,scope){
+ const all=scope==='all',keys=['incurredCents','paidCents','outstandingCents','feeCents','billCount','overdueCount'];
+ const age=Date.now()-Date.parse(d.generatedAt);
+ if(d.cycleId!=='wild-ones-cycle-2026-2027'||d.currency!=='usd'||!Number.isFinite(age)||age>150000||age< -30000||
+    !Array.isArray(d.scopes)||d.scopes.length!==Object.keys(scopes).length||
+    !Object.keys(scopes).every(k=>d.scopes.filter(s=>s.scope===k).length===1)||
+    !d.scopes.every(s=>keys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)&&s.incurredCents===s.paidCents+s.outstandingCents&&s.feeCents<=s.incurredCents)||
+    !d.totals||!keys.every(k=>Number.isSafeInteger(d.totals[k])&&d.totals[k]===d.scopes.reduce((n,s)=>n+s[k],0))||
+    !Array.isArray(d.bills)||d.bills.some(b=>!Object.hasOwn(scopes,b.scope)||(!all&&b.scope!==scope)))
+   throw Error('Ledger could not be reconciled. Refresh to retry.');
+ const rows=d.scopes.filter(s=>all||s.scope===scope),t=all?d.totals:rows[0];
+ q('back-financials').href=all||scope==='shared'?'/admin/financials':'/admin/financials?realm='+encodeURIComponent(scope);
+ q('ledger-title').textContent=(all?'Cycle':scopes[scope])+' accounts payable';
+ metrics(q('ledger-summary'),[['Recorded bills',t.billCount],['Incurred expenses',money(t.incurredCents)],['Payments recorded',money(t.paidCents)],['Outstanding balance',money(t.outstandingCents)],['Overdue bills',t.overdueCount],['Processor fees included in expenses',money(t.feeCents)]]);
+ q('ledger-scopes').replaceChildren(...rows.map(s=>{const c=node('article',undefined,'realm-finance');c.append(node('h3',scopes[s.scope]),node('p','Incurred '+money(s.incurredCents)),node('p','Paid '+money(s.paidCents)),node('p','Outstanding '+money(s.outstandingCents)),node('p',s.overdueCount+' overdue bill(s)'));return c;}));
  q('ledger-bills').replaceChildren(...d.bills.map(b=>{const row=node('article',undefined,'ledger-row'),box=node('div');box.append(node('strong',b.vendor+' · '+b.invoiceRef),node('p',scopes[b.scope]+' · '+human(b.category)+' · '+human(b.status)),node('p',money(b.amountCents)+' billed · '+money(b.outstandingCents)+' outstanding · due '+(b.dueDate||'—')));const open=node('button','Open bill','button ghost');open.type='button';open.addEventListener('click',()=>openBill(b.billId));row.append(box,open);return row;}));
  if(!d.bills.length)q('ledger-bills').append(node('p','No bills match these filters.'));
  q('ledger-page').textContent='Page '+d.page;q('ledger-prev').disabled=d.page<=1;q('ledger-next').disabled=!d.hasNext;
 }
 async function load(){
  if(loading)return;loading=true;q('ledger-refresh').disabled=true;
- try{const params=new URLSearchParams(new FormData(q('filter-form')));params.set('page',String(page));const d=await request(api+'?'+params);renderList(d);q('ledger-data').hidden=false;q('ledger-status').textContent='Ledger loaded · '+new Date(d.generatedAt).toLocaleString('en-US',{timeZone:'Pacific/Honolulu'})+' HST';}
- catch(e){q('ledger-data').hidden=true;q('detail-content').replaceChildren();q('ledger-bills').replaceChildren();q('ledger-status').textContent=e.message;}finally{loading=false;q('ledger-refresh').disabled=false;}
+ try{const params=new URLSearchParams(new FormData(q('filter-form')));params.set('page',String(page));const d=await request(api+'?'+params);renderList(d,params.get('scope'));q('ledger-data').hidden=false;q('ledger-status').textContent='Ledger loaded · '+new Date(d.generatedAt).toLocaleString('en-US',{timeZone:'Pacific/Honolulu'})+' HST';}
+ catch(e){++detailVersion;q('ledger-data').hidden=true;q('ledger-summary').replaceChildren();q('ledger-scopes').replaceChildren();q('detail-content').replaceChildren();q('ledger-bills').replaceChildren();q('ledger-status').textContent=e.message;}finally{loading=false;q('ledger-refresh').disabled=false;}
 }
 function textInput(form,name,label,type='text',extra={}){const l=node('label',label),i=node('input');i.type=type;i.name=name;i.required=true;Object.assign(i,extra);l.append(i);form.append(l);return i;}
 function selectInput(form,name,label,values){const l=node('label',label),s=node('select');s.name=name;for(const v of values)option(s,v,human(v));l.append(s);form.append(l);return s;}
@@ -63,11 +75,11 @@ async function openBill(id){
  try{const d=await request(api+'?billId='+encodeURIComponent(id));if(v!==detailVersion)return;renderDetail(d);q('detail-status').textContent='Bill loaded.';}catch(e){if(v===detailVersion)q('detail-status').textContent=e.message;}
 }
 async function save(form,fields,status){
- if(mutating)return;const payload=JSON.stringify(fields);let prior=uncertain;
+ if(mutating||q('ledger-data').hidden)return;const payload=JSON.stringify(fields);let prior=uncertain;
  if(prior&&(prior.form!==form||prior.payload!==payload)){status.textContent='An earlier result is uncertain. Restore the original inputs and retry the same form before another mutation.';return;}
  if(!prior){prior={form,payload,requestId:newId()};uncertain=prior;}
  mutating=true;lockForms(true);status.textContent='Recording…';
- try{const result=await request(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,requestId:prior.requestId})});uncertain=null;status.textContent='Recorded successfully.';if(form===q('bill-form')){form.reset();form.elements.billDate.value=today();}mutating=false;lockForms(false);await load();await openBill(result.billId);}
+ try{const result=await request(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,requestId:prior.requestId})});uncertain=null;status.textContent='Recorded successfully.';if(form===q('bill-form')){const currentScope=form.elements.scope.value;form.reset();form.elements.scope.value=currentScope;form.elements.billDate.value=today();}mutating=false;lockForms(false);await load();await openBill(result.billId);}
  catch(e){if(e.status&&e.status<500)uncertain=null;status.textContent=e.message+(uncertain?' Retry with the same inputs; do not create another payment.':'');}
  finally{mutating=false;lockForms(false);}
 }

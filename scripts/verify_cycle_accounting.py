@@ -1,4 +1,5 @@
 """Synthetic browser verification of admin accounting. No production writes."""
+from datetime import datetime, timezone
 import argparse
 import json
 from urllib.parse import urlparse,parse_qs
@@ -36,7 +37,7 @@ def main():
                     active=scope=="aureva-2026" and state["exists"]
                     scopes.append(dict(scope=scope,billCount=int(active),incurredCents=10000 if active else 0,paidCents=bill["paidCents"] if active else 0,outstandingCents=bill["outstandingCents"] if active else 0,overdueCount=0,feeCents=0))
                 totals={k:sum(s[k] for s in scopes) for k in scopes[0] if k!="scope"}
-                r.fulfill(status=200,content_type="application/json",body=json.dumps(dict(generatedAt="2026-12-08T22:00:00Z",cycleId="wild-ones-cycle-2026-2027",scopes=scopes,totals=totals,bills=[bill] if state["exists"] else [],page=1,hasNext=False)))
+                r.fulfill(status=200,content_type="application/json",body=json.dumps(dict(currency="usd",generatedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),cycleId="wild-ones-cycle-2026-2027",scopes=scopes,totals=totals,bills=[bill] if state["exists"] else [],page=1,hasNext=False)))
             def locked(r):
                 assert r.request.method=="GET"
                 r.fulfill(status=503,content_type="application/json",body=json.dumps(dict(locked=True,error="Accounting is locked. Migration 008 and access controls require separate approval and verification.")))
@@ -45,10 +46,19 @@ def main():
             expect(page.locator("#ledger-data")).to_be_hidden()
             expect(page.locator("#ledger-status")).to_contain_text("Accounting is locked")
             page.screenshot(path=str(out/f"locked-{width}.png"),full_page=True,animations="disabled",caret="hide")
+            expect(page.locator("#ledger-summary")).to_be_empty()
+            expect(page.locator("#bill-form")).to_be_hidden()
             page.unroute("**/api/admin/accounting*",locked)
             page.route("**/api/admin/accounting*",route)
             page.goto(base+"/admin/accounting",wait_until="domcontentloaded")
             expect(page.locator("#ledger-data")).to_be_visible()
+            expect(page.locator("#ledger-scopes article")).to_have_count(5)
+            for realm,name in [("nocturne-2027","NOCTURNE"),("sunveil-2027","SUNVEIL"),("halora-2027","HALORA"),("aureva-2026","AUREVA")]:
+                page.goto(base+"/admin/accounting?realm="+realm,wait_until="domcontentloaded")
+                expect(page.locator("#ledger-title")).to_contain_text(name)
+                expect(page.locator("#ledger-scopes h3")).to_have_text(name)
+                expect(page.locator("#back-financials")).to_have_attribute("href","/admin/financials?realm="+realm)
+                expect(page.locator("#bill-form select[name=scope]")).to_have_value(realm)
             form=page.locator("#bill-form")
             for name,value in {"vendor":"QA Production","invoiceRef":"QA-100","billDate":"2027-01-01","dueDate":"2027-01-20","description":"Synthetic invoice","amount":"100.00"}.items():form.locator("input[name='"+name+"']").fill(value)
             form.locator("select[name='category']").select_option("production")

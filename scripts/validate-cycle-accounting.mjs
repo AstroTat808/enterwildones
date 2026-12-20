@@ -37,11 +37,25 @@ for(const method of ['GET','POST']){
 }
 assert.equal((await handler(new Request('https://example.invalid/api/admin/accounting',{headers:{cookie}}))).status,403);
 assert.equal(calls.length,0);
+for(const suffix of ['?view=summary','?documentId='+docId,'?billId='+billId]){
+ const denied=await locked(new Request(url+suffix,{headers:{cookie:'wildones_admin=invalid'}}));
+ assert.equal(denied.status,401);assert.match(denied.headers.get('cache-control'),/no-store/);
+ const blocked=await locked(new Request(url+suffix,{headers:{cookie}}));
+ assert.equal(blocked.status,503);assert.equal((await blocked.json()).locked,true);
+}
+globalThis.Netlify.context.deploy.context='deploy-preview';
+for(const method of ['GET','POST'])assert.equal((await handler(new Request(url,{method,headers:{cookie}}))).status,403);
+globalThis.Netlify.context.deploy.context='production';
+assert.equal(calls.length,0);
 const post=(body,origin='https://enterwildones.com')=>handler(new Request(url,{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify(body)}));
 assert.equal((await handler(new Request(url))).status,401);assert.equal(calls.length,0);
 assert.equal((await post(fields,'https://evil.invalid')).status,403);assert.equal(calls.length,0);
 assert.equal((await post({...fields,amount:'0'})).status,400);assert.equal(calls.length,0);
 const get=path=>handler(new Request(url+path,{headers:{cookie}}));
+for(const query of ['?scope=nocturne-2026','?page=0','?status=unknown']){
+ assert.equal((await get(query)).status,400);
+ assert.equal(calls.at(-1).sql,'ROLLBACK');
+}
 let response=await post(fields);assert.equal(response.status,200);assert.equal((await response.json()).billId,requestId);
 assert.ok(calls.some(c=>c.sql.startsWith('INSERT INTO wildones_finance_requests')));assert.equal(calls.at(-1).sql,'COMMIT');
 response=await post(fields);assert.equal(response.status,200);assert.equal((await response.json()).replayed,true);assert.equal(calls.filter(c=>c.sql.startsWith('INSERT INTO wildones_finance_bills')).length,1);
