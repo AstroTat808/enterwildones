@@ -3,8 +3,6 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-import visual_regression as visual
-from seed_passport_visual_baseline import reference_server
 
 def fixture():
     row={"phase":1,"name":"First Light","priceCents":5500,"orders":2,"standardOrders":0,"vipOrders":2,"activeAdmissions":2,"admissionNetCents":11000,"attachedAddonNetCents":12500}
@@ -13,6 +11,8 @@ def fixture():
     return {"generatedAt":"2026-12-08T22:00:00Z","salesOpen":False,"ledgerAvailable":True,"offer":{"phase":1,"name":"FIRST LIGHT RELEASE","priceCents":5500},"capacity":{"capacity":200,"databaseCapacity":200,"issued":7,"held":2,"remaining":191,"ready":True,"occupiedTicketRecords":7,"complimentaryOccupied":1,"sandboxOccupied":0,"note":"Reconciled"},"revenue":{"currency":"usd","grossCents":31000,"settledRefundCents":7500,"unknownRefunds":0,"admissionRevenueCents":11000,"addonRevenueCents":12500,"totalNetRevenueCents":23500,"refundedBundleAddonsCents":7500,"reviewPayments":0,"excludedSandboxPayments":0},"vip":{"vipTicketSales":2,"vipUpgradeOrders":0,"vipUpgradeNetRevenueCents":0,"vipNetRevenueCents":23500},"tiers":{"rows":[row,{**empty,"phase":2,"name":"Full Radiance","priceCents":6500,"orders":0},{**empty,"phase":3,"name":"Zenith","priceCents":7500,"orders":0}],"unmatchedAdmissionOrders":0},"roster":[guest,{**guest,"ticketId":"QA-VIP-2","guestName":"QA Guest Beta","email":"beta@example.invalid","vipStatus":"inactive","drink":{**guest["drink"],"status":"refunded","creditsRedeemed":0,"creditsRemaining":6,"wristbandActivated":False},"payments":[{**guest["payments"][0],"paymentId":"cs_live_fixture_b","settledRefundCents":7500,"refundItems":[{"refundId":"re_fixture","addonType":"drink_package","status":"succeeded","amountCents":7500,"updatedAt":"2026-12-08T22:00:00Z"}]}]}],"rosterSummary":{"active":1,"inactive":1,"review":0,"ledgerReview":0,"unmatchedVipOrders":0}}
 
 def main():
+    import visual_regression as visual
+    from seed_passport_visual_baseline import reference_server
     cli=argparse.ArgumentParser()
     cli.add_argument("--browser",choices=("chromium","webkit"),required=True)
     args=cli.parse_args()
@@ -59,6 +59,12 @@ def main():
             page.locator("#refresh-insights").click()
             expect(page.locator("#insights-data")).to_be_hidden()
             expect(page.locator("#insights-status")).to_contain_text("Previous data hidden")
+            # Session expiry must clear the roster and return to sign-in.
+            state["status"]=401
+            page.route(base+"/admin",lambda route:route.fulfill(status=200,content_type="text/html",body="<h1>Sign in</h1>"))
+            page.locator("#refresh-insights").click()
+            expect(page).to_have_url(base+"/admin")
+            expect(page.get_by_role("heading",name="Sign in")).to_be_visible()
             assert not errors,errors
             context.close()
         browser.close()
