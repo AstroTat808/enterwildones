@@ -311,15 +311,28 @@ def verify_home_chrome(base_url:str):
           panel.scroll_into_view_if_needed()
           page.evaluate("document.fonts.ready")
           panel.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
-          # Capture document coordinates outside the fixed masthead. The four
-          # scrolled viewport comparisons below still include the real sticky UI.
-          page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
-          page.wait_for_timeout(550)
-          bounds=panel.bounding_box()
-          if not bounds or bounds["y"]<=hb["h"] or bounds["width"]<w-1 or page.evaluate("scrollY")!=0:
-            raise AssertionError("Cannot isolate full homepage Passport panel")
-          page.screenshot(path=str(OUT/("home-finale-"+label+".png")),full_page=True,
-                          clip=bounds,animations="disabled")
+          # Keep content-visibility:auto sections in the real viewport. Tall
+          # phones need more than one scroll position to show the whole panel.
+          for part,selector in (("title","h2"),("action","a.button"),("credential",".v2-passport-credential")):
+            subject=panel.locator(selector)
+            subject.evaluate("""el => {
+              const r=el.getBoundingClientRect();
+              const bar=document.querySelector('.topbar').getBoundingClientRect().bottom;
+              window.scrollBy({top:r.top+r.height/2-(innerHeight+bar)/2,behavior:'instant'});
+            }""")
+            page.wait_for_timeout(550)
+            box=subject.bounding_box()
+            bar=page.locator(".topbar").bounding_box()
+            if (not box or not bar or box["y"]<bar["y"]+bar["height"]-1 or
+                box["y"]+box["height"]>h+1 or box["x"]< -1 or box["x"]+box["width"]>w+1):
+              raise AssertionError("Homepage Passport "+part+" outside usable viewport")
+            path=OUT/("home-finale-"+label+"-"+part+".png")
+            page.screenshot(path=str(path),animations="disabled")
+            with Image.open(path) as shot:
+              rect=(floor(box["x"]*dpr),floor(box["y"]*dpr),
+                    ceil((box["x"]+box["width"])*dpr),ceil((box["y"]+box["height"])*dpr))
+              if shot.crop(rect).convert("L").getextrema()[1]<100:
+                raise AssertionError("Blank homepage Passport "+part+" capture")
         except Exception as e:
           row["issues"].append(str(e))
         if row["issues"]:failures.append({"viewport":label,"issues":row["issues"]})

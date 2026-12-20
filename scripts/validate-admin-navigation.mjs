@@ -19,7 +19,7 @@ for (const rule of redirects) {
 
 // Landing pages may record access in the audit log. All business stores are read-only.
 const blobs = `export const getStore = name => ({
-  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null,
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null, getWithMetadata: async () => null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {
@@ -49,6 +49,8 @@ const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
 assert.ok(expected.has('/admin/launch-history'));
 assert.ok(expected.has('/admin/commissioning'));
+assert.ok(expected.has('/admin/settings'));
+assert.match(pages.get('/admin/settings'), /Runtime changes are locked/);
 assert.match(pages.get('/admin/commissioning'), /Operation First Light/);
 for (const [route, html] of pages) {
   const menu = html.match(/<nav aria-label="Master admin pages">([\s\S]*?)<\/nav>/)?.[1];

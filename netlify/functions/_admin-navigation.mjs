@@ -3,6 +3,7 @@ export const ADMIN_GROUPS = [
   ['Command center', [
     ['/admin/overview', 'Master Dashboard'],
     ['/admin/interface-health', 'Admin Interface Health'],
+    ['/admin/settings', 'Environment &amp; Settings'],
     ['/admin/launch', 'Launch Control'],
     ['/admin/commissioning', 'Commissioning Wizard'],
     ['/admin/launch-history', 'Launch History'],
