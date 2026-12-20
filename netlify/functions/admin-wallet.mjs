@@ -5,7 +5,7 @@ import { json } from './_response.mjs';
 import { walletActivityKeys,walletActivityRows } from './_wallet-activity.mjs';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const labels={offline_issued:'Offline QR issued',offline_saved:'Offline save reported',google_issued:'Google pass issued',wallet_admission:'Wallet admission verified',wallet_late_stay:'Wallet late stay verified'};
-const headers={'Cache-Control':'no-store, private','Content-Type':'text/html; charset=utf-8','X-Robots-Tag':'noindex, nofollow, noarchive','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+const headers={'Cache-Control':'no-store, private','Content-Type':'text/html; charset=utf-8','X-Robots-Tag':'noindex, nofollow, noarchive','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 export default async req=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   if(!isAdmin(req))return json({error:'Unauthorized. Sign in through Master Admin.'},401);

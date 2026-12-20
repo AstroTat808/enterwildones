@@ -6,6 +6,17 @@ from serve_pr_visual_qa import ROUTES, SITE
 
 
 class PreviewTurnstileRoutesTest(unittest.TestCase):
+    def test_mobile_webkit_cases_use_the_actual_pages(self):
+        for suite, name, filename in (
+            ("public", "home", "index.html"),
+            ("transactional", "passport-auth", "passport.html"),
+            ("admin", "admin-overview", "admin-overview.html"),
+        ):
+            with self.subTest(suite=suite, case=name):
+                case = next(c for c in SUITES[suite] if c.name == name)
+                self.assertEqual(ROUTES[case.path.split("?", 1)[0]], filename)
+                self.assertTrue((SITE / filename).is_file())
+
     def test_turnstile_form_cases_resolve_to_real_documents(self):
         expected = {
             "passport-login": ("/passport", "passport.html"),

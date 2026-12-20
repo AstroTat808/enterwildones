@@ -22,7 +22,11 @@ export async function aurevaAddonCheckout(req,body,parsed,token,finalize){
     if(!ticket||ticket.eventId!==eventId||ticket.userId!==userId||!['paid','checked_in'].includes(ticket.status))return problem('This ticket is inactive.','TICKET_INACTIVE',403);
     if(!env('STRIPE_SECRET_KEY'))return problem('Add-on checkout is not configured.','ADDON_CHECKOUT_UNAVAILABLE',503);
     const payStore=blobStore(STORES.payments),entStore=blobStore(STORES.entitlements),catalog=addonCatalog(eventId);
-    const records=(await Promise.all(catalog.map(x=>entStore.get(eventKey(eventId,ticketId+'/'+x.addonType),{type:'json'})))).filter(Boolean);
+    const rows=await Promise.all(catalog.map(x=>entStore.get(eventKey(eventId,ticketId+'/'+x.addonType),{type:'json'})));
+    if(rows.some((row,i)=>row && (row.eventId!==eventId || row.ticketId!==ticketId ||
+        row.userId!==userId || row.addonType!==catalog[i].addonType)))
+      return problem('Add-on identity requires administrator review.','ADDON_IDENTITY_MISMATCH',409);
+    const records=rows.filter(Boolean);
     const upgrade=aurevaVipUpgrade(eventId,ticket,records,catalog);
     const vip=requested===VIP_UPGRADE;
     if(vip&&upgrade?.state!=='available')return problem(upgrade?.state==='complete'?'VIP is already active. No payment is required.':'VIP upgrade needs review or is not available.','VIP_UPGRADE_UNAVAILABLE');
@@ -43,6 +47,9 @@ export async function aurevaAddonCheckout(req,body,parsed,token,finalize){
     for(const type of AUREVA_CART_TYPES){
       const latest=await payStore.get(addonLatestKey(eventId,ticketId,type),{type:'json'});
       if(!latest)continue;
+      if(latest.eventId!==eventId || latest.ticketId!==ticketId || latest.userId!==userId ||
+         latest.addonType!==type || latest.status==='void' || latest.sandboxReconciliationId)
+        return problem('Previous checkout requires review.','ADDON_CHECKOUT_RECONCILIATION_REQUIRED',409);
       if(type===requested)attempt=Number(latest.attempt||0)+1;
       if(latest.status==='checkout_rejected')continue;
       if(!latest.paymentId)return problem('A previous checkout is being reconciled. Contact support before another payment.','ADDON_CHECKOUT_RECONCILIATION_REQUIRED',503);

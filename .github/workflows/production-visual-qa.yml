@@ -168,8 +168,40 @@ jobs:
           persist-credentials: false
       - name: Compose eight individually reviewed VIP cases only
         run: python scripts/seed_vip_visual_baseline.py --previous .visual-baselines-integrated --reference .visual-vip-reference --corrected-reference .visual-vip-corrected-reference --target .visual-baselines-vip
+      - name: Checkout immutable reviewed readiness reference
+        uses: actions/checkout@v4
+        with:
+          ref: 686b56235d48306bb0be73bfa62ba65732d3b2ea
+          path: .visual-readiness-reference
+          persist-credentials: false
+      - name: Compose four individually reviewed readiness cases only
+        run: python scripts/seed_readiness_visual_baseline.py --previous .visual-baselines-vip --reference .visual-readiness-reference --target .visual-baselines-readiness
+      - name: Checkout immutable reviewed commissioning reference
+        uses: actions/checkout@v4
+        with:
+          ref: d4b2aec0554801de6d98bd6add8936e955382dd2
+          path: .visual-commissioning-reference
+          persist-credentials: false
+      - name: Compose one reviewed commissioning case only
+        run: python scripts/seed_commissioning_visual_baseline.py --previous .visual-baselines-readiness --reference .visual-commissioning-reference --target .visual-baselines-commissioning
+      - name: Checkout immutable reviewed Launch Control VIP pricing reference
+        uses: actions/checkout@v4
+        with:
+          ref: 67484af170819d9517cd817807e8d9676bf29f2f
+          path: .visual-launch-vip-reference
+          persist-credentials: false
+      - name: Compose only the reviewed Launch Control VIP pricing case
+        run: python scripts/seed_launch_vip_visual_baseline.py --previous .visual-baselines-commissioning --reference .visual-launch-vip-reference --target .visual-baselines-launch-vip
+      - name: Checkout reviewed VIP upgrade and reporting reference
+        uses: actions/checkout@v4
+        with:
+          ref: 208155ec543a7c5652a912ca85a0c1194fcc91cb
+          path: .visual-vip-upgrades-reference
+          persist-credentials: false
+      - name: Compose only the two reviewed VIP upgrade and reporting cases
+        run: python scripts/seed_vip_upgrades_visual_baseline.py --previous .visual-baselines-launch-vip --reference .visual-vip-upgrades-reference --target .visual-baselines-vip-upgrades
       - name: Compare proposed UI to approved baseline
-        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-vip
+        run: python scripts/visual_regression.py --mode compare-preview --baseline-dir .visual-baselines-vip-upgrades
       - name: Save approved screenshots on main only after passing comparison
         if: steps.baseline.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
@@ -220,7 +252,7 @@ jobs:
         run: python scripts/visual_regression.py --mode verify-masthead --browser ${{ matrix.browser }}
       - name: Verify Passport purchase and paid states at all required widths
         run: python scripts/verify_passport_purchase.py --browser ${{ matrix.browser }}
-      - name: Verify AUREVA insights search, capacity, refunds and refresh
+      - name: Verify AUREVA insights, refund history and refresh with fixtures
         run: python scripts/verify_aureva_insights.py --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -260,7 +292,7 @@ jobs:
           if-no-files-found: warn
 
   webkit-mobile-contract:
-    name: WebKit mobile contract · ${{ matrix.suite }}
+    name: WebKit mobile contract · ${{ matrix.suite }}${{ matrix.suffix }}
     if: github.event_name == 'pull_request'
     needs: source-audit
     runs-on: ubuntu-24.04
@@ -284,6 +316,20 @@ jobs:
           - suite: admin
             case: admin-applications
             viewport: tablet
+          # Cover the compact masthead and wide-phone dashboard on the PR
+          # checkout as well as in the full published-site matrix.
+          - suite: public
+            case: home
+            viewport: phone
+            suffix: "-home-390"
+          - suite: transactional
+            case: passport-auth
+            viewport: phone-large
+            suffix: "-passport-430"
+          - suite: admin
+            case: admin-overview
+            viewport: phone-large
+            suffix: "-overview-430"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -318,7 +364,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkit-mobile-probe-${{ matrix.suite }}
+          name: webkit-mobile-probe-${{ matrix.suite }}${{ matrix.suffix }}
           path: visual-results/${{ matrix.suite }}-webkit-${{ matrix.viewport }}-${{ matrix.case }}
           retention-days: 14
           if-no-files-found: warn
@@ -376,10 +422,44 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  logo-integrity:
+    name: Logo Integrity
+    needs: [source-audit, deploy-sync]
+    if: always() && needs.source-audit.result == 'success' && (github.event_name == 'pull_request' || needs.deploy-sync.result == 'success')
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+      options: --ipc=host
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned rendering and image validation dependencies
+        run: |
+          python -m pip install playwright==1.55.0 pillow==11.3.0
+          python -m playwright install chromium
+      - name: Verify artwork dimensions, decoding, clearance and approved hashes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python scripts/audit_logo_integrity.py
+          else
+            python scripts/audit_logo_integrity.py --hosted
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logo-integrity-report-${{ github.run_id }}
+          path: visual-results/logo-integrity/report.json
+          retention-days: 30
+          if-no-files-found: error
+
   production-qa-gate:
     name: Production QA Gate
     if: always()
-    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa]
+    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Enforce pre-merge critical gates
@@ -389,6 +469,7 @@ jobs:
           LIGHTHOUSE_RESULT: ${{ needs.lighthouse-ci.result }}
           MASTHEAD_BROWSER_RESULT: ${{ needs.masthead-browser-qa.result }}
           WEBKIT_MOBILE_RESULT: ${{ needs.webkit-mobile-contract.result }}
+          LOGO_RESULT: ${{ needs.logo-integrity.result }}
           TURNSTILE_FORMS_RESULT: ${{ needs.turnstile-form-qa.result }}
           IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -400,6 +481,8 @@ jobs:
           test "$VISUAL_RESULT" = "success"
           test "$LIGHTHOUSE_RESULT" = "success"
           test "$MASTHEAD_BROWSER_RESULT" = "success"
+          echo "Logo integrity: $LOGO_RESULT"
+          test "$LOGO_RESULT" = "success"
           if [ "$IS_PULL_REQUEST" = "true" ]; then
             test "$WEBKIT_MOBILE_RESULT" = "success"
             test "$TURNSTILE_FORMS_RESULT" = "success"
@@ -419,6 +502,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare deterministic admin navigation exactly as the production build
+        run: node scripts/prepare-admin-navigation.mjs
       - name: Wait for production to match the pushed static payload
         env:
           PRODUCTION_BASE_URL: https://enterwildones.com
@@ -585,7 +673,7 @@ jobs:
   qa-summary:
     name: Production QA summary
     if: always() && github.event_name != 'pull_request'
-    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa]
+    needs: [source-audit, visual-regression, lighthouse-ci, production-qa-gate, deploy-sync, runtime-smoke, browser-qa, logo-integrity]
     runs-on: ubuntu-latest
     steps:
       - name: Publish summary
@@ -598,6 +686,7 @@ jobs:
             echo '| Source + build audit | ${{ needs.source-audit.result }} |'
             echo '| Approved screenshot regression | ${{ needs.visual-regression.result }} |'
             echo '| Lighthouse + lab Core Web Vitals | ${{ needs.lighthouse-ci.result }} |'
+            echo '| Logo integrity | ${{ needs.logo-integrity.result }} |'
             echo '| Production QA Gate | ${{ needs.production-qa-gate.result }} |'
             echo '| Production deploy sync | ${{ needs.deploy-sync.result }} |'
             echo '| HTTP + security smoke | ${{ needs.runtime-smoke.result }} |'

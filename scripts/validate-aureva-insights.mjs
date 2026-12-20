@@ -58,6 +58,41 @@ const refunded=d.roster.find(x=>x.ticketId==='t3').payments[0];assert.equal(refu
 assert.deepEqual(d.tiers.rows.map(x=>x.orders),[1,1,1,0]);assert.equal(d.tiers.rows[1].activeAdmissions,1);
 assert.equal(d.revenue.admissionRevenueCents,19500);assert.equal(d.revenue.addonRevenueCents,22500);assert.equal(d.revenue.totalNetRevenueCents,42000);assert.equal(d.vip.vipUpgradeOrders,1);assert.equal(d.revenue.excludedSandboxPayments,1);
 assert.ok(!JSON.stringify(d).includes('guest5@example.invalid'));
+assert.equal(d.revenue.currency,'usd');
+assert.equal(d.revenue.grossCents,49500);
+assert.equal(d.revenue.settledRefundCents,7500);
+assert.equal(d.revenue.unknownRefunds,0);
+const summarize=rows=>buildAurevaInsights({payments:rows}).revenue;
+assert.equal(summarize([]).totalNetRevenueCents,0);
+assert.equal(summarize([p1,p1,p3]).totalNetRevenueCents,25500);
+assert.equal(summarize([{...p1,status:'checkout_created'}]).grossCents,0);
+for(const status of ['refund_pending','refund_review','disputed']){
+  const review=summarize([{...p1,status}]);
+  assert.equal(review.reviewPayments,1);
+  assert.equal(review.grossCents,0);
+  assert.equal(review.totalNetRevenueCents,0);
+}
+const unknown=summarize([{...p1,status:'refunded'}]);
+assert.equal(unknown.totalNetRevenueCents,0);
+assert.equal(unknown.settledRefundCents,null);
+assert.equal(unknown.unknownRefunds,1);
+assert.equal(summarize([{...p1,status:'refunded',settledRefundCents:15500}]).settledRefundCents,15500);
+for(const bad of [{amountTotal:null},{currency:'eur'},{settledRefundCents:16000},{stripePaymentIntentId:null},{amountTotal:9.99},{eventId:'sunveil-2027'}]){
+  assert.throws(()=>summarize([{...p1,...bad}]));
+}
+assert.throws(()=>summarize([p1,{...p1,paymentId:'cs_live_new'}]));
+assert.throws(()=>summarize([p3,{...p1,partialRefunds:p3.partialRefunds}]));
+assert.throws(()=>summarize([{...p3,settledRefundCents:1000}]));
+assert.throws(()=>summarize([{...p1,amountTotal:Number.MAX_SAFE_INTEGER},p3]));
+const discounted=buildAurevaInsights({payments:[{...p1,admissionGrossCents:5500,admissionPriceCents:4500,amountTotal:14500}]});
+assert.equal(discounted.tiers.rows[0].admissionNetCents,4500);
+assert.equal(discounted.revenue.totalNetRevenueCents,14500);
+const isolated=buildAurevaInsights({tickets:[g1],payments:[p1],applications:[{...applications[0],userId:'other'}]});
+assert.equal(isolated.roster[0].email,null);
+const count=queries.length;
+assert.equal((await handler(new Request(url,{headers:{cookie:'wildones_admin=invalid'}}))).status,401);
+assert.equal((await handler(new Request('https://example.invalid/api/admin/aureva-insights',{headers:{cookie}}))).status,403);
+assert.equal(queries.length,count);
 const legacy=buildAurevaInsights({tickets,payments:payments.map(x=>x===p1?{...x,ticketTierName:'LEGACY $55'}:x),entitlements,applications,ledgers:[],inventory:null});
 assert.equal(legacy.tiers.rows[3].orders,1);assert.equal(legacy.capacity.remaining,null);
 assert.equal(capacityView({ready:true,commissioned:true,capacity:200,initialized:true,held:0,issued:4},tickets).remaining,null);

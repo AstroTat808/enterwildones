@@ -17,7 +17,7 @@ function render(d){
   q('capacity-legend').textContent=c.ready?c.issued+' issued · '+c.held+' held · '+c.remaining+' available':'Availability withheld until reconciliation passes.';
   q('current-release').textContent=d.offer?'Current scheduled release: '+d.offer.name+' · '+money(d.offer.priceCents)+(d.offer.next?' · Next '+d.offer.next.name+' '+money(d.offer.next.priceCents)+' on '+time(d.offer.next.startsAt):''):'Approved release configuration is unavailable.';
   q('sales-state').textContent=d.salesOpen?'Sales flag enabled; all launch and checkout protections still apply.':'Public admission sales locked.';
-  metrics('revenue-metrics',[['Admission net revenue',money(r.admissionRevenueCents)],['Add-on net revenue',money(r.addonRevenueCents)],['Total net revenue',money(r.totalNetRevenueCents)],['VIP passes sold (gross)',v.vipTicketSales],['VIP upgrade orders (gross)',v.vipUpgradeOrders],['VIP upgrade net revenue',money(v.vipUpgradeNetRevenueCents)],['Total VIP net revenue (subset)',money(v.vipNetRevenueCents)],['Recorded item refunds settled',money(r.refundedBundleAddonsCents)],['Payments requiring review',r.reviewPayments],['Sandbox payment records excluded',r.excludedSandboxPayments]]);
+  metrics('revenue-metrics',[['Recorded gross receipts',money(r.grossCents)],['Settled refunds',money(r.settledRefundCents)],['Refund amounts unverified',r.unknownRefunds],['Admission net receipts',money(r.admissionRevenueCents)],['Add-on net receipts',money(r.addonRevenueCents)],['Total net receipts',money(r.totalNetRevenueCents)],['VIP passes sold (gross)',v.vipTicketSales],['VIP upgrade orders (gross)',v.vipUpgradeOrders],['VIP upgrade net revenue',money(v.vipUpgradeNetRevenueCents)],['Total VIP net revenue (subset)',money(v.vipNetRevenueCents)],['Payments requiring review',r.reviewPayments],['Sandbox payment records excluded',r.excludedSandboxPayments]]);
   q('tier-cards').replaceChildren(...d.tiers.rows.map(t=>{const card=el('article',undefined,'tier-card');card.append(el('h3',t.name),el('p',t.priceCents===null?'Original tier not verified':money(t.priceCents)+' admission'),definitions([['Gross admission orders',t.orders],['Standard orders',t.standardOrders],['VIP orders',t.vipOrders],['Active paid admissions',t.activeAdmissions],['Admission net',money(t.admissionNetCents)],['Attached add-on net',money(t.attachedAddonNetCents)]]));return card;}));
   q('tier-note').textContent=d.tiers.unmatchedAdmissionOrders+' admission order(s) require ticket identity reconciliation. Historical/unclassified prices are never assigned to the current release.';
   metrics('roster-metrics',[['Active VIP roster',d.rosterSummary.active],['Inactive / refunded',d.rosterSummary.inactive],['Guests needing review',d.rosterSummary.review],['Drink ledger review',d.rosterSummary.ledgerReview],['Unmatched VIP orders',d.rosterSummary.unmatchedVipOrders]]);
@@ -62,12 +62,12 @@ async function refresh(){
   if(loading)return;loading=true;q('refresh-insights').disabled=true;
   try{
     const response=await fetch('/api/admin/aureva-insights',{cache:'no-store',credentials:'same-origin'});
-    if(response.status===401){snapshot=null;q('insights-data').hidden=true;location.replace('/admin');return;}
+    if(response.status===401){snapshot=null;q('insights-data').hidden=true;q('roster-list').replaceChildren();location.replace('/admin');return;}
     if(!response.ok)throw new Error('Unavailable');
     const data=await response.json();
     if(!data.capacity||!data.revenue||!data.vip||!Array.isArray(data.roster)||!Array.isArray(data.tiers?.rows))throw new Error('Incomplete snapshot');
     snapshot=data;render(data);
-    q('insights-status').classList.remove('insight-stale');q('insights-status').textContent='Updated '+time(data.generatedAt)+' · reconciled local records; provider and ledger updates may arrive between refreshes.';
+    q('insights-status').classList.remove('insight-stale');q('insights-status').textContent='Updated '+time(data.generatedAt)+' · recorded USD payments and inventory. Provider and ledger updates may arrive between refreshes.';
   }catch{
     snapshot=null;q('insights-data').hidden=true;q('roster-list').replaceChildren();
     q('insights-status').classList.add('insight-stale');q('insights-status').textContent='Current figures unavailable. Previous data hidden until a fresh verified snapshot is loaded.';

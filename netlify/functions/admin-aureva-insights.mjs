@@ -5,6 +5,7 @@ import { STORES,eventKey } from './_stores.mjs';
 import { listDrinkLedgers } from './_drink-ledger.mjs';
 import { getAdmissionInventory,admissionCapacity } from './_admission-inventory.mjs';
 import { currentTicketOffer } from './_payments.mjs';
+import { runtimeEvent } from './_sales-control.mjs';
 import { getEvent } from './_events.mjs';
 import { json } from './_response.mjs';
 import { AUREVA,buildAurevaInsights } from './_aureva-insights.mjs';
@@ -26,13 +27,15 @@ async function readRecords(storeName){
 export default async(req)=>{
   if(req.method!=='GET')return json({error:'Method not allowed.'},405);
   if(!isAdmin(req))return json({error:'Unauthorized.'},401);
+  if(globalThis.Netlify?.context?.deploy?.context!=='production'||new URL(req.url).origin!=='https://enterwildones.com')
+    return json({error:'Production only.'},403);
   try{
     const [tickets,payments,entitlements,applications,inventory,ledger]=await Promise.all([
       readRecords(STORES.tickets),readRecords(STORES.payments),readRecords(STORES.entitlements),readRecords(STORES.applications),
       getAdmissionInventory(AUREVA,{initialize:false}),
       listDrinkLedgers(AUREVA).then(ledgers=>({ledgers,ledgerAvailable:true})).catch(()=>({ledgers:[],ledgerAvailable:false}))
     ]);
-    const event=getEvent(AUREVA);
+    const event=await runtimeEvent(getEvent(AUREVA));
     return json(buildAurevaInsights({tickets,payments,entitlements,applications,...ledger,inventory:{...inventory,configuredCapacity:admissionCapacity(AUREVA)},offer:currentTicketOffer(AUREVA),salesOpen:event.ticketSalesOpen}));
   }catch{
     // Never leak guest identities or provider errors in logs or responses.

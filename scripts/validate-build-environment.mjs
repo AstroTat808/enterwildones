@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {buildTestEnv,releaseStamp} from './build-environment.mjs';
+const sha='a'.repeat(40);
+const parent={PATH:'/bin',HOME:'/tmp',NETLIFY:'true',CONTEXT:'production',COMMIT_REF:sha,STRIPE_SECRET_KEY:'fixture-only',DATABASE_URL:'fixture-only',RESEND_API_KEY:'fixture-only',WILDONES_ADMIN_KEY:'fixture-only',WILDONES_AUREVA_2026_TICKET_CAPACITY:'200',NODE_OPTIONS:'fixture-only',npm_config_userconfig:'fixture-only'};
+assert.deepEqual(buildTestEnv(parent),{PATH:'/bin',HOME:'/tmp',CI:'true',TZ:'UTC',NODE_ENV:'test'});
+assert.equal(releaseStamp(parent),sha);
+for(const bad of [{...parent,CONTEXT:'deploy-preview'},{...parent,NETLIFY:'false'},{...parent,COMMIT_REF:'invalid'}])assert.equal(releaseStamp(bad),'');
+const runner=await readFile(new URL('./build.mjs',import.meta.url),'utf8');
+assert.match(runner,/\['prepare-static','check','test'\]/);
+assert.match(runner,/env,stdio:'inherit'/);
+assert.ok(runner.indexOf('if(!process.exitCode)')<runner.indexOf("const sha=releaseStamp"));
+const prepare=await readFile(new URL('./prepare-static.mjs',import.meta.url),'utf8');
+assert.ok(!prepare.includes('process.env.COMMIT_REF'));
+console.log('Build environment isolation, unchanged test sequence and post-test production marker: PASS.');
