@@ -1,0 +1,377 @@
+/* ENTER WILD ONES — canonical guest masthead lockup.
+   This is the single source of truth for the emblem + ENTER WILD ONES /
+   THE FOUR REALMS wordmark on every guest-facing surface, including home.
+
+   Brand geometry is a release contract. The emblem preserves the official
+   960:735 artwork ratio, while one responsive token set controls every route. */
+body.wo-guest-masthead{
+  /* Reserve the expanded masthead space in page layouts that must remain
+     stationary when the fixed header compacts during scroll. */
+  --wo-masthead-expanded-height:112px;
+  --wo-masthead-height:var(--wo-masthead-expanded-height);
+  --wo-masthead-brand-height:98px;
+  --wo-masthead-icon-w:124px;
+  --wo-masthead-gap:15px;
+  --wo-masthead-wordmark-size:13px;
+  --wo-masthead-wordmark-tracking:.20em;
+  --wo-masthead-subtitle-size:7.6px;
+  --wo-masthead-subtitle-tracking:.26em;
+  --wo-masthead-subtitle-gap:6px;
+  --bar-height:var(--wo-masthead-height);
+  --wo-masthead-ease:cubic-bezier(.2,.72,.18,1);
+}
+body.wo-guest-masthead .topbar{
+  min-height:var(--wo-masthead-height);
+  padding-top:7px;
+  padding-bottom:7px;
+  align-items:center;
+  background:rgba(4,5,8,.925);
+  border-bottom-color:rgba(255,255,255,.075);
+  -webkit-backdrop-filter:blur(15px) saturate(112%);
+  backdrop-filter:blur(15px) saturate(112%);
+  box-shadow:0 8px 28px rgba(0,0,0,.16);
+  /* Geometry changes are instantaneous so late CSS delivery cannot expose an
+     interpolated, undersized lockup. Visual surface effects may still ease. */
+  transition:
+    background-color .34s ease,
+    border-color .34s ease,
+    box-shadow .34s ease,
+    -webkit-backdrop-filter .34s ease,
+    backdrop-filter .34s ease;
+}
+body.wo-guest-masthead .topbar .brand{
+  display:flex!important;
+  align-items:center!important;
+  align-self:center!important;
+  gap:var(--wo-masthead-gap)!important;
+  min-width:0;
+  min-height:var(--wo-masthead-brand-height);
+  overflow:visible!important;
+
+}
+body.wo-guest-masthead .topbar .brand-icon{
+  position:relative!important;
+  display:block!important;
+  width:var(--wo-masthead-icon-w)!important;
+  height:auto!important;
+  aspect-ratio:960 / 735;
+  flex:0 0 var(--wo-masthead-icon-w)!important;
+  overflow:visible!important;
+  border-radius:0!important;
+  filter:drop-shadow(0 0 16px color-mix(in srgb,var(--accent) 15%,transparent))!important;
+  transition:filter .34s ease;
+}
+body.wo-guest-masthead .topbar .brand-icon img{
+  position:absolute!important;
+  display:block!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:100%!important;
+  object-fit:contain!important;
+  object-position:center center!important;
+  image-rendering:auto!important;
+  mix-blend-mode:normal!important;
+  transform:none!important;
+  filter:saturate(1.08) contrast(1.06) brightness(1.05)!important;
+  pointer-events:none;
+  transition:filter .34s ease;
+}
+body.wo-guest-masthead .topbar .brand-label{
+  display:flex!important;
+  flex:0 1 auto;
+  flex-direction:column!important;
+  justify-content:center!important;
+  align-self:center!important;
+  min-width:0;
+  margin:0!important;
+  color:#f8f0e3!important;
+  font-size:var(--wo-masthead-wordmark-size)!important;
+  font-weight:750!important;
+  line-height:1.08!important;
+  letter-spacing:var(--wo-masthead-wordmark-tracking)!important;
+  white-space:nowrap!important;
+  text-transform:uppercase;
+  opacity:1!important;
+  text-shadow:0 1px 14px rgba(240,207,122,.05);
+  transition:opacity .2s ease;
+}
+body.wo-guest-masthead .topbar .brand-label>span{
+  display:block!important;
+  margin-top:var(--wo-masthead-subtitle-gap)!important;
+  color:#b4a58f!important;
+  font-size:var(--wo-masthead-subtitle-size)!important;
+  font-weight:550!important;
+  letter-spacing:var(--wo-masthead-subtitle-tracking)!important;
+  line-height:1.1!important;
+  opacity:1!important;
+  transition:opacity .2s ease;
+}
+
+/* Homepage geometry follows the same masthead dimensions as every other guest page. */
+body.wo-guest-masthead.cinematic-home .v2-progress{top:var(--wo-masthead-height)!important}
+body.wo-guest-masthead.cinematic-home .v2-hero{padding-top:var(--wo-masthead-height)!important}
+
+/* Premium compact state after scroll: smaller, still legible, and ratio-safe. */
+body.wo-guest-masthead.masthead-scrolled{
+  --wo-masthead-height:94px;
+  --wo-masthead-brand-height:82px;
+  --wo-masthead-icon-w:102px;
+  --wo-masthead-gap:12px;
+  --wo-masthead-wordmark-size:11.4px;
+  --wo-masthead-wordmark-tracking:.19em;
+  --wo-masthead-subtitle-size:6.7px;
+  --wo-masthead-subtitle-tracking:.24em;
+  --wo-masthead-subtitle-gap:5px;
+}
+body.wo-guest-masthead.masthead-scrolled .topbar{
+  padding-top:6px;
+  padding-bottom:6px;
+  background:rgba(2,3,6,.965);
+  border-bottom-color:rgba(240,207,122,.12);
+  -webkit-backdrop-filter:blur(22px) saturate(126%);
+  backdrop-filter:blur(22px) saturate(126%);
+  box-shadow:0 16px 46px rgba(0,0,0,.34),inset 0 -1px rgba(255,255,255,.018);
+}
+body.wo-guest-masthead.masthead-scrolled .topbar .brand-icon{
+  filter:drop-shadow(0 0 13px color-mix(in srgb,var(--accent) 13%,transparent))!important;
+}
+
+@media(max-width:850px){
+  body.wo-guest-masthead{
+    --wo-masthead-expanded-height:96px;
+    --wo-masthead-brand-height:82px;
+    --wo-masthead-icon-w:88px;
+    --wo-masthead-gap:10px;
+    --wo-masthead-wordmark-size:9.6px;
+    --wo-masthead-wordmark-tracking:.15em;
+    --wo-masthead-subtitle-size:6.35px;
+    --wo-masthead-subtitle-tracking:.20em;
+    --wo-masthead-subtitle-gap:4.5px;
+  }
+  body.wo-guest-masthead .topbar{
+    padding-top:7px;
+    padding-bottom:7px;
+    gap:10px;
+  }
+  body.wo-guest-masthead .topbar .brand{
+    flex:1 1 auto;
+  }
+  body.wo-guest-masthead .topbar .brand-label{
+    max-width:166px;
+  }
+  body.wo-guest-masthead.masthead-scrolled{
+    --wo-masthead-height:88px;
+    --wo-masthead-brand-height:76px;
+    --wo-masthead-icon-w:76px;
+    --wo-masthead-gap:9px;
+    --wo-masthead-wordmark-size:8.8px;
+    --wo-masthead-wordmark-tracking:.145em;
+    --wo-masthead-subtitle-size:5.9px;
+    --wo-masthead-subtitle-tracking:.19em;
+    --wo-masthead-subtitle-gap:4px;
+  }
+}
+
+@media(max-width:430px){
+  body.wo-guest-masthead{
+    --wo-masthead-expanded-height:92px;
+    --wo-masthead-brand-height:80px;
+    --wo-masthead-icon-w:80px;
+    --wo-masthead-gap:8px;
+    --wo-masthead-wordmark-size:8.8px;
+    --wo-masthead-wordmark-tracking:.125em;
+    --wo-masthead-subtitle-size:5.9px;
+    --wo-masthead-subtitle-tracking:.17em;
+    --wo-masthead-subtitle-gap:4px;
+  }
+  body.wo-guest-masthead .topbar{
+    padding-top:6px;
+    padding-bottom:6px;
+  }
+  body.wo-guest-masthead .topbar .brand-label{
+    max-width:140px;
+  }
+  body.wo-guest-masthead.masthead-scrolled{
+    --wo-masthead-height:86px;
+    --wo-masthead-brand-height:74px;
+    --wo-masthead-icon-w:70px;
+    --wo-masthead-gap:7px;
+    --wo-masthead-wordmark-size:8.1px;
+    --wo-masthead-wordmark-tracking:.115em;
+    --wo-masthead-subtitle-size:5.5px;
+    --wo-masthead-subtitle-tracking:.15em;
+    --wo-masthead-subtitle-gap:3.5px;
+  }
+}
+
+@media(max-width:350px){
+  body.wo-guest-masthead{
+    --wo-masthead-expanded-height:88px;
+    --wo-masthead-brand-height:76px;
+    --wo-masthead-icon-w:68px;
+    --wo-masthead-gap:6.5px;
+    --wo-masthead-wordmark-size:8px;
+    --wo-masthead-wordmark-tracking:.10em;
+    --wo-masthead-subtitle-size:5.4px;
+    --wo-masthead-subtitle-tracking:.13em;
+  }
+  body.wo-guest-masthead .topbar .brand-label{
+    max-width:116px!important;
+  }
+  body.wo-guest-masthead.masthead-scrolled{
+    --wo-masthead-height:82px;
+    --wo-masthead-brand-height:70px;
+    --wo-masthead-icon-w:62px;
+    --wo-masthead-gap:6px;
+    --wo-masthead-wordmark-size:7.5px;
+    --wo-masthead-wordmark-tracking:.09em;
+    --wo-masthead-subtitle-size:5.1px;
+    --wo-masthead-subtitle-tracking:.12em;
+    --wo-masthead-subtitle-gap:3px;
+  }
+}
+
+/* Navbar brand hover is intentionally static.
+   The masthead brand is a home link, not an animated card: no lift, scale,
+   brightness pulse, opacity change, or glow jump should occur on hover. */
+@media (hover:hover) and (pointer:fine){
+  body.wo-guest-masthead .topbar .brand:hover{
+    color:inherit!important;
+    opacity:1!important;
+    transform:none!important;
+    filter:none!important;
+    text-decoration:none!important;
+  }
+  body.wo-guest-masthead .topbar .brand:hover .brand-icon{
+    transform:none!important;
+    filter:drop-shadow(0 0 16px color-mix(in srgb,var(--accent) 15%,transparent))!important;
+  }
+  body.wo-guest-masthead.masthead-scrolled .topbar .brand:hover .brand-icon{
+    filter:drop-shadow(0 0 13px color-mix(in srgb,var(--accent) 13%,transparent))!important;
+  }
+  body.wo-guest-masthead .topbar .brand:hover .brand-icon img{
+    transform:none!important;
+    filter:saturate(1.08) contrast(1.06) brightness(1.05)!important;
+    opacity:1!important;
+  }
+  body.wo-guest-masthead .topbar .brand:hover .brand-label{
+    color:#f8f0e3!important;
+    opacity:1!important;
+    transform:none!important;
+    filter:none!important;
+  }
+  body.wo-guest-masthead .topbar .brand:hover .brand-label>span{
+    color:#b4a58f!important;
+    opacity:1!important;
+    transform:none!important;
+    filter:none!important;
+  }
+}
+
+
+/* Canonical homepage footer geometry.
+   These values are intentionally hard limits: the footer is an end-credit strip,
+   never a second hero. This file is injected after retina-lockups.css. */
+body.cinematic-home.wo-guest-masthead .site-footer{
+  grid-template-columns:48px minmax(0,1fr) auto!important;
+  align-items:center!important;
+  gap:clamp(8px,1.6vw,20px)!important;
+  min-height:0!important;
+  padding:5px max(4vw,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(4vw,env(safe-area-inset-left))!important;
+}
+body.cinematic-home.wo-guest-masthead .site-footer .footer-brand{
+  width:48px!important;
+  height:48px!important;
+  margin:0!important;
+  overflow:hidden!important;
+}
+body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .footer-lockup,
+body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .web-lockup{
+  --lockup-width:48px!important;
+  width:48px!important;
+  max-width:48px!important;
+  margin:0!important;
+}
+body.cinematic-home.wo-guest-masthead .site-footer nav{
+  gap:0!important;
+  font-size:8px!important;
+  line-height:1!important;
+  letter-spacing:.10em!important;
+}
+body.cinematic-home.wo-guest-masthead .site-footer nav a{
+  min-height:28px!important;
+  padding:3px 8px!important;
+}
+body.cinematic-home.wo-guest-masthead .site-footer>span{
+  max-width:300px!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  font-size:6.8px!important;
+  line-height:1.3!important;
+  letter-spacing:.13em!important;
+  white-space:nowrap!important;
+}
+
+@media(max-width:860px){
+  body.cinematic-home.wo-guest-masthead .site-footer{
+    grid-template-columns:44px minmax(0,1fr)!important;
+    grid-template-areas:"logo nav" "legal legal"!important;
+    gap:2px 8px!important;
+    padding:5px max(12px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand{
+    grid-area:logo!important;
+    width:44px!important;
+    height:44px!important;
+    justify-self:start!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .footer-lockup,
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .web-lockup{
+    --lockup-width:44px!important;
+    width:44px!important;
+    max-width:44px!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer nav{
+    grid-area:nav!important;
+    width:100%!important;
+    max-width:none!important;
+    justify-content:flex-end!important;
+    flex-wrap:wrap!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer nav a{
+    min-height:26px!important;
+    padding:2px 6px!important;
+    font-size:7.4px!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer>span{
+    grid-area:legal!important;
+    width:100%!important;
+    max-width:none!important;
+    padding-top:4px!important;
+    border-top:1px solid rgba(255,255,255,.05)!important;
+    font-size:6.4px!important;
+    text-align:center!important;
+    white-space:normal!important;
+  }
+}
+@media(max-width:350px){
+  /* Masthead geometry is defined above. Keep this trailing block footer-only so
+     legacy footer overrides can never silently distort the shared header. */
+  body.cinematic-home.wo-guest-masthead .site-footer{
+    grid-template-columns:40px minmax(0,1fr)!important;
+    padding-left:9px!important;
+    padding-right:9px!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand{
+    width:40px!important;
+    height:40px!important;
+  }
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .footer-lockup,
+  body.cinematic-home.wo-guest-masthead .site-footer .footer-brand .web-lockup{
+    --lockup-width:40px!important;
+    width:40px!important;
+    max-width:40px!important;
+  }
+}

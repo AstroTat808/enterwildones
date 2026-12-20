@@ -11,10 +11,11 @@
   const valid = value => Object.hasOwn(realms,value) ? value : 'cycle';
   const asset = realm => `/assets/images/realms/${realms[valid(realm)].slug}-1200.webp`;
   const canonicalHome = document.body.classList.contains('cinematic-home');
+  const guestMasthead = !!document.querySelector('.topbar .brand') && !document.body.matches('.admin-page,.admin-cinematic,.operations-page,.staff-page,.check-in-page,.bar-page');
+  if(guestMasthead)document.body.classList.add('wo-guest-masthead');
 
-  // The public homepage now owns its complete visual system in /assets/css/home.css.
-  // Keep shared lockup/optical support, but do not re-inject historical global polish
-  // layers that would reintroduce cascade conflicts on the canonical homepage.
+  // The public homepage owns its structural worldbuilding. Shared brand layers below
+  // are intentionally narrow so realm identity stays consistent without cascade drift.
   if(!canonicalHome && !document.querySelector('link[data-wild-ones-polish]')){
     const link=document.createElement('link');
     link.rel='stylesheet';
@@ -36,12 +37,36 @@
     optics.dataset.wildOnesLogoOptics='';
     document.head.append(optics);
   }
+  if(!document.querySelector('link[href="/assets/css/realm-luxury-polish.css"]')){
+    const realmPolish=document.createElement('link');
+    realmPolish.rel='stylesheet';
+    realmPolish.href='/assets/css/realm-luxury-polish.css';
+    realmPolish.dataset.wildOnesRealmPolish='';
+    document.head.append(realmPolish);
+  }
   if(!canonicalHome && !document.querySelector('link[data-wild-ones-prelaunch]')){
     const prelaunch=document.createElement('link');
     prelaunch.rel='stylesheet';
     prelaunch.href='/assets/css/prelaunch-polish.css';
     prelaunch.dataset.wildOnesPrelaunch='';
     document.head.append(prelaunch);
+  }
+  const transactionalPage=['passport-page','invite-page','public-ticket-page','ticket-access-page','ticket-addons-page'].some(cls=>document.body.classList.contains(cls));
+  if(transactionalPage && !document.querySelector('link[data-wild-ones-transactional-premium]')){
+    const premium=document.createElement('link');
+    premium.rel='stylesheet';
+    premium.href='/assets/css/transactional-premium.css';
+    premium.dataset.wildOnesTransactionalPremium='';
+    document.head.append(premium);
+  }
+  // Guest chrome owns the final masthead/footer geometry. Load it last so shared
+  // retina/optics layers cannot silently shrink the header or re-expand the footer.
+  if(guestMasthead && !document.querySelector('link[data-wild-ones-masthead]')){
+    const masthead=document.createElement('link');
+    masthead.rel='stylesheet';
+    masthead.href='/assets/css/masthead-lockup.css';
+    masthead.dataset.wildOnesMasthead='';
+    document.head.append(masthead);
   }
 
   function lockup(realm, variant='page'){
@@ -85,9 +110,21 @@
       }
       let img=icon.querySelector('img');
       if(!img){img=document.createElement('img');icon.append(img);}
-      img.src=asset('cycle');
+      img.src='/assets/images/realms/enter-wild-ones-emblem.svg';
       img.alt='';
       img.decoding='sync';
+      let label=brand.querySelector('.brand-label');
+      if(!label){
+        label=document.createElement('span');
+        label.className='brand-label';
+        label.innerHTML='ENTER WILD ONES<span>THE FOUR REALMS</span>';
+        brand.append(label);
+      }else{
+        label.firstChild && (label.firstChild.nodeValue='ENTER WILD ONES');
+        let sub=label.querySelector('span');
+        if(!sub){sub=document.createElement('span');label.append(sub);}
+        sub.textContent='THE FOUR REALMS';
+      }
     });
   }
 
@@ -134,6 +171,39 @@
     document.body.prepend(cosmos);
   }
 
+  function mastheadScrollState(){
+    if(!guestMasthead)return;
+    let pending=false;
+    let observedPhysicalScroll=false;
+    const apply=()=>{
+      // Mobile WebKit can suppress window scroll events. Keep actual scroll
+      // geometry authoritative after physical movement; preserve a deliberate
+      // compact preview class at scrollY=0 until any movement really occurs.
+      const root=document.scrollingElement||document.documentElement;
+      const top=Math.max(window.scrollY||0,root.scrollTop||0,document.body.scrollTop||0);
+      const compact=top>72;
+      if(top>2)observedPhysicalScroll=true;
+      if(!observedPhysicalScroll && !compact)return;
+      if(document.body.classList.contains('masthead-scrolled')!==compact)
+        document.body.classList.toggle('masthead-scrolled',compact);
+      if(top<=2)observedPhysicalScroll=false;
+    };
+    const schedule=()=>{
+      if(pending)return;
+      pending=true;
+      requestAnimationFrame(()=>{pending=false;apply();});
+    };
+    window.addEventListener('scroll',schedule,{passive:true});
+    document.addEventListener('scroll',schedule,{passive:true,capture:true});
+    window.addEventListener('resize',schedule,{passive:true});
+    window.addEventListener('pageshow',schedule);
+    // Bounded, idempotent fallback for WebKit scroll-event suppression. This
+    // performs no DOM writes unless the true compact state has changed.
+    const recovery=setInterval(()=>{if(!document.hidden)apply();},250);
+    window.addEventListener('pagehide',()=>clearInterval(recovery),{once:true});
+    apply();
+  }
+
   function motion(){
     const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
     if(reduce)return;
@@ -174,7 +244,7 @@
     sync();
   }
 
-  window.WildOnesBrand=Object.freeze({asset,set,sync,label:realm=>realms[valid(realm)].label,lockup});
+  window.WildOnesBrand=Object.freeze({asset,set,sync,label:realm=>realms[valid(realm)].label,meta:realm=>realms[valid(realm)],lockup});
 
   const path=location.pathname.split('/').filter(Boolean);
   const slug=new URLSearchParams(location.search).get('event')||(['events','apply','public-tickets'].includes(path[0])?path[1]:'');
@@ -184,6 +254,7 @@
 
   if(!canonicalHome)addCosmos();
   sync();
+  mastheadScrollState();
   motion();
   requestAnimationFrame(()=>document.documentElement.classList.add('motion-ready'));
 
