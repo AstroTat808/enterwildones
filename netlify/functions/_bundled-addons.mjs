@@ -38,7 +38,7 @@ export function bundleTypes(selected = []) {
 
 // Validate the saved, checkout-time authoritative snapshot; do NOT reprice
 // already-paid orders when the admin updates the catalog later.
-export function verifyBundleSnapshot(selected = [], admissionPriceCents, totalCents) {
+export function verifyBundleSnapshot(selected = [], admissionPriceCents, totalCents, { upgrade = false } = {}) {
   if (!Array.isArray(selected) || selected.length > BUNDLED_TYPES.length ||
       selected.some(item => !item || typeof item !== 'object') ||
       new Set(selected.map(x => x.addonType)).size !== selected.length ||
@@ -46,22 +46,25 @@ export function verifyBundleSnapshot(selected = [], admissionPriceCents, totalCe
         !Number.isSafeInteger(item.priceCents) || item.priceCents < 50 ||
         (item.addonType === 'drink_package' && (!Number.isInteger(item.credits) || item.credits < 1 || item.credits > 24)) ||
         (item.addonType === 'late_stay' && !String(item.departureTime || '').trim())) ||
-      !Number.isSafeInteger(admissionPriceCents) || admissionPriceCents < 50 ||
+      !Number.isSafeInteger(admissionPriceCents) || (upgrade ? admissionPriceCents !== 0 || !selected.length : admissionPriceCents < 50) ||
       !Number.isSafeInteger(totalCents) || totalCents !== admissionPriceCents + addonSubtotal(selected)) {
     throw new Error('The original checkout itemized amount is invalid.');
   }
   return true;
 }
 
-export async function issueBundledAddons({ eventId, ticketId, userId, paymentId, selected = [] }) {
+export function verifyUpgradeSnapshot(selected,totalCents){return verifyBundleSnapshot(selected,0,totalCents,{upgrade:true});}
+export function isVipUpgradePayment(payment){return payment?.purchaseType==='addon'&&payment?.addonType==='vip_upgrade';}
+
+export async function issueBundledAddons({ eventId, ticketId, userId, paymentId, selected = [], purchaseSource = 'admission_bundle' }) {
   const store = blobStore(STORES.entitlements);
   for (const item of selected) {
     // A retry must never overwrite another purchase, revive a refunded item,
     // or grant twice the drink credits.
     const key = eventKey(eventId, `${ticketId}/${item.addonType}`);
-    const old = await store.get(key, { type: 'json' }).catch(() => null);
+    const old = await store.get(key, { type: 'json' });
     if (old) {
-      if (old.paymentId === paymentId && old.status === 'active') continue;
+      if (old.paymentId === paymentId && old.status === 'active' && old.eventId===eventId && old.ticketId===ticketId && old.userId===userId && old.addonType===item.addonType && old.priceCents===item.priceCents) continue;
       throw new Error('The bundled add-on has a conflicting existing entitlement.');
     }
     if (item.addonType === 'drink_package') {
@@ -72,7 +75,7 @@ export async function issueBundledAddons({ eventId, ticketId, userId, paymentId,
       entitlementId: `ent_${ticketId}_${item.addonType}`,
       eventId, ticketId, userId, addonType: item.addonType,
       paymentId, status: 'active', priceCents: item.priceCents,
-      purchasedAt: now, updatedAt: now, purchaseSource: 'admission_bundle',
+      purchasedAt: now, updatedAt: now, purchaseSource,
       ...(item.addonType === 'drink_package'
         ? { creditsPurchased: item.credits, creditsRedeemed: 0, creditsRemaining: item.credits, wristbandActivatedAt: null }
         : { departureTime: item.departureTime })
@@ -90,9 +93,10 @@ export async function setBundledAddonStatus({ eventId, ticketId, paymentId, sele
   const store = blobStore(STORES.entitlements);
   for (const item of selected) {
     const key = eventKey(eventId, `${ticketId}/${item.addonType}`);
-    const old = await store.get(key, { type: 'json' }).catch(() => null);
+    const old = await store.get(key, { type: 'json' });
     if (!old || old.paymentId !== paymentId || old.status === 'refunded') continue;
     if (status === 'active' && old.status !== 'disputed') continue;
+    if (status === 'disputed' && ['refund_pending','refund_review'].includes(old.status)) continue;
     if (old.status === status) continue;
     const now = new Date().toISOString();
     await store.setJSON(key, { ...old, status, updatedAt: now,

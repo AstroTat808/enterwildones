@@ -311,7 +311,15 @@ def verify_home_chrome(base_url:str):
           panel.scroll_into_view_if_needed()
           page.evaluate("document.fonts.ready")
           panel.locator("img").evaluate_all("async images => { await Promise.all(images.map(i => i.decode())); }")
-          panel.screenshot(path=str(OUT/("home-finale-"+label+".png")),animations="disabled")
+          # Capture document coordinates outside the fixed masthead. The four
+          # scrolled viewport comparisons below still include the real sticky UI.
+          page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          page.wait_for_timeout(550)
+          bounds=panel.bounding_box()
+          if not bounds or bounds["y"]<=hb["h"] or bounds["width"]<w-1 or page.evaluate("scrollY")!=0:
+            raise AssertionError("Cannot isolate full homepage Passport panel")
+          page.screenshot(path=str(OUT/("home-finale-"+label+".png")),full_page=True,
+                          clip=bounds,animations="disabled")
         except Exception as e:
           row["issues"].append(str(e))
         if row["issues"]:failures.append({"viewport":label,"issues":row["issues"]})
