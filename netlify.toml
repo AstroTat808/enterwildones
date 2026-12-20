@@ -9,6 +9,9 @@
 [functions."ticket-wallet"]
   included_files = ["netlify/functions/wallet-assets/**"]
 
+[functions."admin-interface-health"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+
 [[redirects]]
   from = "https://www.enterwildones.com/*"
   to = "https://enterwildones.com/:splat"
@@ -160,6 +163,12 @@
     Referrer-Policy = "no-referrer"
     Cross-Origin-Opener-Policy = "same-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+
+[[headers]]
+  for = "/admin/rehearsal-lab"
+  [headers.values]
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
 
 [[headers]]
   for = "/api/admin/*"

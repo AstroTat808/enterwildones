@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { resolveEvent, toPublicEvent } from './_events.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
 import { addonCatalog, publicAddon, aurevaVipOffer } from './_addons.mjs';
@@ -6,7 +7,7 @@ import { json } from './_response.mjs';
 export default async (req) => {
   if (req.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
   const url = new URL(req.url);
-  const event = resolveEvent({ eventId: url.searchParams.get('eventId'), slug: url.searchParams.get('event') || url.searchParams.get('slug') });
+  const event = await runtimeEvent(resolveEvent({ eventId: url.searchParams.get('eventId'), slug: url.searchParams.get('event') || url.searchParams.get('slug') }));
   if (!event || event.visibility !== 'public') return json({ error: 'Event not found.' }, 404);
 
   const schedule = ticketPricingSchedule(event.eventId);
