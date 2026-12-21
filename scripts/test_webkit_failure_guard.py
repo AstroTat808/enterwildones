@@ -36,6 +36,45 @@ class WebKitCleanups(unittest.TestCase):
                 if panel_ok and link_ok:
                     modal.wait_for.assert_called_with(state="detached",timeout=4000)
 
+    def test_launch_sigsegv_retries_once_with_identical_options(self):
+        launch = AUDIT["launch_browser"]
+        crash = type("TargetClosedError", (Exception,), {})(
+            "BrowserType.launch: closed\n<process did exit: exitCode=null, signal=SIGSEGV>")
+        engine = MagicMock()
+        engine.launch.side_effect = [crash, "browser", crash]
+        with patch.dict(launch.__globals__, {"_startup_retry_used":False}), patch("time.sleep"):
+            self.assertEqual(launch(engine,headless=True),"browser")
+            self.assertEqual(engine.launch.call_args_list[0],engine.launch.call_args_list[1])
+            with self.assertRaises(type(crash)):
+                launch(engine)
+            self.assertEqual(engine.launch.call_count,3)
+
+    def test_repeated_launch_crash_fails_and_unrelated_errors_never_retry(self):
+        launch = AUDIT["launch_browser"]
+        closed = type("TargetClosedError", (Exception,), {})
+        signature = "<process did exit: exitCode=null, signal=SIGSEGV>"
+        for error, attempts in [(closed("BrowserType.launch: "+signature),2),
+                                (closed("Page.goto: "+signature),1),
+                                (closed("BrowserType.launch: timeout"),1),
+                                (AssertionError("BrowserType.launch: "+signature),1),
+                                (RuntimeError("visual mismatch"),1)]:
+            engine = MagicMock()
+            engine.launch.side_effect = error
+            with patch.dict(launch.__globals__, {"_startup_retry_used":False}), patch("time.sleep"):
+                with self.assertRaises(type(error)):
+                    launch(engine)
+                self.assertEqual(engine.launch.call_count,attempts)
+
+    def test_menu_scroll_requires_visible_hit_without_stability_wait(self):
+        control = MagicMock()
+        control.evaluate.return_value = False
+        self.assertFalse(AUDIT["scroll_menu_control"](control))
+        script = control.evaluate.call_args.args[0]
+        self.assertIn("behavior:'instant'",script)
+        self.assertIn("document.elementFromPoint",script)
+        self.assertIn("dialog:modal",script)
+        control.scroll_into_view_if_needed.assert_not_called()
+
     def test_webkit_cleanup_success_path(self):
         with TemporaryDirectory() as root:
             calls = []

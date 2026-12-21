@@ -14,7 +14,7 @@ import tempfile
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 from admin_qa_contract import SCHEMA_VERSION, VIEWPORTS, LANDSCAPE_PHONE_WIDTHS, menu_contract
-from production_visual_qa import ADMIN_APPS, REALMS, OPS, OVERVIEW, PACKAGES, READINESS, fulfill
+from production_visual_qa import launch_browser, ADMIN_APPS, REALMS, OPS, OVERVIEW, PACKAGES, READINESS, fulfill
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -88,7 +88,7 @@ def audit(browser_type, options, output, engine):
                 # Fresh isolated contexts prevent stale requests/listeners or a crashed
                 # renderer from poisoning the remaining route and viewport cases.
                 if browser is None or not browser.is_connected():
-                    browser = browser_type.launch(**options)
+                    browser = launch_browser(browser_type, **options)
                 context = browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1, has_touch=width<900, service_workers="block")
                 context.route("**/*",mock)
                 page = context.new_page()
@@ -96,6 +96,10 @@ def audit(browser_type, options, output, engine):
                 page.goto(ORIGIN+path,wait_until="networkidle",timeout=15000)
                 page.locator("h1:visible").first.wait_for(state="visible",timeout=5000)
                 if path=="/admin/operations":
+                    if width in LANDSCAPE_PHONE_WIDTHS:
+                        assert page.locator('.ops-toolbar').evaluate(
+                            "el => getComputedStyle(el).position === 'static'"
+                        ), "Landscape filter toolbar must scroll with the page"
                     # Exercise every tab in the synthetic populated view.
                     for tab in page.locator("[data-tab]").all():tab.click()
                     page.locator('[data-tab="tickets"]').click()

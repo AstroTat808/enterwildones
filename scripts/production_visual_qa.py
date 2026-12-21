@@ -686,6 +686,40 @@ def state_checks(page,case,width=None,browser_name="chromium"):
   if unloaded:f.append("Passport realm images must be fully decoded before audit")
  return f
 
+_startup_retry_used = False
+
+def launch_browser(browser_type, **options):
+ """Retry one confirmed pre-session SIGSEGV per QA process, never a test."""
+ global _startup_retry_used
+ try:
+  return browser_type.launch(**options)
+ except Exception as error:
+  details=str(error)
+  if (_startup_retry_used or type(error).__name__ != "TargetClosedError"
+      or not details.startswith("BrowserType.launch:")
+      or "<process did exit: exitCode=null, signal=SIGSEGV>" not in details):
+   raise
+  _startup_retry_used=True
+  print(f"::warning::Browser startup SIGSEGV ({browser_type.name}). Retrying launch once before any page is created.",flush=True)
+  time.sleep(1)
+  return browser_type.launch(**options)
+
+
+def scroll_menu_control(control):
+ # WebKit may never report compositor stability on an animated masthead.
+ # Scroll synchronously, then require a real unobstructed hit in the panel.
+ return control.evaluate("""el=>{
+   el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   const panel=el.closest('dialog:modal .admin-sidebar-panel');
+   if (!panel) return false;
+   const r=el.getBoundingClientRect(), b=panel.getBoundingClientRect();
+   const x=r.left+r.width/2, y=r.top+r.height/2;
+   return r.width>0 && r.height>0 && r.top>=b.top-1 && r.bottom<=b.bottom+1 &&
+          x>=0 && x<innerWidth && y>=0 && y<innerHeight &&
+          el.contains(document.elementFromPoint(x,y));
+ }""",timeout=4000)
+
+
 def touch_menu_control(page,target):
  # Mobile WebKit can keep the topbar animating, preventing Locator.tap()
  # from achieving Playwright's "stable" actionability condition. A real
@@ -733,13 +767,9 @@ def mobile_menu(page,width,browser_name="chromium"):
   }"""):return False
   link=dialog.locator('nav[aria-label="Master admin pages"] a:visible').first
   link.wait_for(state="visible",timeout=4000)
-  link.scroll_into_view_if_needed(timeout=4000)
-  if not link.evaluate("""el=>{
-   const r=el.getBoundingClientRect();
-   return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
-  }"""):return False
+  if not scroll_menu_control(link):return False
   close=dialog.locator("[data-admin-nav-close]")
-  close.scroll_into_view_if_needed(timeout=4000)
+  if not scroll_menu_control(close):return False
   if browser_name=="webkit":touch_menu_control(page,close)
   else:close.click(timeout=4000)
   dialog.wait_for(state="detached",timeout=4000)
@@ -792,7 +822,7 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  root=OUT/(suite+"-"+browser_name+suffix);root.mkdir(parents=True,exist_ok=True);results=[]
  progress=root/"progress.jsonl"
  with sync_playwright() as p:
-  browser=getattr(p,browser_name).launch()
+  browser=launch_browser(getattr(p,browser_name))
   for vp,w,h,dpr in groups:
    ctx=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark")
    for case in cases:
@@ -878,7 +908,7 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
    guarded_browser_cleanup(ctx.close,root,f"context:{vp}",browser_name)
   guarded_browser_cleanup(browser.close,root,"browser",browser_name)
  with sync_playwright() as p:
-  b=getattr(p,browser_name).launch();c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
+  b=launch_browser(getattr(p,browser_name));c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
   motion={"suite":suite,"browser":browser_name,"case":case.name,"reducedMotion":True}
   try:
    r=page.goto(BASE+case.path,wait_until="domcontentloaded",timeout=45000)

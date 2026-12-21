@@ -220,7 +220,7 @@ def verify_mastheads(base_url:str,browser_name:str="chromium"):
       if label["w"]<=0 or sub["w"]<=0:row["failures"].append(f"wordmark not visible in {phase} header")
 
     with sync_playwright() as p:
-      browser=getattr(p,browser_name).launch()
+      browser=qa.launch_browser(getattr(p,browser_name))
       for vp,w,h,dpr in MASTHEAD_VIEWPORTS:
         for name,path,state in MASTHEAD_ROUTES:
           context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark",reduced_motion="reduce")
@@ -265,7 +265,7 @@ def verify_home_chrome(base_url:str):
     failures=[];rows=[]
     viewports=[("320",320,568,2),("390",390,844,2),("430",430,932,3),("768",768,1024,2),("1024",1024,768,1),("1366",1366,768,1),("1440",1440,1000,1),("1920",1920,1080,1)]
     with sync_playwright() as p:
-      browser=p.chromium.launch()
+      browser=qa.launch_browser(p.chromium)
       for label,w,h,dpr in viewports:
         context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark",reduced_motion="reduce")
         page=context.new_page();qa.fixtures(page,"home")
@@ -384,7 +384,7 @@ def verify_ticket_credential_geometry(base_url:str):
 <footer class="site-footer"><nav><a href="#">THE REALMS</a><a href="#">PASSPORT</a><a href="#">CONTACT</a></nav><span>WILD ONES LLC / HAWAI'I / ENTERWILDONES.COM</span></footer>
 </body></html>"""
     with sync_playwright() as p:
-      browser=p.chromium.launch()
+      browser=qa.launch_browser(p.chromium)
       for label,w,h,dpr in viewports:
         context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=True,has_touch=True,color_scheme="dark",reduced_motion="reduce")
         page=context.new_page();row={"viewport":label,"width":w,"height":h,"issues":[]}
@@ -522,7 +522,7 @@ def capture(base_url:str,dest:Path,cases=None,*,verify_passport=False):
     dest.mkdir(parents=True,exist_ok=True)
     results=[]
     with sync_playwright() as p:
-      browser=p.chromium.launch()
+      browser=qa.launch_browser(p.chromium)
       for case in CASES if cases is None else cases:
         w,h=case["viewport"]
         context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=case["dpr"],is_mobile=w<900,has_touch=w<900,color_scheme="dark",reduced_motion="reduce")
