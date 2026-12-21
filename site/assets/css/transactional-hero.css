@@ -10,22 +10,30 @@
   --tx-gold:#e6c879;
   --tx-radius:26px;
   --tx-shadow:0 30px 90px rgba(0,0,0,.48);
-  --tx-realm-gradient:linear-gradient(90deg,#f2d67b 0%,#fff0bd 18%,#80e2ee 39%,#ff9551 64%,#b78eff 86%,#efe2c8 100%);
+  --tx-realm-gradient:var(--wo-realm-gradient,linear-gradient(90deg,#f2d67b 0%,#fff0bd 18%,#80e2ee 39%,#ff9551 64%,#b78eff 86%,#efe2c8 100%));
   --tx-cycle-gradient:var(--tx-realm-gradient);
-  --tx-font-display:"Iowan Old Style",Baskerville,Georgia,serif;
+  --tx-font-display:var(--wo-font-display,"Iowan Old Style",Baskerville,Georgia,serif);
   --tx-font-ui:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  /* Shared type scale: one hierarchy for Passport, invite, checkout and ticket states. */
   --tx-display-size:clamp(3rem,7vw,6.5rem);
   --tx-page-title-size:clamp(2.75rem,6vw,5.25rem);
   --tx-section-title-size:clamp(2rem,4vw,3.25rem);
+  --tx-card-title-size:clamp(1.875rem,3.5vw,2.75rem);
+  --tx-body-size:clamp(.9375rem,1.15vw,1.0625rem);
+  --tx-label-size:.625rem;
   --tx-display-leading:.95;
   --tx-page-title-leading:.98;
+  --tx-section-title-leading:1.04;
+  --tx-card-title-leading:1.08;
   --tx-title-tracking:-.04em;
   --tx-section-tracking:-.028em;
+  --tx-card-title-tracking:-.018em;
   --tx-label-tracking:.20em;
   --tx-copy-leading:1.72;
-  --tx-subheadline-size:clamp(1rem,1.35vw,1.125rem);
-  --tx-subheadline-leading:1.70;
-  --tx-subheadline-tracking:.03em;
+  --tx-subheadline-size:clamp(1rem,1.3vw,1.125rem);
+  --tx-subheadline-leading:1.64;
+  --tx-subheadline-tracking:.018em;
+  --tx-subheadline-weight:350;
 }
 
 :is(.tx-page,.passport-page,.invite-page,.ticket-access-page,.public-ticket-page,.ticket-addons-page,.tx-generated-page){
@@ -44,9 +52,9 @@
   letter-spacing:var(--tx-section-tracking);
 }
 :is(.tx-page,.passport-page,.invite-page,.ticket-access-page,.public-ticket-page,.ticket-addons-page,.tx-generated-page)
-:is(.eyebrow,.realm-chip,.tx-label,.meta small){
+:is(.eyebrow,.realm-chip,.tx-label,.tx-meta-label,.meta small){
   font-family:var(--tx-font-ui);
-  font-size:10px;
+  font-size:var(--tx-label-size);
   font-weight:800;
   line-height:1.5;
   letter-spacing:var(--tx-label-tracking);
@@ -58,7 +66,8 @@
   line-height:var(--tx-copy-leading);
 }
 
-/* Shared semantic typography utilities for Passport and ticket flows. */
+/* Shared semantic typography utilities for every Passport and ticket-flow surface.
+   Use these roles instead of page-local font declarations so hierarchy stays consistent. */
 .tx-display-title{
   font-family:var(--tx-font-display)!important;
   font-size:var(--tx-display-size)!important;
@@ -79,13 +88,22 @@
   font-family:var(--tx-font-display)!important;
   font-size:var(--tx-section-title-size)!important;
   font-weight:400!important;
-  line-height:1.04!important;
+  line-height:var(--tx-section-title-leading)!important;
   letter-spacing:var(--tx-section-tracking)!important;
   text-wrap:balance;
 }
-.tx-label{
+.tx-card-title{
+  font-family:var(--tx-font-display)!important;
+  font-size:var(--tx-card-title-size)!important;
+  font-weight:400!important;
+  line-height:var(--tx-card-title-leading)!important;
+  letter-spacing:var(--tx-card-title-tracking)!important;
+  text-wrap:balance;
+}
+.tx-label,
+.tx-meta-label{
   font-family:var(--tx-font-ui)!important;
-  font-size:10px!important;
+  font-size:var(--tx-label-size)!important;
   font-weight:800!important;
   line-height:1.5!important;
   letter-spacing:var(--tx-label-tracking)!important;
@@ -95,12 +113,20 @@
   max-width:640px;
   font-family:var(--tx-font-ui)!important;
   font-size:var(--tx-subheadline-size)!important;
-  font-weight:500!important;
+  font-weight:var(--tx-subheadline-weight)!important;
   line-height:var(--tx-subheadline-leading)!important;
   letter-spacing:var(--tx-subheadline-tracking)!important;
-  color:rgba(233,224,211,.78);
+  color:rgba(235,227,216,.76);
   text-wrap:balance;
-  text-shadow:0 1px 22px rgba(0,0,0,.24);
+  text-shadow:0 1px 18px rgba(0,0,0,.28);
+}
+.tx-body{
+  font-family:var(--tx-font-ui)!important;
+  font-size:var(--tx-body-size)!important;
+  font-weight:400!important;
+  line-height:var(--tx-copy-leading)!important;
+  letter-spacing:.004em!important;
+  color:var(--tx-muted);
 }
 
 .tx-page,
@@ -160,12 +186,7 @@
   color:#f3d88a;
   text-shadow:0 0 22px rgba(255,255,255,.12),0 0 34px rgba(215,172,88,.08);
 }
-.realm-gradient-title{
-  font-size:var(--tx-display-size)!important;
-  font-weight:800!important;
-  line-height:var(--tx-display-leading)!important;
-  letter-spacing:var(--tx-title-tracking)!important;
-}
+.realm-gradient-title{font-family:var(--tx-font-display)!important}
 @supports ((-webkit-background-clip:text) or (background-clip:text)){
   .realm-gradient-title,
   .tx-cycle-title{
@@ -213,13 +234,11 @@
   top:0;
   background:linear-gradient(90deg,transparent,rgba(232,200,121,.62),rgba(121,218,232,.46),rgba(255,149,81,.46),rgba(183,142,255,.52),transparent);
 }
-.tx-hero-card .eyebrow{margin:0 0 18px;color:#d7c8ac;letter-spacing:.34em}
+.tx-hero-card .eyebrow{margin:0 0 18px;color:#d7c8ac}
 .tx-hero-card h1,
 .tx-hero-card .tx-title{
   max-width:12ch;
   margin:0 auto 24px;
-  font:400 clamp(48px,7vw,86px)/.98 "Iowan Old Style",Baskerville,Georgia,serif;
-  letter-spacing:-.052em;
   text-wrap:balance;
 }
 .tx-hero-card .tx-copy,
@@ -228,8 +247,6 @@
   max-width:670px;
   margin:0 auto;
   color:var(--tx-muted);
-  font-size:clamp(15px,1.5vw,18px);
-  line-height:1.75;
 }
 .tx-note{
   margin:22px auto 0;
@@ -257,8 +274,9 @@
   .tx-actions .button:hover,.tx-actions .button:focus-visible,.tx-hero-card .button:hover,.tx-hero-card .button:focus-visible{transform:translateY(-2px);filter:brightness(1.03);box-shadow:0 18px 44px rgba(0,0,0,.34)}
 }
 
-/* Passport dashboard */
-.passport-page .shell{padding-top:calc(var(--bar-height,84px) + 56px);padding-bottom:88px}
+/* Passport dashboard: the fixed masthead can compact without moving the
+   credential layout, including while a guest scrolls toward a purchase CTA. */
+.passport-page .shell{padding-top:calc(var(--wo-masthead-expanded-height,var(--bar-height,84px)) + 56px);padding-bottom:88px}
 .passport-page .shell-inner{width:min(1200px,100%)}
 .passport-page .passport-header{
   position:relative;
@@ -293,32 +311,17 @@
 .passport-page .passport-header h1{
   max-width:10ch;
   margin:10px auto 18px;
-  font-family:var(--tx-font-display)!important;
-  font-size:clamp(54px,8vw,104px);
-  font-weight:400;
-  line-height:.94;
-  letter-spacing:-.056em;
   text-align:center;
   text-wrap:balance;
 }
 .passport-page .passport-header h1.realm-gradient-title{
-  font-size:var(--tx-display-size)!important;
-  font-weight:800!important;
-  line-height:.95!important;
-  letter-spacing:-.04em!important;
   text-shadow:0 0 18px rgba(255,255,255,.14),0 0 30px rgba(232,200,121,.08);
 }
 .passport-page .passport-header .lede{
   margin:0 auto;
   max-width:640px;
-  color:rgba(233,224,211,.78);
-  font-size:clamp(15.5px,1.35vw,18px);
-  font-weight:400;
-  line-height:1.72;
-  letter-spacing:.024em;
   text-align:center;
   text-wrap:balance;
-  text-shadow:0 1px 22px rgba(0,0,0,.24);
 }
 .passport-page #login.panel,
 .passport-page .passport-account-panel{
@@ -329,9 +332,19 @@
   backdrop-filter:blur(14px);
 }
 .passport-page #login.panel{max-width:840px;margin:0 auto;padding:clamp(28px,4vw,46px)}
-.passport-page #login.panel h2{margin-top:0;font-size:clamp(34px,4vw,52px)}
+.passport-page #login.panel h2{margin-top:0}
 .passport-page .loginrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:24px}
 .passport-page .loginrow input{min-height:52px;padding:0 16px;border:1px solid rgba(255,255,255,.15);border-radius:10px;background:rgba(1,2,5,.76);color:#fff;font-size:16px}
+/* Keep Cloudflare verification visually distinct from the Passport CTA. */
+.passport-page #passport-turnstile-widget{
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  width:100%;
+  min-width:0;
+  min-height:65px;
+  margin:24px auto 0;
+}
 .passport-page #status{min-height:20px;margin-bottom:0;color:#aaa}
 .passport-page #realms.passport-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
 .passport-page #realms.passport-grid>.passport-card{
@@ -376,16 +389,15 @@
   box-shadow:var(--tx-shadow),inset 0 1px rgba(255,255,255,.04);
   backdrop-filter:blur(15px);
 }
-.ticket-access-page .purchase h1{margin:0 auto 10px;font:400 clamp(48px,8vw,82px)/1 "Iowan Old Style",Baskerville,Georgia,serif;letter-spacing:-.045em}
-.ticket-access-page .purchase #realm{color:#a99e90;letter-spacing:.14em;text-transform:uppercase;font-size:10px}
+.ticket-access-page .purchase h1{margin:0 auto 10px}
+.ticket-access-page .purchase #realm{color:#a99e90}
 .ticket-access-page .purchase .price{font-size:clamp(56px,10vw,84px);margin:22px 0 14px}
 .ticket-access-page #release{display:inline-flex!important;margin:8px auto 0;padding:7px 11px;border:1px solid color-mix(in srgb,var(--accent) 44%,transparent);border-radius:999px}
 .ticket-access-page #release[hidden]{display:none!important}
-.ticket-access-page #releaseCountdown{font-variant-numeric:tabular-nums;letter-spacing:.08em;color:#d5c6ae}
+.ticket-access-page #releaseCountdown{font-variant-numeric:tabular-nums;color:#d5c6ae}
 .ticket-access-page #buy{margin-top:24px}
 
 /* Generated server-rendered pages */
-.tx-generated-page{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .tx-generated-page a{color:inherit;text-decoration:none}
 .tx-generated-page .topbar{
   position:relative;
@@ -405,9 +417,9 @@
 .tx-generated-page .site-footer nav{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin-bottom:16px}
 .tx-generated-page .tx-generated-shell{min-height:calc(100vh - 168px);display:grid;place-items:center;padding:60px 18px 72px}
 .tx-generated-page .tx-generated-card{width:min(880px,100%);padding:clamp(32px,6vw,68px);border:1px solid rgba(255,255,255,.13);border-radius:26px;background:linear-gradient(180deg,rgba(10,12,18,.76),rgba(4,5,9,.9));box-shadow:var(--tx-shadow);backdrop-filter:blur(16px);text-align:center}
-.tx-generated-page .tx-generated-card .eyebrow{color:#d7c8ac;font-size:10px;font-weight:800;letter-spacing:.3em;text-transform:uppercase}
-.tx-generated-page .tx-generated-card h1{max-width:12ch;margin:18px auto 22px;font-family:var(--tx-font-display);font-size:var(--tx-page-title-size);font-weight:400;line-height:var(--tx-page-title-leading);letter-spacing:var(--tx-title-tracking);text-wrap:balance}
-.tx-generated-page .tx-generated-card p{max-width:650px;margin:0 auto;color:var(--tx-muted);font-size:16px;line-height:1.75}
+.tx-generated-page .tx-generated-card .eyebrow{color:#d7c8ac}
+.tx-generated-page .tx-generated-card h1{max-width:12ch;margin:18px auto 22px;text-wrap:balance}
+.tx-generated-page .tx-generated-card .tx-subheadline{max-width:650px;margin:0 auto;color:var(--tx-muted)}
 .tx-generated-page .tx-generated-card form{margin-top:28px}
 .tx-generated-page .tx-generated-card button,.tx-generated-page .tx-generated-card .button{min-height:50px;padding:15px 24px;border:1px solid rgba(242,226,190,.72);border-radius:10px;background:linear-gradient(180deg,#f5efe4,#ddd3c2);color:#08090c;font-size:10px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;cursor:pointer}
 .tx-generated-page .tx-generated-note{margin-top:22px!important;color:var(--tx-dim)!important;font-size:11px!important}
@@ -416,8 +428,7 @@
   .tx-page::before,.passport-page::before,.invite-page::before,.ticket-access-page::before,.tx-generated-page::before{background-image:url('/assets/images/campaign/four-realms-portals-768.webp');background-size:cover;opacity:.21}
   .tx-hero-shell{width:min(100% - 24px,900px);padding-top:calc(var(--bar-height,74px) + 28px);padding-bottom:48px}
   .tx-hero-card{padding:34px 20px;border-radius:20px}
-  .tx-hero-card h1,.tx-hero-card .tx-title{font-size:clamp(42px,13vw,64px)}
-  .passport-page .shell{padding-left:12px;padding-right:12px;padding-top:calc(var(--bar-height,74px) + 28px)}
+  .passport-page .shell{padding-left:12px;padding-right:12px;padding-top:calc(var(--wo-masthead-expanded-height,var(--bar-height,74px)) + 28px)}
   .passport-page .passport-header{min-height:390px;padding:42px 18px;border-radius:22px}
   .passport-page #realms.passport-grid{grid-template-columns:1fr}
   .passport-page .loginrow{grid-template-columns:1fr}
@@ -521,40 +532,32 @@
   color:rgba(246,235,215,.80);
   backdrop-filter:blur(10px);
   -webkit-backdrop-filter:blur(10px);
-  letter-spacing:.30em!important;
 }
 .passport-page .passport-header h1.realm-gradient-title{
   max-width:9.5ch;
   margin:0 auto 22px;
-  font-size:clamp(3.45rem,7.6vw,7.2rem)!important;
-  line-height:.91!important;
-  letter-spacing:-.045em!important;
   text-shadow:
     0 2px 26px rgba(0,0,0,.62),
     0 0 26px rgba(255,255,255,.08);
 }
 .passport-page .passport-header .tx-subheadline{
   position:relative;
-  max-width:700px;
+  max-width:650px;
   margin:0 auto;
-  padding-top:20px;
-  color:rgba(247,240,229,.88);
-  font-size:clamp(1.02rem,1.45vw,1.22rem)!important;
-  font-weight:500!important;
-  line-height:1.65!important;
-  letter-spacing:.035em!important;
-  text-shadow:0 2px 20px rgba(0,0,0,.48);
+  padding-top:19px;
+  color:rgba(242,234,222,.80);
+  text-shadow:0 2px 18px rgba(0,0,0,.44);
 }
 .passport-page .passport-header .tx-subheadline::before{
   content:"";
   position:absolute;
   left:50%;
   top:0;
-  width:min(250px,52vw);
+  width:min(220px,48vw);
   height:1px;
   transform:translateX(-50%);
-  background:linear-gradient(90deg,transparent,rgba(242,214,123,.72),rgba(128,226,238,.54),rgba(255,149,81,.54),rgba(183,142,255,.62),transparent);
-  box-shadow:0 0 18px rgba(232,200,121,.18);
+  background:linear-gradient(90deg,transparent,rgba(242,214,123,.48),rgba(128,226,238,.34),rgba(255,149,81,.32),rgba(183,142,255,.38),transparent);
+  box-shadow:0 0 14px rgba(232,200,121,.11);
 }
 @media(hover:hover) and (pointer:fine){
   .passport-page .passport-header .page-brand{
@@ -574,27 +577,29 @@
   .passport-page .passport-header>.eyebrow{
     margin-bottom:16px;
     padding-inline:13px 10px;
-    font-size:9px!important;
-    letter-spacing:.22em!important;
   }
-  .passport-page .passport-header h1.realm-gradient-title{
-    max-width:10ch;
-    font-size:clamp(3rem,14vw,4.8rem)!important;
-    line-height:.93!important;
-  }
+  .passport-page .passport-header h1.realm-gradient-title{max-width:10ch}
   .passport-page .passport-header .tx-subheadline{
     max-width:32rem;
     padding-top:18px;
-    font-size:clamp(.98rem,4vw,1.1rem)!important;
-    line-height:1.62!important;
   }
 }
 @media(max-width:420px){
   .passport-page .passport-header{min-height:470px;padding:40px 16px 48px}
   .passport-page .passport-header .page-brand{width:min(235px,72vw)}
-  .passport-page .passport-header h1.realm-gradient-title{font-size:clamp(2.65rem,13.5vw,3.65rem)!important}
+
 }
 @media(prefers-reduced-motion:reduce){
   .passport-page .passport-header .page-brand{transition:none!important;transform:none!important}
 }
 
+
+
+/* Supporting copy deliberately stays quieter than realm-gradient headlines.
+   Realm color is carried by the hairline/accent treatment, not by full-spectrum body text. */
+:is(.realm-gradient-title,.tx-cycle-title) + .tx-subheadline{
+  color:rgba(235,227,216,.78)!important;
+  background:none!important;
+  -webkit-text-fill-color:currentColor!important;
+  text-shadow:0 2px 18px rgba(0,0,0,.42);
+}

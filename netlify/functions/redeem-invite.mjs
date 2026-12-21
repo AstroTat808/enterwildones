@@ -1,3 +1,4 @@
+import { runtimeEvent } from './_sales-control.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { inviteAccessCookie, redeemInvitation } from './_invitations.mjs';
 import { checkoutAllowed } from './_checkout-access.mjs';
@@ -17,9 +18,10 @@ export default async (req) => {
     const result = await redeemInvitation(body.code);
     const user = await blobStore(STORES.users).get(result.invitation.userId, { type: 'json' }).catch(() => null);
     const trustedEmail = user?.status === 'active' ? user.email : null;
-    const purchaseAvailable = checkoutAllowed(result.event, result.invitation, trustedEmail);
+    const event=await runtimeEvent(result.event);
+    const purchaseAvailable = checkoutAllowed(event, result.invitation, trustedEmail);
     await writeAudit({ eventId: result.event.eventId, action: 'invitation.redeemed', actor: 'guest', targetType: 'invitation', targetId: result.invitation.invitationId, detail: { applicationId: result.invitation.applicationId, userId: result.invitation.userId, purchaseAvailable } });
-    return json({ ok: true, accessGranted: true, event: toPublicEvent(result.event), invitationId: result.invitation.invitationId, nextUrl: purchaseAvailable ? `/ticket-access?event=${encodeURIComponent(result.event.slug)}` : result.event.routes.event, ticketSalesOpen: result.event.ticketSalesOpen, purchaseAvailable }, 200, { 'Set-Cookie': inviteAccessCookie(result.event.eventId, result.access.token, result.access.exp) });
+    return json({ ok: true, accessGranted: true, event: toPublicEvent(event), invitationId: result.invitation.invitationId, nextUrl: purchaseAvailable ? `/ticket-access?event=${encodeURIComponent(result.event.slug)}` : result.event.routes.event, ticketSalesOpen: event.ticketSalesOpen, purchaseAvailable }, 200, { 'Set-Cookie': inviteAccessCookie(result.event.eventId, result.access.token, result.access.exp) });
   } catch (error) { const status = error.code === 'INVALID_CODE' ? 400 : ['USED', 'EXPIRED', 'REVOKED'].includes(error.code) ? 409 : 500; return json({ error: error.message || 'Invitation redemption failed.', code: error.code || 'redeem_failed' }, status); }
 };
 export const config = { path: '/api/redeem-invite' };

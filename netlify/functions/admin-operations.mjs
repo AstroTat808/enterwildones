@@ -1,7 +1,13 @@
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
+import { waiverGate } from './_waiver-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
+import { setBundledAddonStatus,isVipUpgradePayment } from './_bundled-addons.mjs';
+import { refundBundledAddon, withRefundPaymentLock } from './_bundle-refunds.mjs';
+import { trackedEmail } from './_email-service.mjs';
+import { renderInvitationEmail, renderBrandedNoticeEmail } from './_mail-templates.mjs';
 import { getEvent, listEvents, toPublicEvent } from './_events.mjs';
 import { createInvitation } from './_invitations.mjs';
 import { existingTicketForUser, loadApplication, loadTicket } from './_payments.mjs';
@@ -11,6 +17,7 @@ import { sameOrigin } from './_security.mjs';
 import { stripePost } from './_stripe.mjs';
 import { STORES, eventKey } from './_stores.mjs';
 import { writeAudit } from './_audit.mjs';
+import { issueCompAdmission, releaseAdmission } from './_admission-inventory.mjs';
 
 const ACTIVE_TICKET = new Set(['paid', 'checked_in']);
 const SAFE_INVITE = new Set(['active', 'redeemed', 'fulfilled', 'revoked']);
@@ -22,7 +29,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const value = await store.get(key, { type: 'json' }).catch(() => null);
-    if (value?.eventId === eventId) out.push(value);
+    if (value?.eventId === eventId && (storeName!==STORES.payments || (value.paymentId && key===eventKey(eventId,value.paymentId)))) out.push(value);
   }
   return out;
 }
@@ -39,27 +46,48 @@ function csvResponse(rows) {
   const text = rows.map((row) => row.map(csvCell).join(',')).join('\n');
   return new Response(text, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="wild-ones-export.csv"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
-async function email({ to, subject, text, key }) {
-  if (!env('RESEND_API_KEY') || !env('WILDONES_EMAIL_FROM') || !to) return { sent: false, reason: 'email_not_configured' };
-  const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json', 'Idempotency-Key': String(key).slice(0, 256) }, body: JSON.stringify({ from: env('WILDONES_EMAIL_FROM'), to: [to], subject, text }) });
-  if (!response.ok) return { sent: false, reason: `provider_${response.status}` };
-  const data = await response.json().catch(() => ({}));
-  return { sent: true, id: data.id || null };
+async function email({ eventId, kind, to, subject, text, html, key }) {
+  const result = await trackedEmail({ eventId, kind, to, subject, text, html, key, retryable: false });
+  return { sent: result.sent, id: result.id || null, reason: result.reason || null };
 }
 async function sendInvite(event, application, code, invite) {
   const site = (env('WILDONES_SITE_URL') || 'https://enterwildones.com').replace(/\/$/, '');
-  const name = application?.preferredName || application?.fullName || 'Wild Ones guest';
-  return email({ to: application?.email || invite.email, subject: `${event.name}: your Wild Ones invitation`, key: `wildones-admin-invite-${invite.invitationId}`, text: [`${name},`, '', `Your ${event.name} invitation is ready.`, `Invitation code: ${code}`, `Redeem it here: ${site}/invite`, '', `This code expires ${invite.expiresAt}.`, 'Keep this invitation private.'].join('\n') });
+  const name = application?.preferredName || application?.fullName || 'Wild One';
+  const mail = renderInvitationEmail({
+    event, name, code, expiresAt: invite.expiresAt, site,
+    support: env('WILDONES_HELP_EMAIL', 'help@enterwildones.com')
+  });
+  return email({
+    eventId: event.eventId, kind: 'invitation_reissue',
+    to: application?.email || invite.email, subject: mail.subject,
+    text: mail.text, html: mail.html,
+    key: `wildones-admin-invite-${invite.invitationId}`
+  });
 }
 async function sendTicketReminder(event, ticket, application, kind) {
   const token = makeTicketToken(ticket);
   if (!token) throw new Error('Ticket token could not be generated.');
   const site = (env('WILDONES_SITE_URL') || 'https://enterwildones.com').replace(/\/$/, '');
   const url = `${site}/ticket?token=${encodeURIComponent(token)}`;
-  const name = application?.preferredName || application?.fullName || 'Wild Ones guest';
-  const subject = kind === 'waiver' ? `${event.name}: sign your waiver before entry` : `${event.name}: your digital ticket`;
-  const text = kind === 'waiver' ? [`${name},`, '', `Your ${event.name} admission is confirmed, but your QR remains locked until the required waiver is signed.`, `Open your ticket and sign now: ${url}`, '', 'Keep your ticket link private.'].join('\n') : [`${name},`, '', `Your ${event.name} digital ticket is ready.`, `Open it here: ${url}`, '', 'Keep your ticket link private.'].join('\n');
-  return email({ to: application?.email, subject, text, key: `wildones-${kind}-${event.eventId}-${ticket.ticketId}-${new Date().toISOString().slice(0, 10)}` });
+  const name = application?.preferredName || application?.fullName || 'Wild One';
+  const waiver = kind === 'waiver';
+  const mail = renderBrandedNoticeEmail({
+    event, name, title: waiver ? 'Your Waiver Awaits' : 'Your Digital Ticket Is Ready',
+    subject: waiver ? `${event.name}: sign your waiver before entry` : `${event.name}: your digital ticket`,
+    preview: waiver ? 'Complete the required waiver to unlock your secure entry QR.' : 'Your digital Wild Ones credential is ready.',
+    introduction: waiver ? 'One final step before entering your realm.' : 'Your place in the realm is secured.',
+    message: waiver ? `Your ${event.name} admission is confirmed, but your QR remains locked until the required waiver is signed.` :
+      `Your ${event.name} digital ticket is ready.`,
+    actionUrl: url,
+    actionLabel: waiver ? 'Open Ticket & Sign Waiver' : 'Open Digital Ticket',
+    note: 'Keep this private ticket link secure. Only the ticket holder should use it.',
+    support: env('WILDONES_HELP_EMAIL', 'help@enterwildones.com')
+  });
+  return email({
+    eventId: event.eventId, kind: waiver ? 'waiver_reminder' : 'ticket_reminder',
+    to: application?.email, subject: mail.subject, text: mail.text, html: mail.html,
+    key: `wildones-${kind}-${event.eventId}-${ticket.ticketId}-${new Date().toISOString().slice(0, 10)}`
+  });
 }
 async function snapshot(eventId) {
   const [applications, invitations, tickets, payments, entitlements, checkins] = await Promise.all([
@@ -68,7 +96,7 @@ async function snapshot(eventId) {
   const appById = new Map(applications.map((x) => [x.applicationId, x]));
   const paymentById = new Map(payments.filter((x) => x.paymentId).map((x) => [x.paymentId, x]));
   const hydratedInvitations = invitations.map((x) => { const app = appById.get(x.applicationId); return { invitationId: x.invitationId, applicationId: x.applicationId, userId: x.userId, email: x.email || app?.email || null, label: x.label, createdAt: x.createdAt, expiresAt: x.expiresAt, maxTickets: x.maxTickets, purchaseCount: x.purchaseCount || 0, redeemedAt: x.redeemedAt || null, fulfilledAt: x.fulfilledAt || null, revokedAt: x.revokedAt || null, status: invitationState(x), guestName: app?.fullName || x.label || 'Guest' }; });
-  const hydratedTickets = tickets.map((x) => { const app = appById.get(x.applicationId); const payment = paymentById.get(x.paymentId); return { ticketId: x.ticketId, applicationId: x.applicationId, invitationId: x.invitationId, userId: x.userId, guestName: app?.fullName || 'Guest', email: app?.email || null, phone: app?.phone || null, status: x.status, ticketSource: x.ticketSource || (x.paymentId ? 'stripe' : 'comp'), paymentId: x.paymentId || null, amountTotal: Number(payment?.amountTotal || 0), currency: payment?.currency || 'usd', issuedAt: x.issuedAt || null, checkedInAt: x.checkedInAt || null, waiverSignedAt: x.waiverSignedAt || null, refundedAt: x.refundedAt || null }; });
+  const hydratedTickets = await Promise.all(tickets.map(async (x) => { const waiverState=await waiverGate(x); const app = appById.get(x.applicationId); const payment = paymentById.get(x.paymentId); return { ticketId: x.ticketId, applicationId: x.applicationId, invitationId: x.invitationId, userId: x.userId, guestName: app?.fullName || 'Guest', email: app?.email || null, phone: app?.phone || null, status: x.status, ticketSource: x.ticketSource || (x.paymentId ? 'stripe' : 'comp'), paymentId: x.paymentId || null, amountTotal: Number(payment?.amountTotal || 0), currency: payment?.currency || 'usd', issuedAt: x.issuedAt || null, checkedInAt: x.checkedInAt || null, waiverSignedAt: waiverState.ready ? waiverState.base.signedAt : null, refundedAt: x.refundedAt || null }; }));
   const stats = {
     applications: applications.length,
     pending: applications.filter((x) => x.status === 'pending').length,
@@ -80,8 +108,7 @@ async function snapshot(eventId) {
     checkedIn: hydratedTickets.filter((x) => x.status === 'checked_in' || x.checkedInAt).length,
     comps: hydratedTickets.filter((x) => x.ticketSource === 'comp' && ACTIVE_TICKET.has(x.status)).length,
     refunded: hydratedTickets.filter((x) => x.status === 'refunded').length,
-    admissionRevenueCents: payments.filter((x) => x.status === 'paid' && x.purchaseType !== 'addon').reduce((n, x) => n + Number(x.amountTotal || 0), 0),
-    addonRevenueCents: payments.filter((x) => x.status === 'paid' && x.purchaseType === 'addon').reduce((n, x) => n + Number(x.amountTotal || 0), 0),
+    ...paymentRevenueSummary(payments),
     activeAddons: entitlements.filter((x) => x.status === 'active').length,
     checkins: checkins.length
   };
@@ -154,7 +181,10 @@ export default async (req) => {
     if (!app || app.eventId !== eventId || !app.userId) return json({ error: 'Application with Wild Ones identity is required.' }, 404);
     const existing = await existingTicketForUser(eventId, app.userId);
     if (existing && ACTIVE_TICKET.has(existing.status)) return json({ error: 'This guest already has an active ticket.' }, 409);
-    const invitationId = randomUUID(), ticketId = makeTicketId(event, invitationId), ticket = { ticketId, eventId, userId: app.userId, applicationId, invitationId, paymentId: null, status: 'paid', ticketSource: 'comp', issuedAt: now, updatedAt: now, checkedInAt: null, waiverSignedAt: null, waiverVersion: null, waiverTextHash: null };
+    const invitationId = randomUUID();
+    try { await issueCompAdmission({eventId,invitationId,userId:app.userId,expiresAt:event.endsAt}); }
+    catch(error){ return json({error:error.message||'Comp capacity unavailable.',code:error.code||'INVENTORY_UNAVAILABLE'},error.status||503); }
+    const ticketId = makeTicketId(event, invitationId), ticket = { ticketId, eventId, userId: app.userId, applicationId, invitationId, paymentId: null, status: 'paid', ticketSource: 'comp', issuedAt: now, updatedAt: now, checkedInAt: null, waiverSignedAt: null, waiverVersion: null, waiverTextHash: null };
     await blobStore(STORES.invitations).setJSON(eventKey(eventId, invitationId), { invitationId, eventId, applicationId, userId: app.userId, email: app.email, label: `Comp - ${app.fullName}`, createdAt: now, expiresAt: event.startsAt, maxTickets: 1, codeHash: null, status: 'fulfilled', redeemedAt: null, revokedAt: null, purchaseCount: 1, fulfilledAt: now, comp: true });
     await blobStore(STORES.tickets).setJSON(eventKey(eventId, ticketId), ticket);
     await Promise.all([blobStore(STORES.ticketIndexes).setJSON(eventKey(eventId, `invitation/${invitationId}`), { ticketId, eventId, createdAt: now }), blobStore(STORES.ticketIndexes).setJSON(eventKey(eventId, `user/${app.userId}`), { ticketId, eventId, userId: app.userId, createdAt: now })]);
@@ -172,11 +202,27 @@ export default async (req) => {
     if (ticket.status === 'refunded') return json({ error: 'Admission is already refunded.' }, 409);
     const paymentKey = eventKey(eventId, ticket.paymentId), payments = blobStore(STORES.payments), payment = await payments.get(paymentKey, { type: 'json' }).catch(() => null);
     if (!payment?.stripePaymentIntentId || payment.status !== 'paid') return json({ error: 'A refundable paid Stripe payment was not found.' }, 409);
-    const refund = await stripePost('refunds', { payment_intent: payment.stripePaymentIntentId, reason: 'requested_by_customer', 'metadata[event_id]': eventId, 'metadata[admin_action]': 'admission_refund' }, `wildones-admin-admission-refund-${payment.paymentId}`);
-    await blobStore(STORES.tickets).setJSON(eventKey(eventId, ticket.ticketId), { ...ticket, status: 'refunded', refundedAt: now, refundId: refund.id, updatedAt: now });
-    await payments.setJSON(paymentKey, { ...payment, status: 'refunded', refundedAt: now, refundId: refund.id, updatedAt: now });
-    await writeAudit({ eventId, action: 'ticket.refunded', actor: 'admin', targetType: 'ticket', targetId: ticket.ticketId, detail: { paymentId: payment.paymentId, refundId: refund.id } });
-    return json({ ok: true, refundId: refund.id });
+    const refund = await withRefundPaymentLock(eventId, payment.paymentId, async () => {
+      // Re-evaluate the payment after acquiring the lock, not just before it.
+      const current = await payments.get(paymentKey, { type: 'json' });
+      if (!current || current.status !== 'paid' || (current.partialRefunds || []).some(r => r.status !== 'failed'))
+        throw new Error('Existing partial refunds require manual whole-order refund reconciliation.');
+      return stripePost('refunds', { payment_intent: current.stripePaymentIntentId, reason: 'requested_by_customer',
+        'metadata[event_id]': eventId, 'metadata[admin_action]': 'admission_refund' },
+        `wildones-admin-admission-refund-${current.paymentId}`);
+    });
+    if (!['succeeded','pending'].includes(refund.status)) return json({error:'Refund needs manual reconciliation before ticket state changes.',refundId:refund.id},409);
+    const settled = refund.status === 'succeeded';
+    const nextStatus = settled ? 'refunded' : 'refund_pending';
+    await blobStore(STORES.tickets).setJSON(eventKey(eventId, ticket.ticketId), { ...ticket, status: nextStatus, ...(settled ? {refundedAt:now} : {}), refundId: refund.id, updatedAt: now });
+    await payments.setJSON(paymentKey, { ...payment, status: nextStatus, ...(settled ? {refundedAt:now} : {}), refundId: refund.id, updatedAt: now });
+    // Stripe's pending refund must keep occupying a seat until final settlement.
+    if (settled) {
+      await releaseAdmission({eventId,invitationId:ticket.invitationId,sessionId:ticket.paymentId,issued:true});
+      await setBundledAddonStatus({eventId,ticketId:ticket.ticketId,paymentId:ticket.paymentId,selected:payment.selectedAddons||[],status:'refunded'});
+    }
+    await writeAudit({ eventId, action: settled ? 'ticket.refunded' : 'ticket.refund_pending', actor: 'admin', targetType: 'ticket', targetId: ticket.ticketId, detail: { paymentId: payment.paymentId, refundId: refund.id } });
+    return json({ ok: true, refundId: refund.id, status: nextStatus });
   }
 
   if (action === 'refund_addon') {
@@ -186,6 +232,24 @@ export default async (req) => {
     if (ent.addonType === 'drink_package' && (Number(ent.creditsRedeemed || 0) > 0 || ent.wristbandActivatedAt)) return json({ error: 'A used or activated drink package requires manual review.' }, 409);
     const paymentKey = eventKey(eventId, ent.paymentId), payments = blobStore(STORES.payments), payment = await payments.get(paymentKey, { type: 'json' }).catch(() => null);
     if (!payment?.stripePaymentIntentId || payment.status !== 'paid') return json({ error: 'A refundable paid Stripe add-on payment was not found.' }, 409);
+    // A bundled item shares the admission's single payment intent; blindly
+    // refunding it here would refund the ticket and all other add-ons as well.
+    // Partial refunds need item-specific reconciliation and consumption review.
+    if (ent.purchaseSource === 'admission_bundle' || ent.purchaseSource === 'vip_upgrade' || isVipUpgradePayment(payment)) {
+      try {
+        const ticket = await loadTicket(eventId, ticketId);
+        if (!ticket) return json({ error:'Ticket not found.' },404);
+        const refunded = await refundBundledAddon({ eventId,ticketId,addonType,ticket,payment,entitlement:ent });
+        return json(refunded);
+      } catch(error) {
+        console.error('Bundled partial refund requires reconciliation', { eventId,ticketId,addonType,code:error.code||null });
+        return json({ error:error.status ? error.message : 'Refund status needs operator reconciliation before trying again.',
+          code:error.code||'REFUND_RECONCILIATION_REQUIRED' },error.status||503);
+      }
+    }
+    if (payment.purchaseType !== 'addon') return json({
+      error:'The add-on payment type is inconsistent; manual review is required.',
+      code:'BUNDLE_REFUND_REVIEW' },409);
     const refund = await stripePost('refunds', { payment_intent: payment.stripePaymentIntentId, reason: 'requested_by_customer', 'metadata[event_id]': eventId, 'metadata[admin_action]': 'addon_refund', 'metadata[addon_type]': addonType }, `wildones-admin-addon-refund-${payment.paymentId}`);
     await entStore.setJSON(entitlementKey, { ...ent, status: 'refunded', refundedAt: now, refundId: refund.id, updatedAt: now });
     await payments.setJSON(paymentKey, { ...payment, status: 'refunded', refundedAt: now, refundId: refund.id, updatedAt: now });

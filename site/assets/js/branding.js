@@ -11,6 +11,8 @@
   const valid = value => Object.hasOwn(realms,value) ? value : 'cycle';
   const asset = realm => `/assets/images/realms/${realms[valid(realm)].slug}-1200.webp`;
   const canonicalHome = document.body.classList.contains('cinematic-home');
+  const guestMasthead = !!document.querySelector('.topbar .brand') && !document.body.matches('.admin-page,.admin-cinematic,.operations-page,.staff-page,.check-in-page,.bar-page');
+  if(guestMasthead)document.body.classList.add('wo-guest-masthead');
 
   // The public homepage owns its structural worldbuilding. Shared brand layers below
   // are intentionally narrow so realm identity stays consistent without cascade drift.
@@ -57,6 +59,15 @@
     premium.dataset.wildOnesTransactionalPremium='';
     document.head.append(premium);
   }
+  // Guest chrome owns the final masthead/footer geometry. Load it last so shared
+  // retina/optics layers cannot silently shrink the header or re-expand the footer.
+  if(guestMasthead && !document.querySelector('link[data-wild-ones-masthead]')){
+    const masthead=document.createElement('link');
+    masthead.rel='stylesheet';
+    masthead.href='/assets/css/masthead-lockup.css';
+    masthead.dataset.wildOnesMasthead='';
+    document.head.append(masthead);
+  }
 
   function lockup(realm, variant='page'){
     const key=valid(realm), meta=realms[key];
@@ -99,9 +110,21 @@
       }
       let img=icon.querySelector('img');
       if(!img){img=document.createElement('img');icon.append(img);}
-      img.src=asset('cycle');
+      img.src='/assets/images/realms/enter-wild-ones-emblem.svg';
       img.alt='';
       img.decoding='sync';
+      let label=brand.querySelector('.brand-label');
+      if(!label){
+        label=document.createElement('span');
+        label.className='brand-label';
+        label.innerHTML='ENTER WILD ONES<span>THE FOUR REALMS</span>';
+        brand.append(label);
+      }else{
+        label.firstChild && (label.firstChild.nodeValue='ENTER WILD ONES');
+        let sub=label.querySelector('span');
+        if(!sub){sub=document.createElement('span');label.append(sub);}
+        sub.textContent='THE FOUR REALMS';
+      }
     });
   }
 
@@ -146,6 +169,39 @@
     }
     cosmos.append(stars);
     document.body.prepend(cosmos);
+  }
+
+  function mastheadScrollState(){
+    if(!guestMasthead)return;
+    let pending=false;
+    let observedPhysicalScroll=false;
+    const apply=()=>{
+      // Mobile WebKit can suppress window scroll events. Keep actual scroll
+      // geometry authoritative after physical movement; preserve a deliberate
+      // compact preview class at scrollY=0 until any movement really occurs.
+      const root=document.scrollingElement||document.documentElement;
+      const top=Math.max(window.scrollY||0,root.scrollTop||0,document.body.scrollTop||0);
+      const compact=top>72;
+      if(top>2)observedPhysicalScroll=true;
+      if(!observedPhysicalScroll && !compact)return;
+      if(document.body.classList.contains('masthead-scrolled')!==compact)
+        document.body.classList.toggle('masthead-scrolled',compact);
+      if(top<=2)observedPhysicalScroll=false;
+    };
+    const schedule=()=>{
+      if(pending)return;
+      pending=true;
+      requestAnimationFrame(()=>{pending=false;apply();});
+    };
+    window.addEventListener('scroll',schedule,{passive:true});
+    document.addEventListener('scroll',schedule,{passive:true,capture:true});
+    window.addEventListener('resize',schedule,{passive:true});
+    window.addEventListener('pageshow',schedule);
+    // Bounded, idempotent fallback for WebKit scroll-event suppression. This
+    // performs no DOM writes unless the true compact state has changed.
+    const recovery=setInterval(()=>{if(!document.hidden)apply();},250);
+    window.addEventListener('pagehide',()=>clearInterval(recovery),{once:true});
+    apply();
   }
 
   function motion(){
@@ -198,6 +254,7 @@
 
   if(!canonicalHome)addCosmos();
   sync();
+  mastheadScrollState();
   motion();
   requestAnimationFrame(()=>document.documentElement.classList.add('motion-ready'));
 
