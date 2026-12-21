@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
   renderPassportActivationEmail, renderPassportSignInEmail,
-  renderInvitationEmail, renderTicketEmail, renderBrandedNoticeEmail
+  renderInvitationEmail, renderTicketEmail, renderBrandedNoticeEmail, emailPalette
 } from '../netlify/functions/_mail-templates.mjs';
 import { PASSPORT_MAGIC_LINK_TTL_LABEL } from '../netlify/functions/_passport-link-policy.mjs';
-import {getEvent} from '../netlify/functions/_events.mjs';
+import {getEvent, listEvents} from '../netlify/functions/_events.mjs';
 import {aurevaInvitation} from '../netlify/functions/_aureva-invitation.mjs';
 
 const site = 'https://enterwildones.com';
@@ -15,9 +15,9 @@ const brand = site + '/assets/images/brand/enter-wild-ones-email.png';
 const event = getEvent('aureva-2026');
 const testOffer = {scheduleComplete:true,name:'FIRST LIGHT RELEASE',phase:1,priceCents:5500};
 
-function verifyLayout(html, {eventArt = false} = {}) {
+function verifyLayout(html, {eventArt = false, realm = 'aureva'} = {}) {
   const images = [...html.matchAll(/<img\b[^>]*src="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(images, eventArt ? [brand, site + '/assets/images/realms/aureva-1200.webp'] : [brand]);
+  assert.deepEqual(images, eventArt ? [brand, site + '/assets/images/realms/' + realm + '-1200.webp'] : [brand]);
   assert.match(html, /class="mail-shell"[^>]*width="100%"/);
   assert.match(html, /max-width:600px;width:100%/);
   assert.match(html, /@media screen and \(max-width:360px\)/);
@@ -99,4 +99,64 @@ test('Cohort delivery path uses the new activation renderer without replacing ou
   assert.match(source,/claim\(s,'outbox\/'\+key/);
   assert.match(source,/expectedAddress&&address!==expectedAddress/);
   assert.match(source,/trackedEmail\(\{\.\.\.mail,eventId,kind:'cohort_'\+kind,to:address,key,sourceId:user.userId\}\)/);
+});
+
+const expectedRealmButton = {aureva:'#e7cb8e',halora:'#77e8de',sunveil:'#ffad70',nocturne:'#d9a33b'};
+for (const realm of listEvents()) {
+  test(realm.name + ' invitation, receipt and notice carry their own palette and official artwork', () => {
+    const palette = emailPalette(realm);
+    assert.equal(palette.button, expectedRealmButton[realm.slug]);
+    const invite = renderInvitationEmail({event:realm,name:'Sample Guest',code:'SYNTHETIC-QA',expiresAt:'2027-01-01T10:00:00Z',site});
+    const receipt = renderTicketEmail({event:realm,name:'Sample Guest',ticket:{ticketId:'SYNTHETIC',ticketTierName:'Demo',ticketPriceCents:5500},payment:{amountTotal:5500},ticketUrl:site+'/ticket?token=synthetic'});
+    const notice = renderBrandedNoticeEmail({event:realm,title:'Your realm awaits',subject:'Synthetic notice',message:'Sample message',actionUrl:site+'/passport',details:[{label:'Status',value:'Design test'}]});
+    for (const html of [invite.html,receipt,notice.html]) {
+      verifyLayout(html,{eventArt:true,realm:realm.slug});
+      for (const value of [palette.outer,palette.surface,palette.accent,palette.secondary,palette.title,palette.button,palette.buttonInk,palette.footer,palette.label]) assert.ok(html.includes(value),realm.slug+' missing '+value);
+      assert.match(html,new RegExp('bgcolor="'+palette.button+'"'));
+      assert.match(html,new RegExp('class="mail-cta"[^>]+color:'+palette.buttonInk+';background:'+palette.button));
+      assert.ok(html.includes(realm.copy.eyebrow));
+    }
+    assert.ok(invite.html.includes(invite.redeemUrl));
+    assert.match(receipt,/token=synthetic/);
+    assert.match(notice.text,/https:\/\/enterwildones\.com\/passport/);
+  });
+}
+
+function luminance(hex) {
+  const rgb = hex.match(/[0-9a-f]{2}/gi).map(x=>parseInt(x,16)/255).map(x=>x<=.04045 ? x/12.92 : ((x+.055)/1.055)**2.4);
+  return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+}
+function contrast(a,b) {
+  const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);
+  return (values[0]+.05)/(values[1]+.05);
+}
+test('Distinct fixed realm palettes pass WCAG AA text contrast on their actual email surfaces', () => {
+  const palettes = [emailPalette(null),...listEvents().map(emailPalette)];
+  assert.equal(new Set(palettes.map(p=>p.surface)).size,5);
+  assert.equal(new Set(palettes.slice(1).map(p=>p.button)).size,4);
+  for (const p of palettes) {
+    for (const value of Object.values(p)) assert.match(value,/^#[0-9a-f]{6}$/i);
+    for (const [foreground,background] of [
+      ['title','surface'],['subtitle','surface'],['ink','surface'],['muted','surface'],
+      ['label','surface'],['link','surface'],['label','footer'],['link','footer'],
+      ['muted','footer'],['title','panel'],['label','panel'],['buttonInk','button']
+    ]) {
+      assert.ok(contrast(p[foreground],p[background])>=4.5,foreground+'/'+background+' '+p[foreground]+' '+p[background]);
+    }
+  }
+});
+test('Unknown or malicious event theme fields cannot influence styling or artwork hosts', () => {
+  const malicious = {
+    slug:'__proto__',name:'Unknown',theme:{accent:'red; background:url(https://attacker.invalid)'}
+  };
+  assert.equal(emailPalette(malicious),emailPalette(null));
+  assert.equal(emailPalette({slug:'constructor'}),emailPalette(null));
+  const mail = renderBrandedNoticeEmail({event:malicious,title:'Unknown realm',subject:'Test'});
+  verifyLayout(mail.html);
+  assert.doesNotMatch(mail.html,/attacker\.invalid|__proto__/);
+  const trusted = {...event,theme:malicious.theme};
+  assert.equal(emailPalette(trusted),emailPalette(event));
+  const activation=renderPassportActivationEmail({name:'Sample Guest',link});
+  assert.ok(activation.html.includes('bgcolor="#e7cb8e"'));
+  verifyLayout(activation.html);
 });
