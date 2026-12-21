@@ -63,3 +63,29 @@ export function validFinanceSnapshot(d){
     int(r.settledRefundCents)&&r.grossCents-r.settledRefundCents===r.recordedNetCents;
   return reconciles(d.totals)&&d.realms.every((r,i)=>r&&reconciles(r)&&r.eventId===ids[i]&&keys.every(k=>int(r[k]))&&r.recordedNetCents===r.admissionRevenueCents+r.addonRevenueCents&&r.vipNetCents<=r.recordedNetCents&&r.vipUpgradeNetCents<=r.vipNetCents)&&keys.every(k=>int(d.totals[k])&&safeSum(d.realms.map(r=>r[k]))===d.totals[k]);
 }
+
+// A local sensitivity analysis. Never add shares to the consolidated expenses.
+export function splitScenario(realms,budgets,shared,amounts){
+  const cycle=cycleResult(realms,budgets,shared);
+  if(!cycle||realms.some(r=>r.unknownRefunds!==0||r.reviewExcluded!==0))return null;
+  const shares=realms.map(r=>decimalUnits(amounts?.[r.eventId],{max:200000000}));
+  if(shares.some(n=>n===null))return {total:cycle.sharedOverhead};
+  const difference=cycle.sharedOverhead-safeSum(shares);
+  if(difference!==0)return {total:cycle.sharedOverhead,difference};
+  const results=realms.map((r,i)=>{
+    const before=realmResult(r,budgets[r.eventId]).projectedProfit;
+    return [r.eventId,{share:shares[i],profit:before-shares[i]}];
+  });
+  if(safeSum(results.map(([,r])=>r.profit))!==cycle.projectedProfit)return null;
+  return {total:cycle.sharedOverhead,difference,byRealm:Object.fromEntries(results)};
+}
+
+// Compare gross non-voided bills, including fees, once. Payments settle bills.
+export function compareBills(budget,row){
+  if(!budget||!int(budget.budgetCents)||!int(budget.incurredCosts)||
+     !int(row?.billCount)||row.billCount===0||!int(row.incurredCents)||
+     !int(row.paidCents)||!int(row.outstandingCents)||!int(row.feeCents)||
+     row.feeCents>row.incurredCents||row.paidCents+row.outstandingCents!==row.incurredCents)return null;
+  return {remaining:budget.budgetCents-row.incurredCents,
+    difference:budget.incurredCosts-row.incurredCents};
+}

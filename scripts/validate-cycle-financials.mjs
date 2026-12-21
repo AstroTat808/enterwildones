@@ -3,7 +3,7 @@ import {registerHooks} from 'node:module';
 registerHooks({resolve(specifier,context,next){if(specifier==='@netlify/blobs')return{url:'data:text/javascript,'+encodeURIComponent('export const getStore=()=>globalThis.__cycleBlob();export const getDeployStore=getStore;'),shortCircuit:true};return next(specifier,context);}});
 const {cycleFinancials}=await import('../netlify/functions/_cycle-financials.mjs');
 import {listEvents,CYCLE_ID} from '../netlify/functions/_events.mjs';
-import {BUDGET_FIELDS,readRealmBudget,readSharedBudget,realmResult,cycleResult,validFinanceSnapshot} from '../site/assets/js/cycle-finance.mjs';
+import {compareBills,splitScenario,BUDGET_FIELDS,readRealmBudget,readSharedBudget,realmResult,cycleResult,validFinanceSnapshot} from '../site/assets/js/cycle-finance.mjs';
 const ids=listEvents({includeHidden:true}).map(e=>e.eventId);
 const [a,h,s,n]=ids,now=Date.parse('2026-12-08T22:00:00Z');
 const p=(eventId,key,amount,extra={})=>({eventId,paymentId:'cs_live_'+key,stripePaymentIntentId:'pi_'+key,status:'paid',currency:'usd',purchaseType:'admission',admissionPriceCents:amount,amountTotal:amount,...extra});
@@ -34,6 +34,27 @@ const budgets=Object.fromEntries(ids.map(id=>[id,budget]));assert.equal(cycleRes
 const c=cycleResult(d.realms,budgets,shared);assert.equal(c.sharedOverhead,4000);assert.equal(c.currentCosts,23500);assert.equal(c.remainingCosts,58500);assert.equal(c.totalCosts,82000);assert.equal(c.projectedReceipts,132500);assert.equal(c.currentContribution,9000);assert.equal(c.projectedProfit,50500);
 assert.equal(realmResult(d.realms[3],readRealmBudget({...inputs,confirmed:true})).margin,null);
 assert.equal(realmResult(d.realms[3],budget).currentContribution,-5500);
+
+// Shares are a local scenario. Missing values, unresolved payments and mismatches
+// must never yield a per-realm profit after shared expenses.
+const cleared=d.realms.map(r=>({...r,reviewExcluded:0,unknownRefunds:0}));
+const shares={[a]:'10.01',[h]:'0',[s]:'19.99',[n]:'10'};
+assert.equal(splitScenario(d.realms,budgets,shared,shares),null);
+assert.equal(splitScenario(cleared,budgets,null,shares),null);
+assert.equal(splitScenario(cleared,{[a]:budget},shared,shares),null);
+for(const value of [undefined,'','10.011','-1','10.02','10.00','NaN']){
+  assert.equal(splitScenario(cleared,budgets,shared,{...shares,[a]:value}).byRealm,undefined);
+}
+const split=splitScenario(cleared,budgets,shared,shares);
+assert.equal(split.byRealm[a].profit,22499);
+assert.equal(split.byRealm[h].share,0);
+assert.equal(Object.values(split.byRealm).reduce((sum,r)=>sum+r.profit,0),c.projectedProfit);
+assert.deepEqual(cycleResult(cleared,budgets,shared),c);
+const oneBill={incurredCents:10000,paidCents:2500,outstandingCents:7500,feeCents:500,billCount:1};
+assert.deepEqual(compareBills(result,oneBill),{remaining:10000,difference:-4500});
+assert.deepEqual(compareBills(result,{...oneBill,paidCents:10000,outstandingCents:0}),compareBills(result,oneBill));
+assert.equal(compareBills(null,oneBill),null);
+for(const row of [null,{...oneBill,paidCents:10001},{...oneBill,billCount:0},{...oneBill,feeCents:10001}])assert.equal(compareBills(result,row),null);
 
 // Exercise the actual endpoint with read-only, paginated synthetic stores.
 const map=new Map(),calls=[];let missing=null;
