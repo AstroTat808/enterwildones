@@ -1,0 +1,805 @@
+{
+  "schemaVersion": 1,
+  "baseSha": "f531b10f43e5478b2764b36772ea8faea4fe252a",
+  "branch": "feature/consolidated-admin-evidence-f531b10",
+  "updatedAt": "2026-12-21T01:33:47.356651+00:00",
+  "statusRules": "No feature VERIFIED until all mandatory assertions have passing evidence on reviewed exact PR head. Local test is not PR CI. Head changes invalidate verification. Structural N/A requires explicit documented decision. Actual activation/operator signoffs independent.",
+  "verifiedFeatures": 0,
+  "verifiedAssertions": 0,
+  "features": [
+    {
+      "id": 1,
+      "milestone": "M1",
+      "title": "Admin Interface Health",
+      "status": "IN_PROGRESS",
+      "owner": "consolidated implementation",
+      "nextStep": "Collector/archive and dry-run dedup alert locally tested; missing runtime deploy identity cannot persist, daily scan coverage and full route integration outstanding.",
+      "implementationCommit": null,
+      "localEvidence": [
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+      ],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC1.1",
+          "description": "Persist daily SHA/time/probe scope and outcomes, including unknown",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC1.2",
+          "description": "Dedupe repeated fingerprints; history survives redeploy",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC1.3",
+          "description": "Stale/missing/auth negative tests",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "milestone": "M2",
+      "title": "Safe Fixes",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC2.1",
+          "description": "Allowlist and reversible dry-run diff",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC2.2",
+          "description": "Deny unsafe/nonallowlisted and missing actor",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC2.3",
+          "description": "MA confirmation, CSRF, rate limit, idempotency, audit, rollback and rescan; replay tests",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "milestone": "M1",
+      "title": "Regression Evidence",
+      "status": "IN_PROGRESS",
+      "owner": "consolidated implementation",
+      "nextStep": "Existing regression baseline unchanged; strict push evidence policy added; full pre-merge route and browser aggregate remains outstanding.",
+      "implementationCommit": null,
+      "localEvidence": [
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+      ],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC3.1",
+          "description": "Inventory every public/admin/Passport/ticketing/check-in/bar route and workflow",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC3.2",
+          "description": "Chromium and WebKit at mobile/desktop widths; keyboard/accessibility; approved snapshot preservation",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC3.3",
+          "description": "Exact-SHA complete manifest including missing/stale/canceled/skipped negative tests",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC3.4",
+          "description": "Document required-status configuration (no live ruleset changes)",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "milestone": "M3",
+      "title": "Failure Alerts",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC4.1",
+          "description": "Signed verified evidence, classify true technical failure vs ordinary decline/abandonment",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC4.2",
+          "description": "Redact, dedupe, retry, cap and audit dry-run decisions",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC4.3",
+          "description": "Synthetic provider interception only; default off",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "milestone": "M2",
+      "title": "Guided Rehearsal",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC5.1",
+          "description": "Six genuine physical/operator/provider evidence steps and duplicate handling",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC5.2",
+          "description": "Verified scoped actor and actual evidence for approval; missing/invalid blocked",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC5.3",
+          "description": "Synthetic fixtures cannot certify event readiness",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "milestone": "M2",
+      "title": "Technical Incidents",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC6.1",
+          "description": "Separate protected S1\u2013S4 lifecycle and append-only assignment/escalation/MTTR",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC6.2",
+          "description": "Evidence-linked probable cause and confidence; symptoms distinct from confirmation",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC6.3",
+          "description": "Duplicate/recurrence across builds, unknown if insufficient evidence; no automatic remediation",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "milestone": "M1",
+      "title": "Health Score",
+      "status": "IN_PROGRESS",
+      "owner": "consolidated implementation",
+      "nextStep": "Weighted versioned scorer with unknown, stale evidence and severity overrides implemented; local model tests pass; named operational probes and UI/review incomplete.",
+      "implementationCommit": null,
+      "localEvidence": [
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+      ],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC7.1",
+          "description": "Versioned exact weights/dimensions, freshness, coverage and bounds",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC7.2",
+          "description": "Reproducible scoring, unknown not normalized",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC7.3",
+          "description": "Mandatory failed or incomplete, S1/S2 blocks green; certification distinct",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "milestone": "M1",
+      "title": "Release Certificates",
+      "status": "IN_PROGRESS",
+      "owner": "consolidated implementation",
+      "nextStep": "Read-only exact published identity and GitHub evidence collector, create-only archive and download added; provider/host integration and security review outstanding.",
+      "implementationCommit": null,
+      "localEvidence": [
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+      ],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC8.1",
+          "description": "Exact published SHA/deploy identity, timestamp, job/check links, applicability, technical decision",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC8.2",
+          "description": "Persistent historical human and JSON report, digests, no signature claim",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC8.3",
+          "description": "Incomplete/pending mandatory evidence blocks GO; auth and tamper tests",
+          "mandatory": true,
+          "status": "IN_PROGRESS",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "milestone": "M3",
+      "title": "Sales Control Center",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC9.1",
+          "description": "Verified reconciled gross/net, refunds/disputes and paid/reserved/remaining per realm and portfolio",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC9.2",
+          "description": "Fulfillment and receipt/Passport/entitlement health and incident drilldowns",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC9.3",
+          "description": "Redacted, deduplicated and freshness-aware; unknown data not zero",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "milestone": "M3",
+      "title": "Checkout Funnel",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC10.1",
+          "description": "Privacy-preserving short-lived cohort IDs and observed steps",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC10.2",
+          "description": "Verified server conversion, denominator, last observed step, inferred abandonment",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC10.3",
+          "description": "Dedupe retries; declines/technical failure/missing distinct; no unobservable provider claims",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "milestone": "M3",
+      "title": "Sales Safety",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC11.1",
+          "description": "Disabled by default; atomic simulated severe incident/event or global brake",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC11.2",
+          "description": "New checkouts blocked only in simulated enabled mode; in-flight fulfillment, webhook and staff operations uninterrupted",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC11.3",
+          "description": "Verified signals, stale evidence, declines and duplicate tests",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC11.4",
+          "description": "MA verified reauth/CSRF/idempotency/recovery/reconcile and explicit reopen, no bypass",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "milestone": "M4",
+      "title": "Forecasts",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC12.1",
+          "description": "Capacity-clamped revenue/sold-out scenarios, approved terms and add-on assumptions",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC12.2",
+          "description": "Evidence dates/sample size/uncertainty, historical actual vs forecast and backtesting",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC12.3",
+          "description": "Stale/insufficient/suspended or exhausted data unknown; no settings changes",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "milestone": "M4",
+      "title": "Checkout Recovery",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC13.1",
+          "description": "Disabled synthetic-only; consent and verified eligible abandonment, maximum two reminders",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC13.2",
+          "description": "Secure first-party resume; revalidate immediately",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC13.3",
+          "description": "Suppress opt-out, paid/pending, re-entry, stale, outages, declines, closure, duplicate and cap",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "milestone": "M4",
+      "title": "Campaign Performance",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC14.1",
+          "description": "Privacy-safe UTM attribution to verified order, named model/lookback and dedupe",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC14.2",
+          "description": "Refunds, unknown/unattributed/organic distinct; conversion and net by component",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC14.3",
+          "description": "ROAS/CPA only verified complete comparable spend; no external tracking",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "milestone": "M5",
+      "title": "Daily Reports",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC15.1",
+          "description": "Durable per-realm and portfolio HST snapshot with consistent as-of",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC15.2",
+          "description": "Version/corrections/digest/idempotency; human+CSV/JSON, pagination and auth",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC15.3",
+          "description": "Unknown never zero, no live send",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "milestone": "M5",
+      "title": "Profitability and Break-even",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC16.1",
+          "description": "Scenario net, contribution, allocated costs and break-even with integer cents",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC16.2",
+          "description": "Separate actual/forecast and missing/zero or negative contribution",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC16.3",
+          "description": "Protected planning only, no actual payment or budget postings",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "milestone": "M5",
+      "title": "Budgets",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC17.1",
+          "description": "Versioned planned/approved/committed/incurred/paid/forecast budget records",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC17.2",
+          "description": "Dollar and percent variance incl zero/missing, revisions and shared allocation/dedupe",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC17.3",
+          "description": "Scoped protected draft planning changes/audit only",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "milestone": "M5",
+      "title": "Realm Comparison",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC18.1",
+          "description": "All four realms actual/forecast comparable metrics with explicit HST as-of",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC18.2",
+          "description": "Normalized phase/time-to-event, unknown/scope differences, budgets and margin",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "milestone": "M5",
+      "title": "Financial Risk Alerts",
+      "status": "NOT_STARTED",
+      "owner": "consolidated implementation",
+      "nextStep": "Implement and test in assigned milestone.",
+      "implementationCommit": null,
+      "localEvidence": [],
+      "prCiEvidence": [],
+      "securityReview": "PENDING",
+      "accessibilityReview": "PENDING",
+      "assertions": [
+        {
+          "id": "AC19.1",
+          "description": "Dry-run advisory threshold/minimum sample/freshness, milestone windows and uncertainty",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC19.2",
+          "description": "Dedupe/material escalation/resolution, separate from technical incident and no sales mutation",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        },
+        {
+          "id": "AC19.3",
+          "description": "Default off, no real sends",
+          "mandatory": true,
+          "status": "NOT_STARTED",
+          "evidence": [],
+          "reviewedHead": null
+        }
+      ]
+    }
+  ],
+  "issueDeliverables": [
+    {
+      "issue": 155,
+      "features": [
+        9,
+        12,
+        15
+      ],
+      "assertions": [
+        "Enhance existing /admin/live with redacted independently reconciled AUREVA revenue, inventory and milestones 50/100/150/200",
+        "Deduplicate alerts, show HST timestamps, freshness and auto refresh",
+        "Live approved tiers plus separate drink/late-stay attach assumptions; capacity-clamped conservative/base/optimistic gross/net, refunds/fees, stale/insufficient unknown"
+      ],
+      "status": "NOT_STARTED"
+    },
+    {
+      "issue": 156,
+      "features": [
+        5,
+        8,
+        15
+      ],
+      "assertions": [
+        "Distinct protected event_admission_certificate create-only archive separate from technical release/sales certificate",
+        "Actual independently verified physical/provider event-day evidence; named actor and fresh exact SHA GO, never sales-only deferral",
+        "Idempotent creation, redacted digest/history and independently locked vs application archive distinction; explicit approval required"
+      ],
+      "status": "NOT_STARTED"
+    }
+  ],
+  "crossCutting": [
+    "Existing protected responsive navigation; five groups in approved order; Overview freshness/technical release/readiness/incident/sales/financial context; no duplicated dashboards",
+    "Default deny scoped capabilities incl direct URL/API, cross-realm, expired/replay/shared admin identity; no live delegation or role grants; named actor required for approvals",
+    "Synthetic fixtures/intercepted providers only; production-only; no real payments/emails/guest/sales mutations, paid services or live ruleset changes",
+    "Security/accessibility review and exact head full PR CI before verified; do not update screenshot baselines wholesale"
+  ],
+  "applicableAssertions": 58
+}
