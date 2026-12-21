@@ -1,0 +1,107 @@
+// Read-only dashboard projection. No grant writer, publish API, token disclosure,
+// payment/guest records or changes to sales, configuration, access or mail.
+import {SITE_ID,CANONICAL,validDeploy,validSha,permalink,netlifyReader} from './_release-target.mjs';
+import {REQUIRED_WORKFLOWS,REQUIRED_RELEASE_JOBS,HOSTED_JOBS,releaseResult} from './_commissioning-policy.mjs';
+import {completeGithubListing} from './_commissioning-evidence.mjs';
+const REPO='AstroTat808/enterwildones';
+const state=x=>!x?'missing':x.status==='completed'?(x.conclusion==='success'?'passed':x.conclusion==='skipped'?'skipped':'failed'):['queued','in_progress','waiting','pending','requested'].includes(x.status)?'pending':'unverified';
+const latest=(rows,name)=>rows.filter(x=>x.name===name).sort((a,b)=>Number(b.run_number||b.id||0)-Number(a.run_number||a.id||0))[0];
+const id=n=>Number.isSafeInteger(n)&&n>0?n:null;
+const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
+const code=x=>typeof x==='string'&&/^[a-z0-9_-]{1,40}$/i.test(x)?x:'unknown';
+export async function githubRead(path,fetcher=fetch){
+  if(!/^(?:actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5)$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
+  const r=await fetcher('https://api.github.com/repos/'+REPO+'/'+path,{method:'GET',headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-deployment-center'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
+  if(!r.ok)throw Error('GITHUB_EVIDENCE_UNAVAILABLE');
+  return r.json();
+}
+export function summarizeDeployment(row,currentId){
+  if(row?.site_id!==SITE_ID||!validDeploy(row.id)||!validSha(row.commit_ref)||row.context!=='production'||row.branch!=='main')return null;
+  return {id:row.id,sha:row.commit_ref,state:code(row.state),current:row.id===currentId,locked:typeof row.locked==='boolean'?row.locked:null,createdAt:date(row.created_at),publishedAt:date(row.published_at)};
+}
+export function workflowRows(runs,sha,event){
+  if(!validSha(sha)||!Array.isArray(runs))return REQUIRED_WORKFLOWS.map(name=>({name,status:'unverified',runId:null}));
+  return REQUIRED_WORKFLOWS.map(name=>{
+    const r=latest(runs.filter(x=>x.head_sha===sha&&x.event===event&&(event!=='push'||x.head_branch==='main')),name);
+    return {name,status:state(r),runId:id(r?.id)};
+  });
+}
+const unavailable=(sha,event)=>({sha,event,available:false,ready:false,attested:false,workflows:workflowRows(null,sha,event),releaseJobs:[],hosted:[]});
+export async function certification(read,sha,{event='push',deployId=null}={}){
+  if(!validSha(sha)||!['push','pull_request'].includes(event))return unavailable(sha,event);
+  try{
+    const all=await completeGithubListing(read,'actions/runs?event='+event+'&head_sha='+sha,'workflow_runs');
+    const runs=all.filter(x=>x.head_sha===sha&&x.event===event&&(event!=='push'||x.head_branch==='main'));
+    const workflows=workflowRows(runs,sha,event);
+    const approval=latest(runs,'Release Certification');
+    const jobs=approval?await completeGithubListing(read,'actions/runs/'+id(approval.id)+'/jobs?filter=latest','jobs'):[];
+    const checks=event==='push'?await completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs'):[];
+    const releaseJobs=REQUIRED_RELEASE_JOBS.map(name=>({name,status:state(latest(jobs,name)),jobId:id(latest(jobs,name)?.id),runId:id(approval?.id)}));
+    const hosted=HOSTED_JOBS.map(name=>({name,status:state(latest(checks.filter(x=>x.head_sha===sha&&x.app?.slug==='github-actions'),name)),jobId:id(latest(checks.filter(x=>x.head_sha===sha&&x.app?.slug==='github-actions'),name)?.id)}));
+    let attested=false;
+    if(event==='push'&&validDeploy(deployId)){
+      const qa=latest(runs,'Production visual QA');
+      if(qa?.status==='completed'&&qa.conclusion==='success'){
+        const qaJobs=await completeGithubListing(read,'actions/runs/'+id(qa.id)+'/jobs?filter=latest','jobs');
+        const sync=qaJobs.find(j=>j.name==='Confirm production deployment'&&j.status==='completed'&&j.conclusion==='success');
+        attested=Boolean(sync?.steps?.some(s=>s.name==='Attest exact deploy '+deployId&&s.status==='completed'&&s.conclusion==='success'));
+      }
+    }
+    const result=event==='push'?releaseResult({sha,runs,jobs,checks}):null;
+    return {sha,event,available:true,ready:result?.ready===true,attested,workflows,releaseJobs,hosted:event==='push'?hosted:[]};
+  }catch{return unavailable(sha,event);}
+}
+export async function readProvider(token,reader=netlifyReader){
+  if(!token)return {available:false,reason:'NETLIFY_RELEASE_READ_TOKEN_MISSING',current:null,history:[]};
+  try{
+    const read=reader(token),site=await read('/sites/'+SITE_ID),currentId=site?.published_deploy?.id;
+    if(site?.id!==SITE_ID||!validDeploy(currentId))throw Error('CURRENT_DEPLOY_UNVERIFIED');
+    const [currentRaw,historyRows]=await Promise.all([read('/deploys/'+currentId),read('/sites/'+SITE_ID+'/deploys?production=true&branch=main&per_page=20&page=1')]);
+    const current=summarizeDeployment(currentRaw,currentId);
+    if(!current||current.id!==currentId||!Array.isArray(historyRows))throw Error('CURRENT_DEPLOY_UNVERIFIED');
+    const history=historyRows.map(row=>summarizeDeployment(row,currentId)).filter(Boolean).slice(0,20);
+    if(new Set(history.map(row=>row.id)).size!==history.length)throw Error('DUPLICATE_DEPLOY_HISTORY');
+    return {available:true,reason:null,current,history};
+  }catch{return {available:false,reason:'NETLIFY_DEPLOY_METADATA_UNAVAILABLE',current:null,history:[]};}
+}
+async function readSales(fetcher){
+  try{
+    const response=await fetcher(CANONICAL+'/api/events?eventId=aureva-2026',{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
+    if(!response.ok)throw Error();
+    const event=(await response.json())?.event;
+    if(event?.eventId!=='aureva-2026'||typeof event.ticketSalesOpen!=='boolean')throw Error();
+    return event.ticketSalesOpen?'open':'closed';
+  }catch{return 'unknown';}
+}
+export async function deploymentCenter({token='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
+  const [provider,mainResult,prResult,sales]=await Promise.all([
+    readProvider(token,providerReader),read('git/ref/heads/main').catch(()=>null),
+    read('pulls?state=open&base=main&sort=updated&direction=desc&per_page=5').catch(()=>null),readSales(fetcher)
+  ]);
+  const mainSha=validSha(mainResult?.object?.sha)?mainResult.object.sha:null;
+  const current=provider.current;
+  // Never treat a runtime SHA alone as provider publication proof.
+  const currentSha=current?.sha||(validSha(runtime?.sha)?runtime.sha:null);
+  const identityConfirmed=Boolean(current&&runtime?.published===true&&runtime.deployId===current.id&&runtime.sha===current.sha&&current.state==='ready');
+  const candidate=mainSha!==currentSha?provider.history.find(x=>!x.current&&x.sha===mainSha&&x.state==='ready')||null:null;
+  const candidateAmbiguous=Boolean(candidate&&provider.history.filter(x=>!x.current&&x.sha===candidate.sha&&x.state==='ready').length!==1);
+  const pulls=Array.isArray(prResult)?prResult.filter(p=>id(p.number)&&validSha(p.head?.sha)&&p.base?.ref==='main'&&p.state==='open').map(p=>({number:p.number,sha:p.head.sha,draft:p.draft===true})).slice(0,5):null;
+  // Limit external reads: detailed workflow evidence for the newest open PR.
+  const selected=pulls?.[0]||null;
+  const [live,main,pr]=await Promise.all([
+    certification(read,currentSha,{deployId:current?.id}),
+    mainSha&&mainSha!==currentSha?certification(read,mainSha,{deployId:candidateAmbiguous?null:candidate?.id}):Promise.resolve(null),
+    selected?certification(read,selected.sha,{event:'pull_request'}):Promise.resolve(null)
+  ]);
+  const blockers=[];
+  if(sales!=='open')blockers.push('Live AUREVA sales are not positively verified open.');
+  if(!provider.available)blockers.push(provider.reason==='NETLIFY_RELEASE_READ_TOKEN_MISSING'?'Netlify deployment metadata credential is not configured.':'Netlify deployment metadata is unavailable.');
+  if(provider.available&&current?.locked!==true)blockers.push('The incumbent is not positively verified locked against automatic publication.');
+  if(!identityConfirmed)blockers.push('The serving runtime and provider deployment identity are not independently matched.');
+  if(!mainSha)blockers.push('Current main commit could not be verified.');
+  if(!candidate||candidateAmbiguous)blockers.push(candidateAmbiguous?'Multiple matching candidate deploys appear in recent history.':'No distinct ready candidate for the current main commit was found.');
+  if(main?.ready!==true||main?.attested!==true)blockers.push('Candidate exact-deploy production certification is not independently verified.');
+  blockers.push('Candidate preflight, shared-storage continuity and separate exact release authorization must be verified before publication.');
+  // Always informational: no dashboard inference or PR status grants authority.
+  return {observedAt:new Date().toISOString(),sales,provider,runtime:runtime&&validSha(runtime.sha)&&validDeploy(runtime.deployId)?{sha:runtime.sha,deployId:runtime.deployId,published:runtime.published===true}:null,identityConfirmed,mainSha,candidate:candidate&&!candidateAmbiguous?candidate:null,pulls,selected,live,main,pr,blockers};
+}
