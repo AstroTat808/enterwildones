@@ -5,8 +5,8 @@ import json
 import re
 from pathlib import Path
 
-ENGINES = ('chromium', 'webkit')
-WIDTHS = {320, 768, 1440}
+from admin_qa_contract import SCHEMA_VERSION, ENGINES, VIEWPORT_HEIGHTS, menu_contract
+WIDTHS = frozenset(VIEWPORT_HEIGHTS)
 
 
 def annotation(message):
@@ -28,13 +28,13 @@ def verify(root, sha, matrix_result, expected_routes):
         report = root / ('admin-interface-qa-' + engine) / 'report.json'
         try:
             data = json.loads(report.read_text())
-            if not isinstance(data, dict) or data.get('engine') != engine or data.get('sha') != sha:
-                raise ValueError('Incorrect engine or SHA.')
+            if not isinstance(data, dict) or data.get('schemaVersion') != SCHEMA_VERSION or data.get('engine') != engine or data.get('sha') != sha:
+                raise ValueError('Incorrect evidence schema, engine or SHA.')
             rows, issues = data['results'], data['failures']
             expected = data['expectedCases']
             if not isinstance(rows, list) or not isinstance(issues, list) or type(expected) is not int or expected <= 0:
                 raise ValueError('Invalid or empty result inventory.')
-            if data.get('cases') != expected or len(rows) != expected:
+            if expected != len(expected_routes)*len(WIDTHS) or data.get('cases') != expected or len(rows) != expected:
                 failures.append(f'{engine}: incomplete coverage ({len(rows)}/{expected}).')
             for issue in issues:
                 failures.append(engine + ' · ' + json.dumps(issue, ensure_ascii=False))
@@ -46,6 +46,13 @@ def verify(root, sha, matrix_result, expected_routes):
                     raise ValueError('Duplicate or invalid route/width.')
                 seen.add((path,width))
                 width_routes[width].add(path)
+                if type(row.get('height')) is not int or row['height']!=VIEWPORT_HEIGHTS[width]:
+                    failures.append(f'{engine} · {path} · {width}px: Missing or incorrect viewport height.')
+                menu=row.get('menuChecks')
+                required_menu=menu_contract(path,width)
+                # Strict types: JSON 1 is not proof of a completed boolean check.
+                if not isinstance(menu,dict) or set(menu)!=set(required_menu) or any(type(menu[k]) is not type(v) or menu[k]!=v for k,v in required_menu.items()):
+                    failures.append(f'{engine} · {path} · {width}px: Missing or failed menu/rotation evidence.')
                 if (type(row.get('overflow')) is not int or row['overflow'] > 2 or row['overflow'] < 0 or
                     row.get('cramped') != [] or row.get('short') != [] or row.get('errors') != [] or row.get('missingMenu') is not False or
                     type(row.get('controls')) is not int or row['controls'] < 0):
@@ -61,7 +68,7 @@ def verify(root, sha, matrix_result, expected_routes):
     if failures:
         for msg in failures[:80]: annotation(msg)
         return False
-    print(f'PASS: both exact-SHA browser reports cover {len(route_sets[0])} routes × 3 widths.')
+    print(f'PASS: both exact-SHA browser reports cover {len(route_sets[0])} routes × {len(WIDTHS)} portrait/landscape/tablet/desktop viewports.')
     return True
 
 
