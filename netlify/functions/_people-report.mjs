@@ -7,9 +7,7 @@ const canonical=({key,row:r})=>r?.eventId&&r.paymentId&&key===r.eventId+'/'+r.pa
 const push=(map,id,key)=>{if(!id)return;if(!map.has(id))map.set(id,new Set());map.get(id).add(key);};
 const shared=(map,id)=>Boolean(id&&map.get(id)?.size>1);
 const refundIds=r=>[r.refundId,...(Array.isArray(r.partialRefunds)?r.partialRefunds.map(x=>x?.refundId):[])].filter(Boolean);
-export function buildLifetimeSpending(owned,all,hasHistorical=false){
-  const out={currency:'USD',grossCents:0,settledRefundCents:0,netCents:0,paidOrders:0,fullyRefundedOrders:0,
-    excludedSandbox:0,excludedPending:0,excludedDuplicateRefunds:0,reviewRequired:0,historicalPaymentsUnavailable:hasHistorical};
+export function indexSpendingEvidence(all){
   const ids=new Map(),intents=new Map(),refunds=new Map(),snapshots=new Map();
   for(const x of all||[]){
     if(!canonical(x))continue;
@@ -18,6 +16,13 @@ export function buildLifetimeSpending(owned,all,hasHistorical=false){
     for(const id of refundIds(r))push(refunds,id,key);
     push(snapshots,key,signature);
   }
+  return {ids,intents,refunds,snapshots};
+}
+export function buildLifetimeSpending(owned,all,hasHistorical=false,{index=null,evidence=false}={}){
+  const out={currency:'USD',grossCents:0,settledRefundCents:0,netCents:0,paidOrders:0,fullyRefundedOrders:0,
+    excludedSandbox:0,excludedPending:0,excludedDuplicateRefunds:0,reviewRequired:0,historicalPaymentsUnavailable:hasHistorical};
+  const {ids,intents,refunds,snapshots}=index??indexSpendingEvidence(all);
+  const receipts=[];
   const seen=new Set();
   for(const {key,row:r} of owned||[]){
     if(seen.has(key))continue;
@@ -50,9 +55,11 @@ export function buildLifetimeSpending(owned,all,hasHistorical=false){
     if(!cents(out.grossCents+r.amountTotal)||!cents(out.settledRefundCents+refunded))throw Error('Invalid spending aggregate');
     out.grossCents+=r.amountTotal;out.settledRefundCents+=refunded;
     if(r.status==='paid')out.paidOrders++;else out.fullyRefundedOrders++;
+    if(evidence)receipts.push({eventId:r.eventId,purchaseType:r.purchaseType,paidAt:r.paidAt??null,netCents:r.amountTotal-refunded,status:r.status});
   }
   out.netCents=out.grossCents-out.settledRefundCents;
   out.coverage=out.reviewRequired||hasHistorical?'partial':'recorded-only';
+  if(evidence)out.receipts=receipts;
   return out;
 }
 

@@ -99,7 +99,8 @@ test('authenticated production People route is read-only, same-origin, private a
     './admin-request-archive.mjs':'export const readArchive=async()=>globalThis.__peopleTestFixture.archive;',
     './_community.mjs':'export const LEGACY_STORE="legacy";',
     './_blob-store.mjs':'export const blobStore=()=>({});',
-    './_people-timeline-source.mjs':'export const loadPeopleTimeline=async entry=>({events:[{id:entry.key,title:"Fixture history"}],missing:[],exceptions:0});'
+    './_people-timeline-source.mjs':'export const loadPeopleTimeline=async entry=>({events:[{id:entry.key,title:"Fixture history"}],missing:[],exceptions:0});',
+    './_guest-intelligence-source.mjs':'export const loadGuestIntelligence=async model=>({rows:[{name:model.rows[0].name,key:model.rows[0].key,realms:[],recognition:[]}],summary:{included:1},missing:[],rosters:{spending:[],loyalty:[],attendance:[]},generatedAt:"2026-12-21T00:00:00Z"});'
   };
   const hook=registerHooks({resolve(name,context,next){
     return context.parentURL?.endsWith('/admin-people.mjs')&&stubs[name]?{url:'data:text/javascript,'+encodeURIComponent(stubs[name]),shortCircuit:true}:next(name,context);
@@ -129,6 +130,16 @@ test('authenticated production People route is read-only, same-origin, private a
   const report=await handler(post({action:'report',key:'passport:user-0'}));
   assert.match(report.headers.get('content-type'),/^text\/csv/);assert.match(report.headers.get('cache-control'),/no-store/);
   const csv=await report.text();assert.match(csv,/Synthetic Guest 0/);assert.match(csv,/Fixture history/);assert.doesNotMatch(csv,/Synthetic Guest 1/);
+  assert.equal((await handler(post({action:'intelligence'},{cookie:''}))).status,401);
+  assert.equal((await handler(post({action:'intelligence'},{origin:'https://other.invalid'}))).status,403);
+  assert.equal((await handler(post({action:'intelligence',key:'passport:user-0'}))).status,400);
+  assert.equal((await handler(post({action:'intelligence-export'},{cookie:''}))).status,401);
+  const intelligence=await handler(post({action:'intelligence'}));assert.equal(intelligence.status,200);
+  assert.match(intelligence.headers.get('cache-control'),/no-store/);
+  assert.equal((await intelligence.json()).summary.included,1);
+  const intelligenceExport=await handler(post({action:'intelligence-export'}));assert.equal(intelligenceExport.status,200);
+  assert.match(intelligenceExport.headers.get('content-type'),/^text\/csv/);
+  assert.match(await intelligenceExport.text(),/Relative propensity/);
   fixture.archive=null;assert.equal((await handler(post({}))).status,503);
   globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(post({}))).status,403);
   hook.deregister();delete globalThis.__peopleTestFixture;delete globalThis.Netlify;delete process.env.WILDONES_ADMIN_SESSION_SECRET;
@@ -165,13 +176,14 @@ test('founding membership is stable, non-admission and cannot be created with un
   }
 });
 test('membership route verifies the active signed-in owner, eligibility and origin without reading or issuing admission',async()=>{
-  const f=globalThis.__foundingFixture={session:{userId:'fixture-user',email:'fixture@example.invalid'},user:{userId:'fixture-user',email:'fixture@example.invalid',status:'active'},recognition:{founding:true,eventId:LEGACY_EVENT,checkedInAt:'2026-09-07T02:00:00Z'},googleCalls:0};
+  const f=globalThis.__foundingFixture={session:{userId:'fixture-user',email:'fixture@example.invalid'},user:{userId:'fixture-user',email:'fixture@example.invalid',status:'active'},recognition:{founding:true,eventId:LEGACY_EVENT,checkedInAt:'2026-09-07T02:00:00Z'},googleCalls:0,numberCalls:0};
   const stubs={
     'node:fs/promises':'export const readFile=async()=>Buffer.from("synthetic");',
     'passkit-generator':'export class PKPass { constructor(assets){this.assets=assets;} getAsBuffer(){return this.assets["pass.json"];}}',
     './_passport-auth.mjs':'export const readVerifiedPassportSession=async()=>globalThis.__foundingFixture.session;',
     './_blob-store.mjs':'export const blobStore=name=>({get:async()=>{if(name!=="wildones-users")throw Error("Unexpected source");return globalThis.__foundingFixture.user;}});',
-    './_community.mjs':'export const legacyFor=async()=>({});export const legacyRecognitionFor=async()=>globalThis.__foundingFixture.recognition;',
+    './_community.mjs':'export const legacyFor=async()=>({sourceId:"fixture-source"});export const legacyRecognitionFor=async()=>globalThis.__foundingFixture.recognition;',
+    '@neondatabase/serverless':'export const neon=()=>async()=>{const f=globalThis.__foundingFixture;f.numberCalls++;if(f.revokeDuringNumber)f.recognition=null;return [{number:"42"}];};',
     './_apple-wallet.mjs':'export const appleWalletCertificates=()=>({fixture:true});',
     './_google-wallet.mjs':'export const googleWalletConfig=key=>({issuer:"123",classId:"123."+key});export const issueFoundingGoogleWallet=async()=>{globalThis.__foundingFixture.googleCalls++;return "https://pay.google.com/gp/v/save/fixture";}'
   };
@@ -199,8 +211,18 @@ test('membership route verifies the active signed-in owner, eligibility and orig
     const apple=await handler(request({action:'apple'}));assert.equal(apple.headers.get('content-type'),'application/vnd.apple.pkpass');
     const payload=JSON.parse(await apple.text());assert.equal(payload.barcodes,undefined);assert.equal(payload.expirationDate,undefined);assert.ok(payload.generic);
     assert.equal((await handler(request({action:'google'}))).status,200);assert.equal(f.googleCalls,1);
-    globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(request({action:'availability'}))).status,403);
-  }finally{hook.deregister();delete globalThis.__foundingFixture;delete globalThis.Netlify;delete process.env.WILDONES_APPLE_PASS_TYPE_ID;delete process.env.WILDONES_APPLE_TEAM_ID;}
+    assert.equal(f.numberCalls,0);
+    process.env.WILDONES_FOUNDING_NUMBERING_ENABLED='true';process.env.DATABASE_URL='postgres://fixture.invalid';
+    const numbered=await handler(request({action:'availability'}));
+    assert.equal(numbered.status,200);assert.equal((await numbered.json()).collectibleNumber,'FWO-0042');
+    const numberedApple=await handler(request({action:'apple'}));
+    assert.ok(JSON.parse(await numberedApple.text()).generic.secondaryFields.some(x=>x.value==='FWO-0042'));
+    f.revokeDuringNumber=true;
+    assert.equal((await handler(request({action:'availability'}))).status,403);
+    f.revokeDuringNumber=false;f.recognition=recognition;
+    const calls=f.numberCalls;globalThis.Netlify.context.deploy.context='deploy-preview';
+    assert.equal((await handler(request({action:'availability'}))).status,403);assert.equal(f.numberCalls,calls);
+  }finally{hook.deregister();delete globalThis.__foundingFixture;delete globalThis.Netlify;delete process.env.WILDONES_APPLE_PASS_TYPE_ID;delete process.env.WILDONES_APPLE_TEAM_ID;delete process.env.WILDONES_FOUNDING_NUMBERING_ENABLED;delete process.env.DATABASE_URL;}
 });
 
 test('timeline source loader reads only selected persisted reward history; unavailable sources are explicit',async()=>{

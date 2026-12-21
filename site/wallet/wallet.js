@@ -20,7 +20,8 @@ function observeStandalone(){if(!account||reportedStandalone===account||!(matchM
 function creditPanel(a){const d=node('details','','credit-panel');d.open=true;d.append(node('summary','Drink credits · tap for details'));const purchased=Number(a.creditsPurchased),remaining=Number(a.creditsRemaining);const known=a.creditsRemaining!==null&&a.creditsPurchased!==null&&Number.isInteger(purchased)&&purchased>0&&Number.isInteger(remaining)&&remaining>=0&&remaining<=purchased;if(known){d.append(node('p',remaining+' / '+purchased,'credit-number'));const meter=document.createElement('progress');meter.className='credit-meter';meter.max=purchased;meter.value=remaining;meter.setAttribute('aria-label','Remaining drink credits');d.append(meter,node('p','Last synchronized balance. Refresh for updates. Bar staff authorize all redemptions.'))}else d.append(node('p','Balance unavailable. Check with bar staff.'));return d}
 function founderBadge(){const b=node('div','','founding-wallet-badge');b.append(node('strong','✦ Founding Wild One'),node('p','Verified NOCTURNE attendance · September 6, 2026 HST'),node('p','Historical recognition only · Not an admission credential'));return b}
 function isFounder(r){return r?.founding===true&&r.eventId==='nocturne-2026-09-06'&&Date.parse(r.checkedInAt)>=Date.parse('2026-09-06T15:00:00-10:00')&&Date.parse(r.checkedInAt)<=Date.parse('2026-09-07T03:00:00-10:00')}
-function savedMembership(){try{const v=JSON.parse(localStorage.getItem(MEMBERSHIP)||'null');return v&&typeof v.owner==='string'&&isFounder(v.recognition)&&Number.isFinite(Date.parse(v.savedAt))?v:null}catch{return null}}
+const isCollectibleNumber=v=>typeof v==='string'&&/^FWO-(?:[0-9]{4}|[1-9][0-9]{4,18})$/.test(v)&&v!=='FWO-0000';
+function savedMembership(){try{const v=JSON.parse(localStorage.getItem(MEMBERSHIP)||'null');return v&&typeof v.owner==='string'&&isFounder(v.recognition)&&Number.isFinite(Date.parse(v.savedAt))&&(v.collectibleNumber==null||isCollectibleNumber(v.collectibleNumber))?v:null}catch{return null}}
 function clearMembership(){try{localStorage.removeItem(MEMBERSHIP)}catch{}}
 function hideMembership(){q('membership').hidden=true;q('membershipCard').replaceChildren()}
 async function membershipRequest(action){
@@ -35,15 +36,25 @@ async function membershipRequest(action){
   if(owner!==account||version!==sequence)throw Error('Account changed. Refresh and try again.');
   return data;
 }
+function showCollectible(c,number){
+  const label=c.querySelector('.founding-collectible-number');
+  if(!isCollectibleNumber(number))return;
+  c.classList.add('founders-edition');
+  label.textContent=number;label.hidden=false;
+  c.querySelector('.founding-edition-label').hidden=false;
+}
 function membershipCard(offline=false){
   hideMembership();q('membership').hidden=false;
   const c=card('night');c.classList.add('founding-membership-pass');
-  c.append(art('night'),node('p','MEMBERSHIP · NO ADMISSION','ticket-label'),node('h3','✦ Founding Wild One'),node('p','NOCTURNE 2026 · Lifetime recognition'),node('p',offline?'Saved recognition snapshot. Current eligibility must be verified online.':'Verified historical attendance. No new ticket purchase, barcode, or expiration.'));
+  c.append(art('night'),node('p','MEMBERSHIP · NO ADMISSION','ticket-label'),node('h3','✦ Founding Wild One'),node('p','NOCTURNE 2026 · Lifetime recognition'));
+  const edition=node('p','FOUNDERS EDITION','founding-edition-label'),number=node('p','','founding-collectible-number');
+  edition.hidden=true;number.hidden=true;c.append(edition,number);
+  c.append(node('p',offline?'Saved recognition snapshot. Current eligibility must be verified online.':'Verified historical attendance. No new ticket purchase, barcode, or expiration.'));
   return c;
 }
 function renderOfflineMembership(){
   hideMembership();const v=savedMembership();if(!v)return;
-  const c=membershipCard(true);c.append(node('p','Saved '+new Date(v.savedAt).toLocaleString()),button('Remove saved membership pass',()=>{clearMembership();hideMembership()}));q('membershipCard').append(c);
+  const c=membershipCard(true);showCollectible(c,v.collectibleNumber);c.append(node('p','Saved '+new Date(v.savedAt).toLocaleString()),button('Remove saved membership pass',()=>{clearMembership();hideMembership()}));q('membershipCard').append(c);
 }
 async function renderMembership(data){
   const owner=account,version=sequence,r=data.legacyRecognition;
@@ -57,7 +68,9 @@ async function renderMembership(data){
     const current=await membershipRequest('availability');
     if(!isFounder(current.recognition))throw Error('Current membership could not be verified.');
     if(owner!==account||version!==sequence)throw Error('Account changed. Refresh and try again.');
-    localStorage.setItem(MEMBERSHIP,JSON.stringify({owner,recognition:current.recognition,savedAt:new Date().toISOString()}));
+    if(current.collectibleNumber!=null&&!isCollectibleNumber(current.collectibleNumber))throw Error('Invalid collectible number.');
+    localStorage.setItem(MEMBERSHIP,JSON.stringify({owner,recognition:current.recognition,collectibleNumber:current.collectibleNumber??null,savedAt:new Date().toISOString()}));
+    showCollectible(c,current.collectibleNumber);
     if(owner===account&&version===sequence){save.textContent='Update saved membership pass';remove.hidden=false;status('Membership pass saved. It will be available offline.')}
   });
   const remove=button('Remove saved membership pass',()=>{clearMembership();save.textContent='Save membership pass offline';remove.hidden=true});
@@ -65,6 +78,7 @@ async function renderMembership(data){
   try{
     const availability=await membershipRequest('availability');
     if(owner!==account||version!==sequence||!isFounder(availability.recognition))return;
+    showCollectible(c,availability.collectibleNumber);
     if(availability.apple)actions.append(button('Add membership to Apple Wallet',async()=>{
       const data=await membershipRequest('apple');if(data.type!=='application/vnd.apple.pkpass')throw Error('Invalid membership pass.');
       const url=URL.createObjectURL(data),a=link('Download membership pass',url);a.download='founding-wild-one.pkpass';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);

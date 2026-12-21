@@ -53,6 +53,14 @@ def audit(browser_type, options, output, engine):
                 # All identities and source records here are synthetic, including a
                 # historical-only pending request and a verified founding member.
                 body=request.post_data_json or {}
+                if body.get("action")=="intelligence":
+                    assert body=={"action":"intelligence"}
+                    guest={"key":"passport:qa-person","name":"Synthetic Founding Wild One with a long name","founding":True,"collectibleNumbers":["FWO-0042"],"netCents":8000,"grossCents":15500,"refundCents":7500,"spendingCoverage":"partial","historicalPaymentsUnavailable":True,"attendance":2,"realms":["light","night"],"loyaltyTier":"Champion","tierIndex":3,"loyaltyReview":False,"activityReview":False,"reviewRequired":0,"recognition":["Top 10 recorded spending","Top 10 loyalty & attendance"],"alreadyHasNextRealm":False,"propensity":{"score":70,"repeatOrderScenarioCents":8000,"conditionalLifetimeCents":16000}}
+                    rank={"key":guest["key"],"name":guest["name"],"rank":1}
+                    return fulfill(route,{"generatedAt":"2027-02-15T00:00:00Z","nextRealm":{"name":"HALORA"},"summary":{"included":1,"excluded":0,"archiveOnly":1,"uncertain":0,"recordedNetCents":8000,"recordedSpenders":1,"historicalPaymentGaps":1,"verifiedVisits":2,"founding":1,"numberedFounders":1},"missing":[],"rosters":{"spending":[rank],"loyalty":[rank],"attendance":[rank]},"rows":[guest]})
+                if body.get("action")=="intelligence-export":
+                    assert body=={"action":"intelligence-export"}
+                    return route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="Guest,Collectible number\r\nSynthetic,FWO-0042\r\n")
                 if body.get("action")=="timeline":
                     return fulfill(route,{"events":[{"id":"fixture-1","category":"Attendance","title":"Verified NOCTURNE attendance","at":"2026-09-07T02:00:00Z","event":"NOCTURNE 2026","status":"verified","source":"Verified import"},{"id":"fixture-2","category":"Applications","title":"Application submitted","at":None,"event":"NOCTURNE 2026","source":"Historical archive"}],"total":2,"nextOffset":None,"missing":["cycleAudit"],"exceptions":0,"spending":{"currency":"USD","grossCents":15500,"settledRefundCents":7500,"netCents":8000,"paidOrders":1,"fullyRefundedOrders":0,"excludedSandbox":1,"excludedPending":0,"excludedDuplicateRefunds":0,"reviewRequired":0,"coverage":"partial"}})
                 if body.get("action")=="report":
@@ -116,6 +124,22 @@ def audit(browser_type, options, output, engine):
                 if path=="/admin/people":
                     expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
                     expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")
+                    expect(page.locator("#intelligenceResults")).to_be_hidden()
+                    page.locator("#intelligenceLoad").click()
+                    expect(page.locator("#intelligenceResults")).to_be_visible()
+                    expect(page.locator("#intelligenceMetrics")).to_contain_text("$80.00")
+                    expect(page.locator("#intelligenceRosters")).to_contain_text("Top 10 loyalty & attendance")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("FWO-0042")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("70 / 100")
+                    expect(page.locator("#intelligenceMethod")).to_contain_text("not a calibrated probability")
+                    page.locator("#intelligenceSort").select_option("propensity")
+                    page.locator("#intelligenceQuery").fill("missing")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("No matching eligible guest records")
+                    page.locator("#intelligenceQuery").fill("FWO-0042")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("FWO-0042")
+                    page.locator("#intelligenceExport").click()
+                    expect(page.locator("#intelligenceStatus")).to_contain_text("snapshot was exported")
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "Guest Intelligence horizontal overflow"
                     page.locator(".people-record summary").first.click()
                     expect(page.locator(".people-record[open]").get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
                     expect(page.get_by_text("QA-TICKET-1",exact=True)).to_be_visible()

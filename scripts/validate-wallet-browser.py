@@ -39,7 +39,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not state["authenticated"]:return self.send_json({"error":"Sign in"},401)
             if not state["founding"]:return self.send_json({"error":"Not eligible"},403)
             if body!={"action":"availability"}:return self.send_json({"error":"Fixture does not issue native passes"},503)
-            return self.send_json({"apple":False,"google":False,"recognition":fixture()["legacyRecognition"]})
+            return self.send_json({"apple":False,"google":False,"recognition":fixture()["legacyRecognition"],"collectibleNumber":"FWO-0042"})
         if self.path!="/api/wallet/credential":return self.send_json({},404)
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not state["authenticated"]:return self.send_json({"error":"Sign in"},401)
@@ -65,6 +65,7 @@ try:
                 expect(page.locator("#realms .founding-wallet-badge strong")).to_have_text("✦ Founding Wild One")
                 expect(page.locator("#tickets .founding-wallet-badge")).to_be_visible()
                 expect(page.locator("#membership")).to_be_visible()
+                expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
                 expect(page.locator("#membership .qr")).to_have_count(0)
                 expect(page.get_by_role("button",name="Add to Google Wallet")).to_have_count(0)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(engine,width,"overflow")
@@ -87,6 +88,7 @@ try:
                         expect(page.locator(".founding-wallet-badge")).to_have_count(0)
                         expect(page.locator("#membership")).to_be_visible()
                         expect(page.locator("#membership")).to_contain_text("Current eligibility must be verified online")
+                        expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
                         page.screenshot(path=str(OUT/"chromium-390-offline.png"),full_page=True,animations="disabled")
                         ctx.set_offline(False)
                         page.get_by_role("button",name="Refresh").click()
@@ -96,6 +98,7 @@ try:
                     expect(page.locator("#tickets article")).to_have_count(0)
                     expect(page.locator("#membership")).to_be_visible()
                     expect(page.locator("#membership .qr")).to_have_count(0)
+                    expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
                     state["ticket"]=True
                     state["founding"]=False
                     page.get_by_role("button",name="Refresh").click()

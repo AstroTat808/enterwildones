@@ -13,9 +13,10 @@ const amount=r=>Number.isSafeInteger(r.amountTotal)&&r.amountTotal>=0&&/^[a-z]{3
 // Timeline events are derived from persisted timestamps and stable IDs. The
 // directory already verified source claims; unrelated/ambiguous accounts are
 // never joined using contact details. Undated events are explicitly undated.
-export function buildPeopleTimeline(entry,data={},events=[]){
+export function buildPeopleTimeline(entry,data={},events=[],options={}){
   const owners=new Set(entry.accounts.map(a=>a.id)),timeline=new Map();
   const eventById=new Map(events.map(e=>[e.eventId,e]));
+  const verifiedAttendance=new Map();
   const name=id=>id===LEGACY_EVENT?'NOCTURNE 2026 (historical)':eventById.get(id)?.name||id||null;
   let exceptions=0;
   const add=(id,category,title,at,meta={})=>{
@@ -39,7 +40,10 @@ export function buildPeopleTimeline(entry,data={},events=[]){
   for(const m of entry.memberships){
     const meta={event:name(LEGACY_EVENT),account:m.userId,source:'Verified import',record:m.sourceId};
     add('legacy:'+m.sourceId+':imported','Passport','Historical membership imported',m.importedAt,{...meta,status:state(m.status)});
-    if(m.recognition)add('legacy:'+m.sourceId+':attendance','Attendance','Verified NOCTURNE attendance',m.recognition.checkedInAt,{...meta,record:m.ticketId,status:'verified'});
+    if(m.recognition){
+      add('legacy:'+m.sourceId+':attendance','Attendance','Verified NOCTURNE attendance',m.recognition.checkedInAt,{...meta,record:m.ticketId,status:'verified'});
+      if(options.evidence)verifiedAttendance.set(LEGACY_EVENT,m.recognition.checkedInAt);
+    }
     else if(m.checkedInAt||m.attendance==='verified')add('legacy:'+m.sourceId+':attendance','Attendance','Historical attendance record — not currently verified',m.checkedInAt,{...meta,record:m.ticketId,status:state(m.status)});
     if(m.revokedAt)add('legacy:'+m.sourceId+':revoked','Passport','Historical membership revoked',m.revokedAt,meta);
   }
@@ -92,6 +96,10 @@ export function buildPeopleTimeline(entry,data={},events=[]){
     if(kind==='checkins'){
       const event=eventById.get(r.eventId),ticket=(data.tickets||[]).find(x=>x.key===key)?.row;
       const verified=!!event&&validAttendance(event,ticket,[r],r.userId);
+      if(options.evidence&&verified&&ticket.livemode!==false&&!ticket.sandboxReconciliationId&&r.livemode!==false&&!r.sandboxReconciliationId){
+        const prior=verifiedAttendance.get(r.eventId);
+        if(!prior||Date.parse(r.checkedInAt)>Date.parse(prior))verifiedAttendance.set(r.eventId,r.checkedInAt);
+      }
       add(prefix+':attendance','Attendance',verified?'Verified realm attendance':'Check-in record — not independently verified',r.checkedInAt,{...meta,status:verified?'verified':'unverified'});
     }
   }
@@ -153,8 +161,8 @@ export function buildPeopleTimeline(entry,data={},events=[]){
     add(key+':earned','Rewards',r.tier?r.tier+' milestone earned':r.label+' awarded',r.earned,meta);
     if(r.at)add(key+':claim','Rewards',r.label+' · '+state(r.status),r.at,meta);
   }
-  const spending=Array.isArray(data.payments)&&owners.size?buildLifetimeSpending(ownedPayments,data.payments,entry.requests.length>0):null;
+  const spending=Array.isArray(data.payments)&&owners.size?buildLifetimeSpending(options.realmIds?ownedPayments.filter(x=>options.realmIds.has(x.row.eventId)):ownedPayments,data.payments,entry.requests.length>0,{index:options.spendingIndex,evidence:options.evidence}):null;
   if(spending&&exceptions)spending.coverage='partial';
-  return {events:[...timeline.values()].sort((a,b)=>(b.at||'').localeCompare(a.at||'')||a.id.localeCompare(b.id)),exceptions,spending};
+  return {events:[...timeline.values()].sort((a,b)=>(b.at||'').localeCompare(a.at||'')||a.id.localeCompare(b.id)),exceptions,spending,...(options.evidence?{verifiedAttendance:[...verifiedAttendance].map(([eventId,at])=>({eventId,at}))}:{})};
 }
 
