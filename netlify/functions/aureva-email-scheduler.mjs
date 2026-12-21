@@ -1,9 +1,10 @@
+import {digest} from './_crm-policy.mjs';
+import { runtimeEvent } from './_sales-control.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { renderBrandedNoticeEmail } from './_mail-templates.mjs';
 import { getEvent } from './_events.mjs';
-import { ticketPricingSchedule } from './_payments.mjs';
 import { pendingReceiptRetries, sendTicketReceipt, trackedEmail } from './_email-service.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
 import { STORES, eventKey } from './_stores.mjs';
@@ -34,7 +35,7 @@ function isValidInvite(invite, now) {
   );
 }
 async function processReminders() {
-  const event = getEvent(EVENT_ID);
+  const event = await runtimeEvent(getEvent(EVENT_ID));
   const now = Date.now();
   const start = Date.parse(event?.startsAt || '');
   if (!event || !validTime(start, now)) return { skipped: 'outside_event_window' };
@@ -48,12 +49,19 @@ async function processReminders() {
   const site = (env('WILDONES_SITE_URL') || 'https://enterwildones.com').replace(/\/$/, '');
 
   // Payment CTAs are forbidden while ticket sales are closed.
-  if (event.ticketSalesOpen && ticketPricingSchedule(EVENT_ID).complete) {
+  if (event.ticketSalesOpen) {
     for (const invite of invites) {
       if (sent + failed >= MAX_EMAILS_PER_RUN) break;
       if (!isValidInvite(invite, now) || activeTickets.has(invite.userId) || activeTickets.has(invite.invitationId)) continue;
       const app = appMap.get(invite.applicationId);
-      if (!app?.email || app.marketingOptIn === false) { skipped++; continue; }
+      if (!app?.email || app.marketingOptIn === false || typeof app.marketingOptIn !== 'boolean') { skipped++; continue; }
+      const recipient=digest(app.email.trim().toLowerCase());
+      const crm=blobStore('wildones-crm-v1');
+      if ((invite.status==='active'&&env('WILDONES_CRM_INVITATION')==='true')||
+          (env('WILDONES_CRM_CHECKOUT')==='true'&&await blobStore(STORES.payments).get(eventKey(EVENT_ID,'checkout-latest/'+invite.invitationId),{type:'json'}))||
+          await blobStore('wildones-crm-optouts').get(recipient,{type:'json'})||
+          (await crm.get('staff/'+invite.userId,{type:'json'}))?.blocked||
+          await crm.get('daily/'+today+'/'+recipient,{type:'json'})) { skipped++; continue; }
       // Reminder references an existing invitation, but never stores or reissues a raw code.
       const mail = renderBrandedNoticeEmail({
         event,
@@ -66,9 +74,7 @@ async function processReminders() {
         actionUrl: site + '/invite',
         actionLabel: 'Redeem Your Invitation',
         details: [
-          { label: 'First Light', value: '$55 until January 9, 2027 at 11:59 PM HST' },
-          { label: 'Full Radiance', value: '$65 January 10–16, 2027 HST' },
-          { label: 'Zenith', value: '$75 from January 17, 2027 HST' }
+          { label: 'Admission', value: 'Check your Passport for current pricing and availability.' }
         ],
         note: 'If you have already purchased, no action is needed. If your code has expired, contact support. We never reissue a private code in a reminder.',
         support: env('WILDONES_HELP_EMAIL', 'help@enterwildones.com')

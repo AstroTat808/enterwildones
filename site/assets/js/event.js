@@ -30,6 +30,8 @@ function markRelease(phase,current,next){
 async function loadAurevaPricing(){
   const section=document.querySelector('[data-aureva-pricing]');
   if(!section)return;
+  const vipCard=document.querySelector('[data-vip-card]');
+  if(vipCard)vipCard.hidden=true;
   let response,data;
   try{
     response=await fetch(`/api/public/pricing?event=${encodeURIComponent(slug||'')}`,{cache:'no-store'});
@@ -38,17 +40,15 @@ async function loadAurevaPricing(){
   if(!response.ok||data.event?.eventId!=='aureva-2026')return;
   section.hidden=false;
   const current=data.current||null,next=data.next||null;
-  const phase1=data.phases?.find((phase)=>phase.phase===1),phase2=data.phases?.find((phase)=>phase.phase===2),phase3=data.phases?.find((phase)=>phase.phase===3);
+  const phase1=data.phases?.find((phase)=>phase.phase===1),phase2=data.phases?.find((phase)=>phase.phase===2);
+  const phase3=data.phases?.find(phase=>phase.phase===3);
   const p1=document.querySelector('[data-release-phase="1"] .release-price'),p2=document.querySelector('[data-release-phase="2"] .release-price'),p3=document.querySelector('[data-release-phase="3"] .release-price');
   const lock=document.querySelector('[data-sales-lock]');
-  const approved=Boolean(data.scheduleComplete && data.phases?.length===3 &&
-    phase1?.name==='FIRST LIGHT RELEASE' && phase1?.priceCents===5500 &&
-    phase2?.name==='FULL RADIANCE' && phase2?.priceCents===6500 &&
-    phase3?.name==='ZENITH' && phase3?.priceCents===7500 &&
+  const approved=Boolean(data.scheduleComplete && phase1?.priceCents===5500 &&
+    phase2?.priceCents===6500 && phase3?.priceCents===7500 &&
+    phase1.name==='FIRST LIGHT RELEASE' && phase2.name==='FULL RADIANCE' && phase3.name==='ZENITH' &&
     Date.parse(phase1.endsAt)===Date.parse('2027-01-10T00:00:00-10:00') &&
-    Date.parse(phase2.startsAt)===Date.parse(phase1.endsAt) &&
-    Date.parse(phase2.endsAt)===Date.parse('2027-01-17T00:00:00-10:00') &&
-    Date.parse(phase3.startsAt)===Date.parse(phase2.endsAt) && phase3.endsAt===null);
+    Date.parse(phase2.endsAt)===Date.parse('2027-01-17T00:00:00-10:00'));
   // Stale Netlify variables cannot overwrite the owner-approved static prices.
   if(!approved){
     if(p1)p1.textContent='$55';
@@ -66,6 +66,11 @@ async function loadAurevaPricing(){
     pricingRefreshTimer=setTimeout(loadAurevaPricing,60000);
     return;
   }
+  if(vipCard&&Number.isSafeInteger(data.vip?.priceCents)&&data.vip.priceCents>current?.priceCents){
+    text('[data-vip-public-price]',money(data.vip.priceCents));
+    text('[data-vip-public-copy]',`Includes the current release admission, ${data.vip.drinkCredits} drink credits and late checkout / car camping until ${data.vip.departureTime} HST. One payment. ${data.salesOpen?'Available to eligible guests.':'Planned price; sales are not yet open.'}`);
+    vipCard.hidden=false;
+  }
   if(p1)p1.textContent=money(phase1.priceCents);
   if(p2)p2.textContent=money(phase2.priceCents);
   if(p3)p3.textContent=money(phase3.priceCents);
@@ -74,16 +79,16 @@ async function loadAurevaPricing(){
     const state1=document.querySelector('[data-phase-state="1"]');
     const state2=document.querySelector('[data-phase-state="2"]');
     if(state1)state1.textContent=Date.now()<Date.parse(phase1.endsAt)?'PLANNED FIRST LIGHT':'FIRST LIGHT CLOSED';
-    const state3=document.querySelector('[data-phase-state="3"]');
     if(state2)state2.textContent=Date.now()<Date.parse(phase2.endsAt)?'FULL RADIANCE · PLANNED':'FULL RADIANCE CLOSED';
+    const state3=document.querySelector('[data-phase-state="3"]');
     if(state3)state3.textContent='ZENITH · PLANNED';
   }
   if(lock)lock.textContent=data.salesOpen?`${current?.name||'Admission'} is now available at ${money(current?.priceCents)}.`:'Ticket sales remain locked while final production systems are certified.';
   const wrap=document.querySelector('[data-release-countdown-wrap]'),counter=document.querySelector('[data-release-countdown]'),label=document.querySelector('[data-release-countdown-label]');
   if(countdownTimer)clearInterval(countdownTimer);
-  if(data.salesOpen&&[1,2].includes(current?.phase)&&current.endsAt&&counter){
+  if(data.salesOpen&&current?.endsAt&&counter){
     if(wrap)wrap.hidden=false;
-    if(label)label.textContent=current.phase===1?'FIRST LIGHT FADES IN':'FULL RADIANCE ENDS IN';
+    if(label)label.textContent=current.phase===1?'FIRST LIGHT FADES IN':'FULL RADIANCE FADES IN';
     const target=Date.parse(current.endsAt);
     const tick=()=>{
       const remaining=target-Date.now();

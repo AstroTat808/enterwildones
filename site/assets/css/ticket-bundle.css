@@ -71,3 +71,15 @@
   .ticket-access-page .bundle-summary{padding:13px 14px 7px}
 }
 @media(prefers-reduced-motion:reduce){.ticket-access-page .bundle-option{transition:none}}
+
+.ticket-access-page .pass-options{display:grid;gap:10px;margin:0 0 22px}
+.ticket-access-page .pass-options[hidden]{display:none}
+.ticket-access-page .pass-option{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;width:100%;padding:16px;border:1px solid #665332;border-radius:14px;background:#121214;color:#f8e4b7;cursor:pointer;font:inherit}
+.ticket-access-page .pass-option span{display:grid;gap:5px;min-width:0}
+.ticket-access-page .pass-option small{color:#c4bbb0;line-height:1.5;font-size:13px}
+.ticket-access-page .pass-option>strong{font-size:20px;white-space:nowrap}
+.ticket-access-page .pass-option--vip{background:linear-gradient(125deg,#302717,#171512);border-color:#c9a45c}
+.ticket-access-page .pass-option[aria-pressed="true"]{border-color:#f5d897;box-shadow:inset 0 0 0 1px #f5d897}
+.ticket-access-page .pass-option:focus-visible{outline:2px solid #ebce8c;outline-offset:3px}
+.ticket-access-page .pass-option:disabled{opacity:.6;cursor:default}
+.ticket-access-page .pass-options p{margin:6px 0 0}

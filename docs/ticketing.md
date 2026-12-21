@@ -92,3 +92,51 @@ The release checklist now includes explicit legal approval, insurance, physical 
 ## Independent legal archive and evidence exports
 
 See `docs/legal-evidence-operations.md` for deployment prerequisites, legal holds, restore verification, existing-record reconciliation, PDF limitations, incident reporting and the re-sign campaign. Production acceptance now requires independently verified dual-account WORM receipts. No secrets or retention defaults are committed. Never deploy until the retention and privacy policy is approved and both accounts have passed a real restore drill.
+
+### AUREVA VIP upgrades
+
+New VIP purchases combine one admission with both configured add-ons in one itemized Stripe checkout. Existing active ticket holders pay only for missing entitlements; their original admission price and ticket ID remain unchanged. All missing benefits are itemized in one protected add-on-only Stripe checkout. A ticket-scoped PostgreSQL advisory lock prevents competing individual and VIP carts, including legacy sessions. Persisted pre-Stripe snapshots, session identity, amount and currency checks, and payment-scoped fulfillment/refund locks prevent duplicate benefits. Individual partial refunds use original item prices and never refund the original admission. Refunded/disputed/ambiguous entitlement records require review and cannot be repurchased automatically. VIP visuals are computed from an active admission plus both active entitlements, not a browser flag or historical pass label. A refund removes VIP presentation when either entitlement ceases to be active. The separate late-stay acknowledgement and signing requirements remain in effect.
+
+### VIP master reporting
+
+The Master Dashboard separates gross original VIP orders, dedicated VIP upgrade orders, active VIP guests, active guests upgraded after admission, and net VIP/upgrade revenue. Revenue uses canonical live USD Stripe records (not test sessions, checkout aliases or pending payments), subtracts unique settled refunds once, and excludes disputed or unallocated-refund payments until reconciliation. Active guest counts require an active admission and both paid, active benefits tied to the same ticket and user; complimentary admission with two paid live benefits is eligible. VIP revenue is already included in ordinary admission/add-on revenue; legacy independently purchased add-ons are not labeled dedicated upgrade revenue. Reporting is read-only.
+
+### AUREVA sales and VIP reporting
+
+The Master Admin menu links to /admin/aureva-insights. Its protected GET endpoint reads paginated event records and queries inventory and drink ledgers without initialization or writes. Remaining admissions require matching commissioned capacity, held and issued counts and occupied ticket identities. The sales indicator uses the existing runtime authorization check.
+
+The report uses canonical live USD payments and the original admission tier before reward credits. Net receipts reflect the payment after credits and settled refunds. Item refunds already included in a provider summary are counted once. Disputed and unresolved payments are shown separately and excluded from gross and net amounts. Fully refunded orders have zero net receipts. A missing full refund amount leaves the refund total unavailable. VIP and upgrades are subsets of receipts. This snapshot does not establish processor payout or bank settlement.
+
+The roster joins tickets to matching guest and payment identities. It shows verified ledger balances and flags discrepancies. Refreshes read independent stores and may span concurrent webhook updates. A failed refresh hides previous figures. The search runs locally in the authenticated view.
+
+### AUREVA command, exports and forecasting
+
+Master Admin → AUREVA Sales & VIP Roster uses the existing read-only snapshot. Recorded arrivals cannot establish occupancy. Verify waivers and departure eligibility separately. Active drink balances require matching ticket, payment, benefit and Neon records. Missing or inconsistent ledger evidence withholds totals.
+
+Only signed-in administrators on the production origin can request CSV from the dashboard. The API accepts a single export parameter (vip-roster or financial-reconciliation) and requires the dashboard request header. Each private, uncached download reads a fresh snapshot and logs the report type, admin role, event and UTC snapshot time without guest details. Restrict access to downloaded files. Roster exports contain guest contact data. Financial exports omit contact data and sandbox payments. Match by ticket, session and payment intent. Blank amounts indicate missing evidence. Excluded records contribute zero to reported net. Never add refund item detail to its payment summary. Net receipts reconcile to the snapshot before fees and taxes. They do not establish bank settlement.
+
+Each forecast models the available unheld seats at one eligible release price with a user-selected VIP share rounded to whole guests. It combines recorded net receipts with hypothetical gross additional receipts. Future refunds, fees, taxes and later upgrades are excluded. Inventory, pricing and event time must be verifiable. Scenarios cannot reserve seats or authorize sales.
+
+### AUREVA monitor and profitability
+
+Use the aggregate display on a supervised administrator device only. The screen is a presentation mode within an authorized session. Exiting exposes the dashboard again. It refreshes every 30 seconds while visible and clears after a failed fetch or 75 seconds without a successful refresh. Native fullscreen and display wake locks depend on browser permissions. Escape and Exit monitor close the display.
+
+Profitability uses the verified USD net receipts, unheld capacity, eligible prices and chosen VIP mix from the forecast. Enter every cost explicitly, including zeros. These inputs are unsaved scenarios. No expense, vendor obligation, pricing, or sales setting is written. Include each cost only once. Each prospective guest has one hypothetical checkout. Estimated percentage fees round to cents per checkout, then add a flat fee. Fixed costs, labor, existing variable costs and incurred fees form the base. Future VIPs incur both the per-guest cost and VIP increment. The model tests all whole seat counts through sellout for first and sustained break-even. Unresolved receipts, invalid costs or unavailable inventory withhold estimates.
+
+### Four Realms financials
+
+The Master Admin financial page scopes the configured 2026–2027 cycle to all four events or one realm. Only one cycle is configured. This includes NOCTURNE 2027, excludes the separate 2026 festival and uses the existing AUREVA event ID. Authenticated production snapshots read canonical records without writes. The selected CSV contains aggregate USD cents by event with source and generation time. Empty refund amounts indicate unresolved evidence. Gross less settled refunds equals recorded net when all amounts are known. VIP and upgrade columns are subsets. No processor payouts or external sales are inferred.
+
+For each realm, enter the original expense target separately from incurred and remaining costs. Include incurred and projected fees once. Positive variance is under budget. The cycle adds shared expenses once, with no automatic allocation. Forecast receipts are explicit scenarios. AUREVA release-based estimates are available in Sales & VIP. No scenario inputs are persisted. Projections are withheld for unresolved receipts, incomplete budgets or stale snapshots.
+
+The optional shared cost scenario accepts four explicit USD shares after all budgets and shared costs are confirmed. Their sum must match incurred plus remaining shared costs to the cent. Only the realm projections after shared costs change. No allocation policy is assumed, persisted or posted. The cycle deducts overhead once. Editing shared costs clears the split.
+
+When commissioned, recorded bills are compared separately with each confirmed direct budget and its entered incurred costs. Both comparisons include fees once and use bill amounts before payments. Neither payments nor outstanding balances are new expenses. No comparison appears for an empty, locked, stale or unreconciled ledger.
+
+### Accounts payable commissioning boundary
+
+The protected accounting endpoint returns a locked response before any database connection. No request, deployment flag or environment setting unlocks the ledger. The financial view keeps ledger totals unavailable until commissioning. Vendor bills, reversals and payment history are a proposed USD accounts payable subledger. No processor or bank instructions are issued. Recording an existing payment reduces the outstanding balance once. Manual forecasts do not post expenses.
+
+Migration candidate 008 is stored under scripts/commissioning/008_cycle_accounting outside the Netlify migration path. CI applies migrations 001–007 in an empty disposable PostgreSQL service, rolls back the candidate transaction and checks that no new ledger tables remain, applies and reapplies it, and rehearses duplicate requests, reversals, voids, immutable history and concurrent payments using synthetic records.
+
+Production requires separate owner authorization and verified schema compatibility, backup and restoration evidence, named actor and access controls, and review of invoice identity, accounting dates, currency, expense recognition and allocation policy. File signatures and hashes do not replace attachment scanning or retention controls. Keep attachments disabled until those controls are verified. A separately reviewed and certified activation change must follow migration verification. The owner must separately authorize real financial data entry. No automatic production migration, historical import, vendor disbursement or double-entry general ledger is provided.

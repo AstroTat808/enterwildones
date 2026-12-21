@@ -1,0 +1,21 @@
+.finance-shell{max-width:1450px}.finance-panel{border:1px solid #78643c;border-radius:18px;margin:20px 0;padding:clamp(16px,3vw,28px);background:linear-gradient(135deg,#1e180e,#0e0d10);overflow-wrap:anywhere}.finance-panel h2{color:#f1d69b;margin:8px 0 12px}.finance-refresh,.finance-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}.finance-refresh label,.finance-confirm{display:flex;align-items:flex-start;gap:8px;line-height:1.5}.finance-refresh p{flex-basis:100%;margin:0}.finance-metrics,.finance-comparison,.finance-budgets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px;margin:16px 0}.finance-metric,.realm-finance,.realm-budget{min-width:0;border:1px solid #76613b;border-radius:12px;padding:14px;background:#16130f}.finance-metric small{display:block;color:#d9cbb1}.finance-metric strong{display:block;font-size:clamp(21px,3vw,32px);color:#ffe3a0;font-variant-numeric:tabular-nums;margin-top:7px}.realm-finance h3,.realm-budget summary strong{color:var(--realm-color,#e5c487);margin:0 0 5px}.realm-finance p,.realm-budget p{margin:6px 0}.realm-finance dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}.realm-finance dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.realm-finance dt{color:#d7cbb5}.finance-budgets{grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));align-items:start}.realm-budget summary{cursor:pointer;min-height:44px;padding:7px 0}.realm-budget summary strong{display:inline}.finance-input-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px;margin:10px 0}.finance-input-grid label{display:grid;gap:5px;min-width:0;font-size:14px}.finance-input-grid input{width:100%;min-height:44px;padding:8px;border:1px solid #8c774b;border-radius:7px;color:#fff4de;background:#0e0d0c;font-variant-numeric:tabular-nums}.finance-actions .button,.finance-refresh .button{min-height:44px}.finance-bar{margin:14px 0}.finance-bar-label{display:flex;justify-content:space-between;gap:12px;margin-bottom:5px}.finance-bar-track{height:12px;background:#302b23;border-radius:999px;overflow:hidden}.finance-bar-track span{display:block;background:var(--realm-color,#e5c487);height:100%;min-width:0}.finance-positive{color:#b9e8c7!important}.finance-negative{color:#ffb9a5!important}.finance-warning{color:#f8c782}.finance-shell :focus-visible{outline:2px solid #efd092;outline-offset:3px}.finance-shell [hidden]{display:none!important}@media(max-width:480px){.realm-finance dl{grid-template-columns:minmax(0,1fr)}.realm-finance dd{text-align:left;margin-bottom:6px}.finance-actions .button,.finance-refresh .button{width:100%}}
+
+.finance-scope{display:flex;flex-wrap:wrap;align-items:end;gap:1rem;margin-top:1.5rem}
+.finance-scope label{display:grid;gap:.4rem;color:#f2ddb4;min-width:0;flex:1 1 13rem}
+.finance-scope select{min-height:46px;background:#16130f;border:1px solid #897044;color:#fff4de;border-radius:9px;padding:8px;font-size:16px}
+.finance-scope .button,.finance-refresh .button,.finance-actions .button{min-height:46px;padding-inline:14px;font-size:.8rem;letter-spacing:.06em}
+.finance-comparison{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.finance-metric strong{font-size:clamp(18px,2vw,24px)}
+.finance-metrics{grid-template-columns:repeat(auto-fit,minmax(min(236px,100%),1fr))}
+.finance-input-grid input{box-sizing:border-box;min-width:0;font-size:16px}
+.finance-input-grid label{grid-template-rows:1fr auto}
+.finance-confirm input,.finance-refresh input{flex:none;width:22px;height:22px}
+.realm-budget summary{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.realm-budget summary::after{content:'+';font-size:1.25rem}
+.realm-budget[open] summary::after{content:'−'}
+.realm-finance dd{min-width:0}
+@media(max-width:480px){.finance-scope .button{width:100%}.finance-scope label{flex-basis:100%}.realm-finance dd{margin-left:0}}
+.finance-shell .admin-hero h1{font-size:clamp(38px,7vw,88px);line-height:1.03}
+.finance-shell .finance-scope select{width:100%;box-sizing:border-box}
+
+@media(min-width:900px){.finance-comparison,.finance-budgets{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-comparison>:only-child{grid-column:1/-1}}

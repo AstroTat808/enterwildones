@@ -1,0 +1,20 @@
+name: guest-photo interaction
+on:
+  pull_request:
+    paths:
+      - 'scripts/test-guest-photo.cjs'
+      - '.github/workflows/guest-photo-interaction.yml'
+      - 'site/assets/js/member-profile.js'
+permissions:
+  contents: read
+jobs:
+  interaction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --prefix /tmp/ui-test --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - run: NODE_PATH=/tmp/ui-test/node_modules node scripts/test-guest-photo.cjs

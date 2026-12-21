@@ -1,26 +1,38 @@
+import {approveSalesException,readSalesException} from './_sales-exception.mjs';
+import {SALES_EXCEPTION_CONFIRMATION,exceptionMatches,salesExceptionCandidate,pendingSalesOnlyIds} from './_sales-exception-policy.mjs';
+import {orderRequirementSatisfied} from './_purchase-deferral-policy.mjs';
+import {exactCommercialTerms} from './_commissioning-policy.mjs';
+import {approvePurchaseDeferral,readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
+import {currentApproval,DEFERRAL_CONFIRMATION,eligibleForDeferral} from './_purchase-deferral-policy.mjs';
+import { saveCommissioningCertificate } from './_launch-history.mjs';
+import { runtimeEvent, deployedReleaseCertification, persistSalesAuthorization, salesAuthorization } from './_sales-control.mjs';
+import { commissioningReport, sandboxPlan, reconcileSandbox, classifyUsedRehearsal, retireUsedSandbox } from './_commissioning-control.mjs';
+import { AUREVA, launchGateReasons, TICKET_ID, operationFirstLightGates } from './_commissioning-policy.mjs';
 import { archiveHealth, runArchiveDrill } from './_worm-archive.mjs';
 import { googleWalletConfig } from './_google-wallet.mjs';
 import { commissioningCheckoutAllowed, commissioningEmailCount } from './_checkout-access.mjs';
-import { optionalRehearsal, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
+import { paymentRevenueSummary } from './_vip-reporting.mjs';
+import { optionalRehearsal, legalSafetyRehearsals, summarizeRehearsal, commissioningPlan, commissioningOrderEvidence } from './_launch-commissioning.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
-import { isAdmin } from './_admin-auth.mjs';
+import { isAdmin, verifyAdminSession } from './_admin-auth.mjs';
 import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { stripeMode } from './_stripe.mjs';
 import { getEvent, listEvents, toPublicEvent } from './_events.mjs';
 import { json, readBody } from './_response.mjs';
-import { sameOrigin } from './_security.mjs';
+import { sameOrigin, parseCookies } from './_security.mjs';
 import { STORES, eventKey } from './_stores.mjs';
 import { listDrinkLedgers, getDrinkLedger } from './_drink-ledger.mjs';
 import { writeAudit } from './_audit.mjs';
 import { currentTicketOffer, ticketPricingSchedule } from './_payments.mjs';
+import { launchVipPricing } from './_launch-vip-pricing.mjs';
 import { admissionCapacity, commissionAdmissionInventory, getAdmissionInventory } from './_admission-inventory.mjs';
 import { auditHistoricalAdmission, historicalBlobKeys } from './_historical-ticket-audit.mjs';
 
 const REHEARSAL_STORE = 'wildones-rehearsal';
 const ACTIVE = new Set(['paid', 'checked_in']);
 const MANUAL_ITEMS = Object.freeze([
-  ['pricing-approved', 'Final pricing approved', 'Confirm admission, drink-package credits/price, and late-stay price/departure time are final.'],
+  ['pricing-approved', 'Final pricing approved', 'Confirm admission release prices, drink-package credits/price, late-stay price/departure time, and all derived AUREVA VIP totals are final.'],
   ['invitation-approval', 'Invitation → approval → invite', 'Approve a controlled applicant and redeem the issued invitation.'],
   ['invite-email-delivery', 'Invitation email delivery', 'Confirm the invitation code reaches the intended inbox and the redemption link opens correctly.'],
   ['stripe-checkout', 'Stripe sandbox checkout', 'Complete a controlled Stripe sandbox checkout and confirm fulfillment.'],
@@ -50,7 +62,7 @@ async function records(storeName, eventId) {
   const out = [];
   for (const { key } of listed.blobs || []) {
     const record = await store.get(key, { type: 'json' }).catch(() => null);
-    if (record?.eventId === eventId) out.push(record);
+    if (record?.eventId === eventId && (storeName!==STORES.payments || (record.paymentId && key===eventKey(eventId,record.paymentId)))) out.push(record);
   }
   return out;
 }
@@ -89,21 +101,23 @@ function itemState(runbook, id) { return runbook.items.find((item) => item.id ==
 function light(id, label, state, detail) { return { id, label, state, detail }; }
 function runbookLight(runbook, id, label, { hard = false } = {}) {
   const status = itemState(runbook, id);
-  const optional=optionalRehearsal(id);
+  const optional=optionalRehearsal(id,runbook.eventId);
   const state = status === 'passed' ? 'green' : !optional&&(status === 'failed' || hard) ? 'red' : 'yellow';
   return light(id, label, state, status === 'passed' ? 'Passed' : optional ? 'Optional — not a launch blocker' : status === 'failed' ? 'Failed — resolve before GO' : 'Pending certification');
 }
 
 async function rehearsal(eventId) {
-  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json' }).catch(() => null);
+  const stored = await blobStore(REHEARSAL_STORE).get(eventId, { type: 'json', consistency:'strong' }).catch(() => null);
   const saved = stored?.items && typeof stored.items === 'object' ? stored.items : {};
   const items = MANUAL_ITEMS.map(([id, label, detail]) => ({
-    id, label, detail, optional:optionalRehearsal(id),
+    id, label: eventId===AUREVA&&id==='insurance-confirmed'?'Insurance (externally managed)':label,
+    detail: eventId===AUREVA&&id==='insurance-confirmed'?'Owner-managed through an outside party. Internal coverage verification is not required for AUREVA launch or event-day readiness; any existing evidence is retained and no coverage certification is implied.':detail,
+    optional:optionalRehearsal(id,eventId),
     status: ['passed', 'failed'].includes(saved[id]?.status) ? saved[id].status : 'pending',
     note: String(saved[id]?.note || ''),
     updatedAt: saved[id]?.updatedAt || null
   }));
-  return {items,tester:String(stored?.tester||''),updatedAt:stored?.updatedAt||null,...summarizeRehearsal(items)};
+  return {eventId,items,tester:String(stored?.tester||''),updatedAt:stored?.updatedAt||null,...summarizeRehearsal(items,eventId)};
 }
 
 function pricingState(eventId, runbook) {
@@ -121,12 +135,14 @@ function pricingState(eventId, runbook) {
   const lateStayPriceCents = cents(`${prefix}_LATE_STAY_PRICE_CENTS`);
   const lateStayDepartureTime = String(env(`${prefix}_LATE_STAY_DEPARTURE_TIME`) || '').trim() || null;
   const lateStayValid = eventId!=='aureva-2026' || lateStayDepartureTime==='10:00 AM';
+  const vip = launchVipPricing(eventId,schedule,offer);
   const valuesConfigured = Boolean(admissionConfigured && drinkPackagePriceCents && drinkPackageCredits &&
-    lateStayPriceCents && lateStayDepartureTime && lateStayValid);
-  const placeholderDetected = [ticketPriceCents, drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
+    lateStayPriceCents && lateStayDepartureTime && lateStayValid && (!vip.applicable || vip.configured));
+  const placeholderDetected = [ticketPriceCents, ...phased.map(p=>p.priceCents), drinkPackagePriceCents, lateStayPriceCents].some((value) => value === 100);
   const approved = itemState(runbook, 'pricing-approved') === 'passed';
   return {
     ticketPriceCents,
+    vip,
     ticketTiered: schedule.tiered,
     ticketPhases: phased,
     ticketScheduleComplete: Boolean(schedule.complete),
@@ -151,8 +167,7 @@ async function snapshot(event) {
   const activeTickets = tickets.filter((ticket) => ACTIVE.has(ticket.status));
   const signed = (await Promise.all(activeTickets.map(ticket=>waiverGate(ticket)))).filter(state=>state.ready).length;
   const checked = activeTickets.filter((ticket) => ticket.status === 'checked_in' || ticket.checkedInAt).length;
-  const admissionRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType !== 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
-  const addonRevenue = payments.filter((payment) => payment.status === 'paid' && payment.purchaseType === 'addon').reduce((total, payment) => total + Number(payment.amountTotal || 0), 0);
+  const {admissionRevenueCents:admissionRevenue,addonRevenueCents:addonRevenue}=paymentRevenueSummary(payments);
   const activeDrink = entitlements.filter((entitlement) => entitlement.addonType === 'drink_package' && entitlement.status === 'active');
   const recentCheckins = activeTickets.filter((ticket) => ticket.checkedInAt).sort((a, b) => String(b.checkedInAt).localeCompare(String(a.checkedInAt))).slice(0, 12).map((ticket) => ({ ticketId: ticket.ticketId, guestName: appById.get(ticket.applicationId)?.fullName || 'Guest', checkedInAt: ticket.checkedInAt }));
   const recentWristbands = ledgers.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 12);
@@ -198,14 +213,16 @@ function readiness(event, runbook, inventory, live) {
     gate: configured('WILDONES_CHECKIN_KEY', 'WILDONES_CHECKIN_SESSION_SECRET'),
     bar: configured('WILDONES_BAR_KEY', 'WILDONES_BAR_SESSION_SECRET'),
     passport: configured('WILDONES_PASSPORT_SESSION_SECRET'),
+    inviteAccess: configured('WILDONES_INVITE_ACCESS_SECRET'),
     venue: configured(`WILDONES_${prefix}_VENUE_NAME`, `WILDONES_${prefix}_VENUE_ADDRESS`),
     wallet: configured('WILDONES_APPLE_PASS_TYPE_ID', 'WILDONES_APPLE_TEAM_ID') && configuredCertificate('WILDONES_APPLE_WWDR_CERT') && configuredCertificate('WILDONES_APPLE_PASS_CERT') && configuredCertificate('WILDONES_APPLE_PASS_KEY'),
     googleWallet: Boolean(googleWalletConfig(event.eventId))
   };
   const coreBlockers = [];
-  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
+  for (const [key, label] of [['database', 'Database'], ['admin', 'Admin authentication'], ['passport','Passport authentication'], ['inviteAccess','Invitation access signing'], ['stripe', 'Stripe'], ['turnstile', 'Turnstile'], ['email', 'Email'], ['ticketSigning', 'Ticket signing'], ['gate', 'Gate credentials'], ['bar', 'Bar credentials'], ['venue', 'Private venue'], ['inventory', 'Admission capacity / inventory reconciliation']]) if (!config[key]) coreBlockers.push(label);
   const launchBlockers = [...coreBlockers];
   if (!pricing.valuesConfigured) launchBlockers.push('Final pricing values');
+  if (pricing.vip.applicable && !pricing.vip.configured) launchBlockers.push('AUREVA VIP pricing configuration');
   else if (pricing.placeholderDetected) launchBlockers.push('Replace $1.00 commissioning prices');
   if (pricing.valuesConfigured && !pricing.placeholderDetected && !pricing.approved) launchBlockers.push('Final pricing approval');
   if (config.stripe && config.stripeMode !== 'live') launchBlockers.push('Stripe live mode');
@@ -218,21 +235,22 @@ function readiness(event, runbook, inventory, live) {
     ['refund', 'Refund verification']
   ]) if (itemState(runbook, id) !== 'passed') launchBlockers.push(label);
   if (!runbook.ready) launchBlockers.push('Complete rehearsal checklist');
-  return { config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
+  return { eventId:event.eventId, config, pricing, inventory: { ...inventory, reconciled: inventoryReconciled, expectedIssued: Number(live.counts?.inventoryOccupiedTickets || 0), ready: inventoryReady }, coreReady: coreBlockers.length === 0, coreBlockers, launchReady: launchBlockers.length === 0 && runbook.ready, launchBlockers: [...new Set(launchBlockers)], blockers: coreBlockers };
 }
 
-function operationalStatus(ready, live, runbook) {
+function operationalStatus(ready, live, runbook, event) {
   const { config, pricing } = ready;
   const unsigned = Number(live.counts?.unsignedWaivers || 0);
   const stripeState = !config.stripe ? 'red' : config.stripeMode === 'live' ? 'green' : 'yellow';
   const stripeDetail = !config.stripe ? 'Stripe configuration missing' : config.stripeMode === 'live' ? 'Live payments enabled' : `${String(config.stripeMode || 'configured').toUpperCase()} mode — rehearsal only`;
   const fallbackState = itemState(runbook, 'offline-fallback');
   const fallbackLight = light('fallback', 'Fallback drill', fallbackState === 'passed' ? 'green' : fallbackState === 'failed' ? 'red' : 'yellow', fallbackState === 'passed' ? 'Manual recovery path verified' : fallbackState === 'failed' ? 'Fallback drill failed' : 'Manual/offline recovery drill pending');
-  const legalSafetyItems=['waiver-legal-approval','insurance-confirmed','site-safety-inspection','safety-briefing','late-stay-verify','waiver-archive-restore'];
+  const legalSafetyItems=legalSafetyRehearsals(runbook.eventId);
   const legalSafetyReady=legalSafetyItems.every(id=>itemState(runbook,id)==='passed')&&ready.archive?.healthy===true;
-  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady;
+  const eventDayGo = ready.coreReady && config.stripeMode === 'live' && unsigned === 0 && fallbackState === 'passed' && legalSafetyReady && (ready.eventId!==AUREVA||runbook.ready===true);
   const liveGo = ready.coreReady && config.stripeMode === 'live';
   const launchGo = ready.launchReady && runbook.ready;
+  const salesOnly=event?.eventId===AUREVA&&event.ticketSalesOpen===true&&!launchGo;
   const rehearsalGo = runbook.ready;
   const physical = ['gate-scan', 'bartender-redemption', 'refund', 'offline-fallback'];
   const physicalPending = physical.filter((id) => itemState(runbook, id) !== 'passed').length;
@@ -240,13 +258,13 @@ function operationalStatus(ready, live, runbook) {
     decisions: {
       eventDay: { go: eventDayGo, label: eventDayGo ? 'GO' : 'NO-GO', summary: eventDayGo ? 'Critical event-day systems, payments and waiver gates are green.' : 'One or more event-day gates require action before doors open.' },
       live: { go: liveGo, label: liveGo ? 'GO' : 'NO-GO', summary: liveGo ? 'Core live operations are available.' : 'A critical live-operations dependency is not ready.' },
-      launch: { go: launchGo, label: launchGo ? 'GO' : 'NO-GO', summary: launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green.' },
+      launch: { go: launchGo||salesOnly, label: salesOnly?'SALES ONLY':launchGo ? 'GO' : 'NO-GO', summary: salesOnly?'Owner-authorized sales only. Event admission remains blocked until all required rehearsal evidence passes.':launchGo ? 'Every hard launch gate and rehearsal check has passed.' : 'Sales remain locked until pricing, live payments and required operational certifications are green or specifically sales-deferred.' },
       rehearsal: { go: rehearsalGo, label: rehearsalGo ? 'GO' : 'NO-GO', summary: rehearsalGo ? 'All rehearsal checks are passed.' : `${runbook.failed} failed and ${runbook.pending} pending rehearsal checks remain.` }
     },
     indicators: {
       eventDay: [
         light('gate', 'Gate readiness', config.gate && config.ticketSigning ? 'green' : 'red', config.gate && config.ticketSigning ? 'Scanner credentials + ticket signatures ready' : 'Gate credentials or ticket signing missing'),
-        light('legal-safety','Legal and safety readiness',legalSafetyReady?'green':'red',legalSafetyReady?'All legal, insurance, safety and archive drills passed':'Legal, insurance, safety or archive verification is outstanding'),
+        light('legal-safety','Legal and safety readiness',legalSafetyReady?'green':'red',runbook.eventId===AUREVA?(legalSafetyReady?'All required legal, safety and archive drills passed':'Required legal, safety or archive verification is outstanding'):(legalSafetyReady?'All legal, insurance, safety and archive drills passed':'Legal, insurance, safety or archive verification is outstanding')),
         light('waivers', 'Unsigned waivers', unsigned === 0 ? 'green' : 'yellow', unsigned === 0 ? 'All active tickets cleared' : `${unsigned} active ticket${unsigned === 1 ? '' : 's'} still need signatures`),
         light('bar', 'Bartender console', config.bar ? 'green' : 'red', config.bar ? 'Bar credentials configured' : 'Bar credentials missing'),
         light('stripe', 'Stripe', stripeState, stripeDetail),
@@ -293,13 +311,40 @@ function operationalStatus(ready, live, runbook) {
   };
 }
 
+async function protectedLaunchState(event,{internal=false}={}){
+  const report=await commissioningReport(event);
+  const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
+  const ready=readiness(event,runbook,report.inventory||{},live);
+  ready.archive=archive;
+  ready.rehearsalReady=runbook.ready===true;
+  if(!archive.healthy)ready.launchReady=false;
+  const approval=await readPurchaseDeferral();
+  const authorization=await salesAuthorization();
+  const watch=authorization?.purchaseDeferralId?await readPurchaseWatch(authorization):null;
+  report.deferral={approved:currentApproval(approval,release.sha),eligible:eligibleForDeferral(report)&&!event.ticketSalesOpen&&release.ready===true,...(approval?{id:approval.id,approvedAt:approval.approvedAt,expiresAt:approval.expiresAt}:{}),watch:watch?{status:watch.status,code:watch.code,checkedAt:watch.checkedAt,ticketId:watch.ticketId}:null};
+  const exception=await readSalesException();
+  const approved=exceptionMatches(exception,{sha:release.sha,runbook,event});
+  const eligible=salesExceptionCandidate({event,ready,runbook,release,orderSatisfied:orderRequirementSatisfied(report),commercialTerms:exactCommercialTerms(ready.pricing,ready.inventory)});
+  const salesException={approved,eligible,gateIds:pendingSalesOnlyIds(runbook.items)||[],...(approved?exception:{}),scope:'sales-only',eventAdmissionCertified:runbook.ready===true};
+  const reasons=launchGateReasons({event,ready,report,release,runbook,salesException:approved?exception:null});
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,salesException,gates:operationFirstLightGates({event,ready,runbook,report,release,archive,salesException:approved?exception:null}),...(internal?{ready,runbook}:{})};
+}
+
 export default async (req) => {
   if (!isAdmin(req)) return json({ error: 'Unauthorized.' }, 401);
   const url = new URL(req.url);
   const eventId = String(url.searchParams.get('eventId') || listEvents({ includeHidden: true })[0]?.eventId || '');
-  const event = getEvent(eventId);
+  const event = await runtimeEvent(getEvent(eventId));
   if (!event) return json({ error: 'Unknown event.' }, 400);
   const publishedProduction=globalThis.Netlify?.context?.deploy?.context==='production'&&url.origin==='https://enterwildones.com';
+  const browserAdmin=verifyAdminSession(parseCookies(req).wildones_admin||'');
+  if(req.method==='GET'&&(url.searchParams.has('commissioningReport')||url.searchParams.has('sandboxPlan'))){
+    if(!publishedProduction||!browserAdmin||eventId!==AUREVA)return json({error:'Authenticated published AUREVA production admin required.'},403);
+    try{
+      if(url.searchParams.has('sandboxPlan'))return json({plan:await sandboxPlan(event,url.searchParams.get('sandboxPlan'))});
+      return json(await protectedLaunchState(event));
+    }catch{return json({error:'Commissioning evidence could not be verified. No sales authorization has been granted.'},503);}
+  }
   if(req.method==='GET'&&url.searchParams.has('commissioningTicket')){
     if(!publishedProduction||eventId!=='aureva-2026')return json({error:'Controlled order verification is restricted to published AUREVA production.'},403);
     const ticketId=url.searchParams.get('commissioningTicket')||'';
@@ -339,13 +384,64 @@ export default async (req) => {
     ready.archive=await archiveHealth();
     ready.commissioning=commissioningPlan(event,ready.pricing,ready.inventory,commissioningEmailCount(eventId));
     if(!ready.archive.healthy){ready.launchReady=false;ready.launchBlockers=[...new Set([...ready.launchBlockers,'Evidence archive recovery verification missing or stale'])];}
-    return json({ event: toPublicEvent(event), events: listEvents({ includeHidden: true }).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook), generatedAt: new Date().toISOString() });
+    return json({ event: toPublicEvent(event), events: (await Promise.all(listEvents({ includeHidden: true }).map(runtimeEvent))).map(toPublicEvent), ...ready, live, rehearsal: runbook, ...operationalStatus(ready, live, runbook, event), generatedAt: new Date().toISOString() });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid request.' }, 400); }
   if (body.eventId !== eventId) return json({ error: 'Event scope mismatch.' }, 400);
+  if(['record_commissioning_report','approve_purchase_deferral','approve_sales_exception','reconcile_sandbox','classify_used_rehearsal','retire_used_sandbox','open_first_light','close_first_light'].includes(body.action)){
+    if(!publishedProduction||!browserAdmin||req.headers.get('origin')!==url.origin||eventId!==AUREVA)
+      return json({error:'Explicit same-origin authenticated production admin required.'},403);
+    if(body.action==='record_commissioning_report'){
+      try{const state=await protectedLaunchState(event);const certificate=await saveCommissioningCertificate(state);return json({...state,certificate:{id:certificate.id,digest:certificate.digest,createdAt:certificate.createdAt}});}
+      catch{return json({error:'Commissioning certificate could not be verified and archived. Sales remain unchanged.'},503);}
+    }
+    if(body.action==='approve_purchase_deferral'){
+      if(body.confirmation!==DEFERRAL_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner confirmation required.'},403);
+      try{const state=await protectedLaunchState(event);await approvePurchaseDeferral({event,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
+      catch{return json({error:'Purchase deferral not recorded. Recheck the exact release, historical reconciliation and absence of live sessions.'},409);}
+    }
+    if(body.action==='approve_sales_exception'){
+      if(body.confirmation!==SALES_EXCEPTION_CONFIRMATION||event.ticketSalesOpen)return json({error:'Closed sales and typed owner sales-only confirmation required.'},403);
+      try{const state=await protectedLaunchState(event,{internal:true});await approveSalesException({event,ready:state.ready,runbook:state.runbook,report:state.report,release:state.release});return json(await protectedLaunchState(event));}
+      catch{return json({error:'Sales-only approval not recorded. Recheck the certified release, non-deferrable gates and exact pending rehearsal items.'},409);}
+    }
+    if(body.action==='reconcile_sandbox'){
+      const ticketId=String(body.ticketId||'');
+      if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='VOID SANDBOX ADMISSION '+ticketId)
+        return json({error:'Closed sales, exact reviewed ticket and explicit confirmation are required.'},403);
+      try{return json(await reconcileSandbox(event,ticketId,body.fingerprint));}
+      catch{return json({error:'Sandbox reconciliation blocked or incomplete. Reinspect the same ticket before resuming; never delete the historical records.'},409);}
+    }
+    if(body.action==='retire_used_sandbox'){
+      const ticketId=String(body.ticketId||'');
+      if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='RETIRE USED SANDBOX '+ticketId)return json({error:'Exact reviewed used sandbox ticket, closed sales and typed owner confirmation required.'},403);
+      try{return json(await retireUsedSandbox(event,ticketId,body.fingerprint));}
+      catch{return json({error:'Historical retirement blocked or incomplete. Reinspect the same ticket; do not delete records or release seats manually.'},409);}
+    }
+    if(body.action==='classify_used_rehearsal'){
+      const ticketId=String(body.ticketId||'');
+      if(event.ticketSalesOpen||!TICKET_ID.test(ticketId)||!(/^[a-f0-9]{64}$/.test(body.fingerprint||''))||body.confirmation!=='CLASSIFY USED REHEARSAL '+ticketId)return json({error:'Exact reviewed sandbox ticket, closed sales and typed confirmation required.'},403);
+      try{return json(await classifyUsedRehearsal(event,ticketId,body.fingerprint));}
+      catch{return json({error:'Historical evidence classification blocked or incomplete. Reinspect; seat remains retained.'},409);}
+    }
+    if(body.action==='open_first_light'){
+      if(body.confirmation!=='OPEN AUREVA FIRST LIGHT')return json({error:'Exact launch confirmation required.'},403);
+      try{
+        const state=await protectedLaunchState(event);
+        if(!state.canOpen)return json({error:'Mandatory launch gates are incomplete.',reasons:state.reasons,report:state.report,release:state.release},409);
+        const certificate=await saveCommissioningCertificate(state);
+        const authorization=await persistSalesAuthorization({open:true,report:state.report,release:state.release,rehearsalUpdatedAt:state.rehearsalUpdatedAt,certificate,event,salesException:state.salesException});
+        if((await runtimeEvent(event)).ticketSalesOpen!==true)return json({error:'Authorization recorded but current runtime gates are not open. Refresh and inspect.',authorization},409);
+        return json({ok:true,authorization});
+      }catch{return json({error:'Sales authorization not verified. Refresh Launch Control before retrying.'},503);}
+    }
+    if(body.confirmation!=='CLOSE AUREVA SALES')return json({error:'Exact close confirmation required.'},403);
+    try{return json({ok:true,authorization:await persistSalesAuthorization({open:false})});}
+    catch{return json({error:'Close authorization could not be verified. Recheck current sales state.'},503);}
+  }
   if(body.action==='verify_archive'){
     if(!publishedProduction||req.headers.get('origin')!==url.origin||body.confirmation!=='VERIFY STORAGE')return json({error:'Explicit same-origin production archive verification confirmation required.'},403);
     try{await runArchiveDrill();const archive=await archiveHealth();if(!archive.healthy)throw new Error('Archive not healthy');
@@ -411,6 +507,10 @@ export default async (req) => {
     if (!allowed.has(id)) return json({ error: 'Unknown rehearsal item.' }, 400);
     const status = String(body.status || 'pending');
     if (!['pending', 'passed', 'failed'].includes(status)) return json({ error: 'Invalid status.' }, 400);
+    if(id==='pricing-approved'&&status==='passed'&&eventId==='aureva-2026'){
+      const pricing=pricingState(eventId,{items:[]});
+      if(!pricing.valuesConfigured||pricing.placeholderDetected||!pricing.vip.configured)return json({error:'Verify all three AUREVA admission and VIP prices and both add-ons before approving pricing.'},409);
+    }
     current.items = { ...(current.items || {}), [id]: { status, note: String(body.note || '').slice(0, 500), updatedAt: now } };
     current.tester = String(body.tester || current.tester || '').slice(0, 80);
     current.updatedAt = now;

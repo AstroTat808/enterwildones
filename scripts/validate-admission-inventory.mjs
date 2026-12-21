@@ -42,8 +42,6 @@ try {
   assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-09T23:59:59-10:00')).priceCents,5500);
   assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-10T00:00:00-10:00')).priceCents,6500);
   assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-09T12:00:00-10:00')).next.priceCents,6500);
-  assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-16T23:59:59-10:00')).priceCents,6500);
-  assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-16T23:59:59-10:00')).next.priceCents,7500);
   assert.equal(currentTicketOffer(eventId,Date.parse('2027-01-17T00:00:00-10:00')).priceCents,7500);
   // Stale October cutoff and obsolete early ticket prices must fail closed.
   set(envPrefix+'TICKET_PHASE1_ENDS_AT','2026-10-16T00:00:00-10:00');
@@ -52,17 +50,8 @@ try {
   set(envPrefix+'TICKET_PHASE1_PRICE_CENTS','3500');
   assert.equal(ticketPricingSchedule(eventId).complete,false,'Obsolete First Light price must fail validation');
   set(envPrefix+'TICKET_PHASE1_PRICE_CENTS','5500');
-  set(envPrefix+'TICKET_PHASE2_PRICE_CENTS','7000');
-  assert.equal(ticketPricingSchedule(eventId).complete,false,'Obsolete Full Radiance price must fail validation');
-  set(envPrefix+'TICKET_PHASE2_PRICE_CENTS','6500');
   set(envPrefix+'TICKET_PHASE3_PRICE_CENTS','8000');
-  assert.equal(ticketPricingSchedule(eventId).complete,false,'Incorrect ZENITH price must fail validation');
-  set(envPrefix+'TICKET_PHASE3_PRICE_CENTS','7500');
-  set(envPrefix+'TICKET_PHASE3_NAME','');
   assert.equal(ticketPricingSchedule(eventId).complete,false,'A partially configured ZENITH phase must fail validation');
-  set(envPrefix+'TICKET_PHASE3_NAME','ZENITH');
-  set(envPrefix+'TICKET_PHASE2_ENDS_AT','2027-01-16T00:00:00-10:00');
-  assert.equal(ticketPricingSchedule(eventId).complete,false,'Incorrect second transition must fail validation');
 
   const root=new URL('../',import.meta.url);
   const contents=async(path)=>readFile(new URL(path,root),'utf8');

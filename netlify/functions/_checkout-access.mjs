@@ -30,7 +30,7 @@ export function commissioningCheckoutAllowed(event, invitation, ...trustedEmails
 }
 
 export function checkoutAllowed(event, invitation, ...trustedEmails) {
-  return Boolean(event?.ticketSalesOpen || commissioningCheckoutAllowed(event, invitation, ...trustedEmails));
+  return Boolean(event?.ticketSalesOpen || (!event?.commissioningCheckoutDeferred&&commissioningCheckoutAllowed(event, invitation, ...trustedEmails)));
 }
 
 export async function findRedeemedInvitationForUser(eventId, userId, email='') {

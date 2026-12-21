@@ -259,3 +259,7 @@ body.passport-page #realms.passport-grid > article.passport-card .passport-purch
   body.passport-page #realms.passport-grid > article.passport-card .passport-card-actions > .button{transition:none}
   body.passport-page #realms.passport-grid > article.passport-card .passport-card-actions > .button:hover{transform:none}
 }
+
+.passport-page #realms.passport-grid>.passport-card[data-pass-type="vip"]{border-color:#e8c471;background:linear-gradient(145deg,#352512,#110c06 58%,#211807);box-shadow:0 0 28px rgba(231,190,87,.22)}
+.vip-credential-seal{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.5rem 1rem;border:1px solid #e8c471;border-radius:999px;background:#3b2a13;color:#ffe4a0;letter-spacing:.13em;text-align:center;font-weight:800;max-width:100%}
+.passport-vip-upgrade{border-color:#e8c471!important;color:#ffe4a0!important}

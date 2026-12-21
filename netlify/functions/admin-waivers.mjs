@@ -1,3 +1,4 @@
+import { adminDirectory, adminDirectoryStyles } from './_admin-navigation.mjs';
 import { waiverPdfResponse } from './_waiver-pdf.mjs';
 import { wormRequired,restoreLocked,verifyEvidence,archiveMode } from './_worm-archive.mjs';
 import { isAdmin } from './_admin-auth.mjs';
@@ -10,7 +11,7 @@ import { json } from './_response.mjs';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff'};
 const css='body{font:16px/1.55 system-ui,sans-serif;margin:0;background:#100d08;color:#fffaf0}main{max-width:1100px;margin:auto;padding:24px}a{color:#e8c78b}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px;border-bottom:1px solid #69563b;overflow-wrap:anywhere}th{font-weight:600}input,select,button{font:inherit;padding:8px;max-width:100%;box-sizing:border-box}form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}.table{overflow-x:auto}code{overflow-wrap:anywhere}.notice{border-left:3px solid #d9ad5b;padding:12px}article{max-width:780px}article p{white-space:pre-wrap}@media print{body{background:white;color:black}main{padding:0;max-width:none}nav,.no-print,form{display:none!important}p{break-inside:avoid}a{color:black}}';
-function page(title,body){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title><style>'+css+'</style></head><body><main><nav class="no-print"><a href="/admin/overview">Master Admin</a> · <a href="/admin/waivers">Waiver Center</a> · <a href="/admin/incidents">Incident Register</a> · <a href="/admin/waiver-resign">Re-sign Campaign</a></nav><h1>'+esc(title)+'</h1>'+body+'</main></body></html>',{headers});}
+function page(title,body){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>'+esc(title)+'</title><style>'+css+''+adminDirectoryStyles+'</style></head><body><main>'+adminDirectory('/admin/waivers')+'<h1>'+esc(title)+'</h1>'+body+'</main></body></html>',{headers});}
 const validId=v=>/^[a-zA-Z0-9_-]{1,180}$/.test(v);
 const link=(eventId,ticketId,digest,format='print')=>'/admin/waivers?'+new URLSearchParams({eventId,ticketId,digest,format});
 async function readArchive(eventId,ticketId,digest){

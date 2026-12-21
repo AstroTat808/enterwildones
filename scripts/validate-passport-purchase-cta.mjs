@@ -57,6 +57,10 @@ const purchased=render({...invited,purchaseAvailable:true,ticket:{status:'paid'}
 assert.match(purchased, /Open Digital Ticket/);
 assert.match(purchased, /href="\/ticket\?token=signed-sample"/);
 assert.match(purchased, /Explore the Realm/);
+const upgrade=render({...invited,event:{...event,eventId:'aureva-2026'},ticket:{status:'paid'},vipUpgrade:{state:'available',priceCents:2500}},'/ticket?token=signed-sample');
+assert.match(upgrade,/Upgrade to VIP/);
+assert.match(upgrade,/href="\/ticket\/addons\?token=signed-sample"/);
+assert.match(upgrade,/\$25/);
 assert.doesNotMatch(purchased, /Purchase Ticket/);
 const checkedIn=render({...invited,purchaseAvailable:false,ticket:{status:'checked_in'}},'/ticket?token=signed-sample');
 assert.match(checkedIn, /Open Digital Ticket/);
@@ -85,7 +89,7 @@ assert.ok(client.indexOf("if(x.invitation&&x.invitation.status==='redeemed')")
   'Redeemed invitation must take precedence over merely approved application status.');
 
 for(const invariant of [
-  'readPassportSession','findRedeemedInvitationForUser','checkoutAllowed',
+  'readVerifiedPassportSession','findRedeemedInvitationForUser','checkoutAllowed',
   'sameOrigin','createInvitationAccess','inviteAccessCookie','maxTickets','purchaseCount'
 ]) assert.ok(access.includes(invariant),'Auth-gated Passport checkout lost: '+invariant);
 assert.match(passport, /purchaseAvailable=Boolean\(!ticket&&invitation/);
