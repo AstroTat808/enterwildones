@@ -59,6 +59,7 @@ async function inspectLatestCheckout(latest, event, invitation, requestedAddons 
 
 export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+  if(globalThis.Netlify?.context?.deploy?.context==='production'&&(globalThis.Netlify?.context?.deploy?.published===false||new URL(req.url).origin!=='https://enterwildones.com'))return json({error:'Checkout is available only on the live production site.'},403);
   if (!sameOrigin(req)) return json({ error: 'Origin not allowed.' }, 403);
   let body;
   try { body = await readBody(req); } catch { return json({ error: 'Invalid checkout request.' }, 400); }
