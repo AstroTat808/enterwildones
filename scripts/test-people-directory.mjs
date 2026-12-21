@@ -125,3 +125,30 @@ test('authenticated production People route is read-only, same-origin, private a
   globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(post({}))).status,403);
   hook.deregister();delete globalThis.__peopleTestFixture;delete globalThis.Netlify;delete process.env.WILDONES_ADMIN_SESSION_SECRET;
 });
+
+test('timeline source loader reads only selected persisted reward history; unavailable sources are explicit',async()=>{
+  const fixture=globalThis.__timelineReadFixture={reads:[],sql:[],failAudit:false};
+  const stubs={
+    '@neondatabase/serverless':`export const neon=()=>async(strings,...params)=>{const f=globalThis.__timelineReadFixture,q=strings.join('?');f.sql.push({q,params});if(!q.startsWith('SELECT '))throw Error('write forbidden');if(q.includes('reward_audit')){if(f.failAudit)throw Error('audit unavailable');return [{audit_id:'fixture-audit',user_id:'user-0',cycle_id:'fixture',reward_type:'admission_credit',transition:'earned',created_at:'2027-01-01T00:00:00Z'}]};return []}`,
+    './_passport-health.mjs':"export const allRecords=async name=>{globalThis.__timelineReadFixture.reads.push(name);return []};",
+    './_blob-store.mjs':"export const blobStore=()=>({get:async key=>{globalThis.__timelineReadFixture.reads.push(key);return key==='earned/user-0/Champion'?{tier:'Champion',earnedAt:Date.parse('2027-01-02T00:00:00Z')}:null}});",
+    './_env.mjs':"export const env=()=> 'https://fixture.invalid';"
+  };
+  const hook=registerHooks({resolve(name,context,next){
+    return context.parentURL?.endsWith('/_people-timeline-source.mjs')&&stubs[name]?{url:'data:text/javascript,'+encodeURIComponent(stubs[name]),shortCircuit:true}:next(name,context);
+  }});
+  try{
+    const {loadPeopleTimeline}=await import('../netlify/functions/_people-timeline-source.mjs');
+    const entry=buildPeopleDirectory(directory,archive,claims).rows.find(r=>r.key==='passport:user-0');
+    const result=await loadPeopleTimeline(entry,{applications:[],invitations:[],tickets:[],checkins:[]});
+    assert.deepEqual(result.missing,[]);
+    assert.equal(fixture.sql.length,2);
+    assert.ok(fixture.sql.every(q=>q.q.includes('WHERE user_id=ANY(')&&JSON.stringify(q.params)==='[["user-0"]]'));
+    assert.ok(result.events.some(e=>e.title==='Champion milestone earned'));
+    assert.ok(fixture.reads.includes('wildones-payments'));
+    fixture.failAudit=true;
+    const partial=await loadPeopleTimeline(entry,{applications:[],invitations:[],tickets:[],checkins:[]});
+    assert.deepEqual(partial.missing,['cycleAudit']);
+    assert.ok(partial.events.some(e=>e.title==='Champion milestone earned'));
+  }finally{hook.deregister();delete globalThis.__timelineReadFixture;}
+});
