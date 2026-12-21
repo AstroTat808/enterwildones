@@ -22,6 +22,8 @@ ORIGIN = "https://enterwildones.com"
 STATIC_CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'"
 
 def audit(browser_type, options, output, engine):
+    if not __debug__:
+        raise RuntimeError("Admin QA requires Python assertions enabled")
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)/"pages.json"
         clean = {k:os.environ[k] for k in ("PATH","HOME","SYSTEMROOT","TEMP","TMP") if k in os.environ}
@@ -87,7 +89,7 @@ def audit(browser_type, options, output, engine):
                 # renderer from poisoning the remaining route and viewport cases.
                 if browser is None or not browser.is_connected():
                     browser = browser_type.launch(**options)
-                context = browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1, service_workers="block")
+                context = browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1, has_touch=width<900, service_workers="block")
                 context.route("**/*",mock)
                 page = context.new_page()
                 page.on("pageerror",lambda exc:errors.append(str(exc)))
@@ -101,7 +103,10 @@ def audit(browser_type, options, output, engine):
                 if path.startswith("/admin"):
                     menu=page.locator("[data-admin-directory]")
                     trigger=menu.locator(":scope > summary")
-                    trigger.click()
+                    if width in LANDSCAPE_PHONE_WIDTHS:
+                        trigger.tap(timeout=5000)
+                    else:
+                        trigger.click()
                     dialog=page.locator("[data-admin-sidebar-dialog][open]")
                     dialog.wait_for(state="visible",timeout=4000)
                     search=dialog.locator("[data-admin-nav-search]")
@@ -195,7 +200,10 @@ def audit(browser_type, options, output, engine):
                     expect(trigger).to_be_focused()
                     assert not page.evaluate("document.documentElement.classList.contains('admin-drawer-open')"), "Scroll lock not restored"
                     trigger.click()
-                    dialog.locator("[data-admin-nav-close]").click()
+                    if width in LANDSCAPE_PHONE_WIDTHS:
+                        close.tap(timeout=5000)
+                    else:
+                        close.click()
                     expect(dialog).to_have_count(0)
                     assert menu.get_attribute("open") is None, "Close failed to close sidebar"
                     expect(trigger).to_be_focused()

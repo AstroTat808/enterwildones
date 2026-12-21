@@ -2,6 +2,7 @@
 """Validate WebKit cleanup watchdog and non-weakened interactive masthead contract."""
 import runpy
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,6 +11,31 @@ AUDIT = runpy.run_path(str(SRC))
 
 
 class WebKitCleanups(unittest.TestCase):
+    def test_admin_modal_requires_visible_panel_link_and_focus_restoration(self):
+        for panel_ok, link_ok, restored in [(False,True,True),(True,False,True),
+                                             (True,True,False),(True,True,True)]:
+            with self.subTest(panel=panel_ok, link=link_ok, restored=restored):
+                page = MagicMock()
+                summary, directory, modal = MagicMock(), MagicMock(), MagicMock()
+                summary.count.return_value = 1
+                summary.first = summary
+                directory.first = directory
+                directory.get_attribute.return_value = ""
+                page.evaluate.return_value = True
+                page.locator.side_effect = {
+                    "details.mobile-menu summary": summary,
+                    "details.mobile-menu": directory,
+                    "dialog[data-admin-sidebar-dialog][open]": modal,
+                }.__getitem__
+                summary.evaluate.side_effect = [panel_ok, restored]
+                modal.locator.return_value.first.evaluate.return_value = link_ok
+                with patch.dict(AUDIT["mobile_menu"].__globals__, {"touch_menu_control": MagicMock()}) as env:
+                    result = AUDIT["mobile_menu"](page,430,"webkit")
+                    self.assertEqual(result, panel_ok and link_ok and restored)
+                    self.assertEqual(env["touch_menu_control"].call_count, 2 if panel_ok and link_ok else 1)
+                if panel_ok and link_ok:
+                    modal.wait_for.assert_called_with(state="detached",timeout=4000)
+
     def test_webkit_cleanup_success_path(self):
         with TemporaryDirectory() as root:
             calls = []
