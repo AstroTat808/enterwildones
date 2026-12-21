@@ -1,6 +1,7 @@
 """Rendered logo QA helpers shared with the isolated static-template browser audit."""
 import json
 from pathlib import Path
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 DETECTOR = (ROOT / "scripts/logo_layout.js").read_text(encoding="utf-8")
@@ -11,6 +12,23 @@ PATHS = [a["path"] for a in json.loads((ROOT / "scripts/logo-integrity-manifest.
 VIEWPORTS = [(320,568),(350,640),(351,640),(375,667),(390,844),(430,932),(431,932),(440,956),
              (600,960),(667,375),(768,1024),(844,390),(850,600),(851,600),(900,650),(901,650),(1024,768),
              (1366,768),(1440,1000),(1920,1080)]
+
+def wait_for_compact_masthead(page, timeout_ms=4000):
+    """Poll the real DOM using direct browser evaluation, not eval-based predicates.
+    Keep the production CSP intact; both physical scroll position and compact
+    class must be observed. A genuine failure remains a blocking audit error.
+    """
+    deadline = monotonic() + timeout_ms / 1000
+    while monotonic() < deadline:
+        state = page.evaluate("""() => {
+            const root=document.scrollingElement || document.documentElement;
+            return {top:Math.max(window.scrollY||0,root.scrollTop||0,document.body.scrollTop||0),
+                    compact:document.body.classList.contains('masthead-scrolled')};
+        }""")
+        if state["top"] > 72 and state["compact"]:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("Physical scroll did not activate compact masthead within 4 seconds")
 
 def self_test(browser):
     page = browser.new_page(viewport={"width":320,"height":568})
@@ -47,6 +65,31 @@ def self_test(browser):
     assert "rounded-crop" in by_id("#circle"), report
     assert "unverified-mask" in by_id("#masked"), report
     assert not by_id("#good") and not by_id("#clear") and not by_id("#hidden"), report
+    # Exercise the actual polling mechanism with a restrictive, production-like
+    # script policy. A same-origin script responds to physical scrolling. Do
+    # not use bypass_csp or change the production policy to satisfy the test.
+    def compact_fixture(route):
+        if route.request.url.endswith("/compact.js"):
+            route.fulfill(status=200,content_type="application/javascript",
+                          body="addEventListener('scroll',()=>document.body.classList.toggle('masthead-scrolled',scrollY>72),{passive:true});")
+        else:
+            route.fulfill(status=200,content_type="text/html",
+                          headers={"Content-Security-Policy":"script-src 'self'"},
+                          body='<html><body><div style="height:1400px"></div><script src="/compact.js"></script></body></html>')
+    page.route("http://logo-fixture.test/compact*",compact_fixture)
+    page.goto("http://logo-fixture.test/compact")
+    assert not page.evaluate("document.body.classList.contains('masthead-scrolled')")
+    page.evaluate("window.scrollTo(0,180)")
+    wait_for_compact_masthead(page)
+    page.evaluate("window.scrollTo(0,0)")
+    page.locator("body:not(.masthead-scrolled)").wait_for(state="attached",timeout=4000)
+    # Ensure a missing compact state still fails rather than silently passing.
+    try:
+        wait_for_compact_masthead(page,timeout_ms=150)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Compact masthead audit accepted an unscrolled page")
     page.close()
 
 def scan(page, evidence):
@@ -62,7 +105,7 @@ def scan(page, evidence):
     # header. Other page artwork is not re-evaluated at an arbitrary scroll offset.
     if page.evaluate("document.body.classList.contains('wo-guest-masthead') && document.documentElement.scrollHeight > innerHeight+100"):
         page.evaluate("window.scrollTo(0, 180)")
-        page.wait_for_function("window.scrollY > 72 && document.body.classList.contains('masthead-scrolled')",timeout=4000)
+        wait_for_compact_masthead(page)
         compact=page.evaluate(DETECTOR, {"paths":PATHS,"headerOnly":True})
         if compact["findings"]:
             evidence.parent.mkdir(parents=True,exist_ok=True)
