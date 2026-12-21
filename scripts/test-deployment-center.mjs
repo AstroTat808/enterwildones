@@ -61,11 +61,14 @@ test('dashboard never infers publish authority, even when observed checks pass',
    if(path.includes('event=pull_request'))return readFixture({event:'pull_request'})(path);
    return readFixture()(path);
  };
- const fetcher=async(url,options)=>{assert.equal(url,'https://enterwildones.com/api/events?eventId=aureva-2026');assert.equal(options.method,'GET');return Response.json({event:{eventId:'aureva-2026',ticketSalesOpen:true}});};
+ const fetcher=async(url,options)=>{assert.equal(url,'https://enterwildones.com/api/public/pricing?event=aureva');assert.equal(options.method,'GET');return Response.json({salesOpen:true,event:{eventId:'aureva-2026',ticketSalesOpen:true}});};
  const result=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read,providerReader,fetcher});
  assert.equal(result.sales,'open');assert.equal(result.identityConfirmed,true);assert.equal(result.candidate.id,candidateId);assert.equal(result.main.ready,true);assert.equal(result.main.attested,true);assert.equal(result.pr.ready,false);
  assert.ok(result.blockers.some(x=>x.includes('separate exact release authorization')));
  assert.equal('publishAuthorized' in result,false);
+ assert.equal(result.safety.publicationAuthorized,false);assert.equal(result.safety.candidateReviewReady,true);
+ const conflicting=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read,providerReader,fetcher:async()=>Response.json({salesOpen:false,event:{eventId:'aureva-2026',ticketSalesOpen:true}})});
+ assert.equal(conflicting.sales,'unknown');assert.equal(conflicting.safety.interruptionRisk,'critical');assert.equal(conflicting.safety.candidateReviewReady,false);
  const unrelated=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:candidateId,sha:candidateSha},read,providerReader,fetcher});
  assert.equal(unrelated.identityConfirmed,false);assert.ok(unrelated.blockers.some(x=>x.includes('not independently matched')));
 });

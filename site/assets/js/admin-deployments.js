@@ -45,8 +45,16 @@ function render(data){
   metric('dc-lock',locked===true?'Locked':locked===false?'Not locked':'Unverified',locked===true?'locked':locked===false?'blocked':'unverified');
   metric('dc-certified',data.live?.ready===true?'Certified':'Not verified',data.live?.ready===true?'certified':'unverified');
   by('dc-blockers').replaceChildren(...(Array.isArray(data.blockers)?data.blockers:['Publication authorization unverified.']).map(v=>el('li',v)));
+  const safety=data.safety;
+  const review=safety?.candidateReviewReady===true&&safety?.decision==='review_handoff'&&safety?.publicationAuthorized===false;
+  metric('dc-decision',review?'REVIEW HANDOFF':'HOLD',review?'unverified':'blocked');
+  text('dc-decision-detail',review?'Exact candidate eligible for protected review, not publication.':'No release is authorized.');
+  const risk=safety?.interruptionRisk;
+  metric('dc-risk',({critical:'CRITICAL',warning:'HELD / REVIEW',protected:'PROTECTED',not_active:'Sales closed'})[risk]||'Unverified',risk==='critical'?'blocked':risk==='protected'?'passed':'unverified');
+  text('dc-attempt',safety?.attempted===true?'New production activity observed':safety?.attempted===false?'No new production activity observed':'Production activity unverified');
+  by('dc-risk-findings').replaceChildren(...(Array.isArray(safety?.findings)&&safety.findings.length?safety.findings.map(v=>el('li',v.message)): [el('li',safety?.interruptionRisk==='protected'?'Incumbent is locked and serving; no new attempt observed.':'Current safety decision remains unverified or on hold.')]));
   const candidate=by('dc-candidate-link');candidate.hidden=true;candidate.removeAttribute('href');
-  if(data.candidate&&DEPLOY.test(data.candidate.id)&&SHA.test(data.candidate.sha)&&data.main?.ready===true&&data.main?.attested===true&&data.identityConfirmed===true&&locked===true&&open){
+  if(review&&data.candidate&&DEPLOY.test(data.candidate.id)&&SHA.test(data.candidate.sha)){
     candidate.href='https://'+data.candidate.id+'--enterwildones.netlify.app/admin/release-handoff';candidate.hidden=false;
   }
   certification('live',data.live);certification('main',data.main);

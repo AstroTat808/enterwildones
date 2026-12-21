@@ -3,6 +3,7 @@
 import {SITE_ID,CANONICAL,validDeploy,validSha,permalink,netlifyReader} from './_release-target.mjs';
 import {REQUIRED_WORKFLOWS,REQUIRED_RELEASE_JOBS,HOSTED_JOBS,releaseResult} from './_commissioning-policy.mjs';
 import {completeGithubListing} from './_commissioning-evidence.mjs';
+import {deploymentSafety} from './_deployment-safety.mjs';
 const REPO='AstroTat808/enterwildones';
 const state=x=>!x?'missing':x.status==='completed'?(x.conclusion==='success'?'passed':x.conclusion==='skipped'?'skipped':'failed'):['queued','in_progress','waiting','pending','requested'].includes(x.status)?'pending':'unverified';
 const latest=(rows,name)=>rows.filter(x=>x.name===name).sort((a,b)=>Number(b.run_number||b.id||0)-Number(a.run_number||a.id||0))[0];
@@ -59,6 +60,8 @@ export async function readProvider(token,reader=netlifyReader){
     const [currentRaw,historyRows]=await Promise.all([read('/deploys/'+currentId),read('/sites/'+SITE_ID+'/deploys?production=true&branch=main&per_page=20&page=1')]);
     const current=summarizeDeployment(currentRaw,currentId);
     if(!current||current.id!==currentId||!Array.isArray(historyRows))throw Error('CURRENT_DEPLOY_UNVERIFIED');
+    const again=await read('/sites/'+SITE_ID);
+    if(again?.id!==SITE_ID||again.published_deploy?.id!==currentId)throw Error('CURRENT_DEPLOY_CHANGED');
     const history=historyRows.map(row=>summarizeDeployment(row,currentId)).filter(Boolean).slice(0,20);
     if(new Set(history.map(row=>row.id)).size!==history.length)throw Error('DUPLICATE_DEPLOY_HISTORY');
     return {available:true,reason:null,current,history};
@@ -66,11 +69,11 @@ export async function readProvider(token,reader=netlifyReader){
 }
 async function readSales(fetcher){
   try{
-    const response=await fetcher(CANONICAL+'/api/events?eventId=aureva-2026',{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
+    const response=await fetcher(CANONICAL+'/api/public/pricing?event=aureva',{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)});
     if(!response.ok)throw Error();
-    const event=(await response.json())?.event;
-    if(event?.eventId!=='aureva-2026'||typeof event.ticketSalesOpen!=='boolean')throw Error();
-    return event.ticketSalesOpen?'open':'closed';
+    const payload=await response.json(),event=payload?.event;
+    if(event?.eventId!=='aureva-2026'||typeof event.ticketSalesOpen!=='boolean'||typeof payload.salesOpen!=='boolean'||payload.salesOpen!==event.ticketSalesOpen)throw Error();
+    return payload.salesOpen?'open':'closed';
   }catch{return 'unknown';}
 }
 export async function deploymentCenter({token='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
@@ -102,6 +105,7 @@ export async function deploymentCenter({token='',runtime=null,read=githubRead,pr
   if(!candidate||candidateAmbiguous)blockers.push(candidateAmbiguous?'Multiple matching candidate deploys appear in recent history.':'No distinct ready candidate for the current main commit was found.');
   if(main?.ready!==true||main?.attested!==true)blockers.push('Candidate exact-deploy production certification is not independently verified.');
   blockers.push('Candidate preflight, shared-storage continuity and separate exact release authorization must be verified before publication.');
-  // Always informational: no dashboard inference or PR status grants authority.
-  return {observedAt:new Date().toISOString(),sales,provider,runtime:runtime&&validSha(runtime.sha)&&validDeploy(runtime.deployId)?{sha:runtime.sha,deployId:runtime.deployId,published:runtime.published===true}:null,identityConfirmed,mainSha,candidate:candidate&&!candidateAmbiguous?candidate:null,pulls,selected,live,main,pr,blockers};
+  const safety=deploymentSafety({sales,provider,identityConfirmed,mainSha,candidate,candidateAmbiguous,live,main});
+  // The projection is the shared operational release decision, not a grant.
+  return {observedAt:new Date().toISOString(),sales,provider,runtime:runtime&&validSha(runtime.sha)&&validDeploy(runtime.deployId)?{sha:runtime.sha,deployId:runtime.deployId,published:runtime.published===true}:null,identityConfirmed,mainSha,candidate:candidate&&!candidateAmbiguous?candidate:null,pulls,selected,live,main,pr,blockers,safety};
 }
