@@ -34,3 +34,6 @@ body.monitor-mode{overflow:hidden}body.monitor-mode > header,body.monitor-mode >
 #pulse-progress::-webkit-progress-bar{background:#34302a}#pulse-progress::-webkit-progress-value{background:#d1ab61}#pulse-progress::-moz-progress-bar{background:#d1ab61}
 .aureva-pulse #pulse-progress-label,.aureva-pulse #pulse-updated{margin:8px 0}
 @media(max-width:560px){.pulse-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pulse-countdown small{font-size:11px}}
+
+.pulse-momentum{border-top:1px solid #655131;margin-top:20px;padding-top:14px}.pulse-momentum h3{margin:0 0 12px}.pulse-momentum .pulse-metrics{margin:12px 0}.pulse-momentum .muted{margin:8px 0}.pulse-momentum strong{font-size:clamp(17px,2.3vw,27px);overflow-wrap:anywhere}.momentum-pace>div:nth-child(n+3) strong{font-size:clamp(15px,1.75vw,21px);line-height:1.35}
+@media(max-width:900px){.pulse-momentum .pulse-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -76,6 +76,24 @@
   </div>
   <progress id="pulse-progress" max="1" value="0" aria-label="Verified paid admissions as a share of approved capacity" hidden></progress>
   <p id="pulse-progress-label" class="muted">Waiting for reconciled sales figures.</p>
+  <section class="pulse-momentum" aria-labelledby="momentum-heading">
+    <h3 id="momentum-heading">Revenue &amp; sales pace</h3>
+    <div class="pulse-metrics">
+      <div><small>Recorded net receipts</small><strong id="momentum-net">—</strong></div>
+      <div><small>Recorded gross receipts</small><strong id="momentum-gross">—</strong></div>
+      <div><small>Admission net receipts</small><strong id="momentum-admission">—</strong></div>
+      <div><small>Add-on net receipts</small><strong id="momentum-addon">—</strong></div>
+    </div>
+    <p id="momentum-revenue-note" class="muted"></p>
+    <div class="pulse-metrics momentum-pace">
+      <div><small>Active paid · last 24h</small><strong id="momentum-24h">—</strong></div>
+      <div><small>Active paid · last 7 days</small><strong id="momentum-7d">—</strong></div>
+      <div><small>Projected sellout · 24h pace</small><strong id="momentum-recent">—</strong></div>
+      <div><small>Projected sellout · 7-day pace</small><strong id="momentum-baseline">—</strong></div>
+    </div>
+    <p id="momentum-velocity-note" class="muted"></p>
+    <p id="momentum-forecast-note" class="muted"></p>
+  </section>
   <p id="pulse-updated" class="muted"></p>
 </section>
 <section class="insight-panel" aria-labelledby="capacity-heading"><p class="eyebrow">Admission control</p><h2 id="capacity-heading">Capacity &amp; active release</h2><p id="inventory-note" class="muted"></p><div id="capacity-metrics" class="insight-grid"></div><div id="capacity-track" class="capacity-track" role="img" aria-label="Admission capacity" hidden><span id="issued-bar"></span><span id="held-bar"></span></div><p id="capacity-legend" class="muted"></p><p id="current-release"></p><p id="sales-state"></p></section>

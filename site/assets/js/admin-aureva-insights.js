@@ -1,5 +1,5 @@
 import { buildBudget,profitScenarios } from './aureva-profit.mjs';
-import { monitorFields,currentSnapshot,salesPulse } from './aureva-monitor.mjs';
+import { monitorFields,currentSnapshot,salesPulse,salesMomentum } from './aureva-monitor.mjs';
 import { projectSellout } from './aureva-forecast.mjs';
 const q=id=>document.getElementById(id);
 const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'—';
@@ -10,8 +10,21 @@ function el(tag,content,klass){const n=document.createElement(tag);if(content!==
 function metrics(id,entries){q(id).replaceChildren(...entries.map(([label,value])=>{const card=el('div',undefined,'insight-metric');card.append(el('small',label),el('strong',val(value)));return card;}));}
 function definitions(entries){const dl=el('dl');for(const [label,value] of entries)dl.append(el('dt',label),el('dd',val(value)));return dl;}
 let snapshot=null,loading=false,receivedAt=null,budget=null,monitorOpen=false,nativeMonitor=false,wakeLock=null,monitorVersion=0,monitorSnapshot=null;
+function renderMomentum(pulse){
+  const m=salesMomentum(snapshot,pulse),r=m.revenue,v=m.velocity;
+  for(const [id,value] of [['net',r?.net],['gross',r?.gross],['admission',r?.admissions],['addon',r?.addons]])q('momentum-'+id).textContent=money(value);
+  q('momentum-revenue-note').textContent=r?'Recorded USD amounts, less settled refunds in net, before fees and taxes. '+r.review+' payments for review · '+r.unknownRefunds+' refund amounts unverified.':'Current recorded receipts unavailable.';
+  q('momentum-24h').textContent=v?String(v.last24h):'—';
+  q('momentum-7d').textContent=v?v.last7d+' · '+(v.last7d/7).toFixed(1)+'/day':'—';
+  q('momentum-velocity-note').textContent=v?'Counts are current verified active paid admissions by payment confirmation time (rolling windows). '+(!v.observed24h?'A complete day of observed history is not yet available. ':!v.observed7d?'A complete week of observed history is not yet available. ':''):'Verified timestamped sales pace unavailable.';
+  const format=p=>!p?'—':p.state==='estimated'?time(p.at):p.state==='beyond'?'Beyond event start':'Insufficient history';
+  q('momentum-recent').textContent=format(m.projections?.recent);
+  q('momentum-baseline').textContent=format(m.projections?.baseline);
+  q('momentum-forecast-note').textContent=m.reason;
+}
 function renderPulse(){
   const pulse=salesPulse(snapshot,receivedAt,performance.now(),Date.now()),clock=pulse.timing,c=pulse.inventory,paid=pulse.paid;
+  renderMomentum(pulse);
   const status=q('pulse-sales'),progress=q('pulse-progress');
   // Do not continuously announce the seconds or unchanged sales status to assistive technology.
   const sales=pulse.salesOpen===true?'Sales flag enabled · checkout protections apply':pulse.salesOpen===false?'Sales locked':'Sales status unavailable';

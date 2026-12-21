@@ -45,3 +45,35 @@ export function salesPulse(snapshot,receivedAt,now,wallTime){
   result.paid={count,capacity:c.capacity,complimentary:c.complimentaryOccupied,sandbox:c.sandboxOccupied,other};
   return result;
 }
+
+// Two mechanical, independent projections based on observed active paid
+// admissions. They predict exhaustion of currently unheld inventory, NOT
+// guaranteed sales, bank settlement or a change in the approved offer.
+export function salesMomentum(snapshot,pulse){
+  const result={revenue:null,velocity:null,projections:null,reason:'Current snapshot unavailable or expired.'};
+  if(!pulse?.fresh)return result;
+  const n=v=>Number.isSafeInteger(v)&&v>=0,r=snapshot?.revenue;
+  if(r?.currency==='usd'&&[r.grossCents,r.admissionRevenueCents,r.addonRevenueCents,r.totalNetRevenueCents,r.unknownRefunds,r.reviewPayments].every(n)&&
+     r.admissionRevenueCents+r.addonRevenueCents===r.totalNetRevenueCents&&r.totalNetRevenueCents<=r.grossCents){
+    result.revenue={gross:r.grossCents,admissions:r.admissionRevenueCents,addons:r.addonRevenueCents,net:r.totalNetRevenueCents,unknownRefunds:r.unknownRefunds,review:r.reviewPayments};
+  }
+  const v=snapshot?.velocity,c=pulse.inventory,paid=pulse.paid;
+  result.reason='Verified paid momentum unavailable; payment timestamps or inventory require review.';
+  if(!paid||!c||v?.available!==true||![v.total,v.last24h,v.last7d].every(n)||v.total!==paid.count||v.last24h>v.last7d||v.last7d>v.total||
+     typeof v.observed24h!=='boolean'||typeof v.observed7d!=='boolean'||v.observed7d&&!v.observed24h)return result;
+  result.velocity={last24h:v.last24h,last7d:v.last7d,observed24h:v.observed24h,observed7d:v.observed7d};
+  if(c.remaining===0){result.reason='No unheld admissions currently available; this does not establish a paid sellout.';return result;}
+  if(pulse.salesOpen!==true){result.reason='Sales are locked or not verified open; sellout estimates paused.';return result;}
+  const asOf=Date.parse(snapshot.generatedAt),start=Date.parse(pulse.timing?.startsAt);
+  if(!Number.isFinite(asOf)||!Number.isFinite(start)||start<=asOf||pulse.timing?.state!=='before'){result.reason='Event deadline unavailable or already reached.';return result;}
+  const day=86400000;
+  const estimate=(count,days,observed,min)=>{
+    if(!observed||count<min)return {state:'insufficient',at:null};
+    const at=asOf+Math.ceil(c.remaining*days*day/count);
+    if(!Number.isFinite(at)||at>start)return {state:'beyond',at:null};
+    return {state:'estimated',at:new Date(at).toISOString()};
+  };
+  result.projections={recent:estimate(v.last24h,1,v.observed24h,3),baseline:estimate(v.last7d,7,v.observed7d,5)};
+  result.reason='Estimates hold the observed pace and current unheld inventory constant, through event start. 24h requires a full observed day and 3 admissions; 7d requires a full observed week and 5. Holds, release prices, refunds and demand may change.';
+  return result;
+}
