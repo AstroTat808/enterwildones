@@ -73,8 +73,7 @@ export function invitationExpiry(expiresAt, timezone = 'Pacific/Honolulu') {
   return formatted + (timezone === 'Pacific/Honolulu' ? ' HST' : '');
 }
 
-// The official transparent PNG lockup is deliberately the only master mark.
-const BRAND_LOGO = 'https://enterwildones.com/assets/images/brand/enter-wild-ones-email.png';
+// Live-text master wordmark: no remote masthead image or reserved blank image area.
 const PASSPORT_URL = 'https://enterwildones.com/passport';
 
 function layout({ event, preview, title, introduction, content, support }) {
@@ -86,7 +85,8 @@ function layout({ event, preview, title, introduction, content, support }) {
   const help = escapeEmailHtml(support || 'help@enterwildones.com');
   const safeTitle = escapeEmailHtml(title);
   const safePreview = escapeEmailHtml(preview);
-  const safeIntro = escapeEmailHtml(introduction);
+  const normalizeLabel = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const safeIntro = normalizeLabel(introduction) === normalizeLabel(event?.copy?.eyebrow) ? '' : escapeEmailHtml(introduction);
   return `<!doctype html>
 <html lang="en" dir="ltr">
 <head>
@@ -100,9 +100,9 @@ img{-ms-interpolation-mode:bicubic}
 @media screen and (max-width:620px) {
   .mail-outer{padding:12px 8px!important}
   .mail-shell{width:100%!important}
-  .mail-inner{padding-left:24px!important;padding-right:24px!important}
-  .mail-hero{padding-top:28px!important;padding-bottom:24px!important}
-  .mail-title{font-size:32px!important;line-height:1.15!important}
+  .mail-inner{padding-left:22px!important;padding-right:22px!important}
+  .mail-hero{padding-top:16px!important;padding-bottom:18px!important}
+  .mail-title{font-size:30px!important;line-height:1.12!important}
   .mail-cta{display:block!important;text-align:center!important}
 }
 @media screen and (max-width:360px) {
@@ -118,17 +118,18 @@ img{-ms-interpolation-mode:bicubic}
 <!--[if mso]><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="600"><tr><td><![endif]-->
 <table class="mail-shell" role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${palette.surface}" style="max-width:600px;width:100%;background:${palette.surface};border:1px solid ${palette.border};border-radius:14px">
 <tr><td style="padding:0;font-size:0;line-height:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse"><tr><td width="78%" height="3" bgcolor="${palette.accent}" style="height:3px;line-height:3px;font-size:1px;background:${palette.accent}">&nbsp;</td><td width="22%" height="3" bgcolor="${palette.secondary}" style="height:3px;line-height:3px;font-size:1px;background:${palette.secondary}">&nbsp;</td></tr></table></td></tr>
-<tr><td align="center" class="mail-inner" style="padding:26px 44px 22px">
-<img src="${BRAND_LOGO}" width="270" alt="Enter Wild Ones — The Four Realms" style="display:block;width:270px;max-width:100%;height:auto;border:0;color:${palette.link};font-family:Arial,Helvetica,sans-serif;font-size:20px;line-height:1.4" />
+<tr><td align="center" class="mail-inner" style="padding:15px 36px 13px">
+<p class="mail-wordmark" style="margin:0;color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;line-height:1.25;letter-spacing:2px">ENTER WILD ONES</p>
+<p style="margin:3px 0 0;color:${palette.label};font-size:10px;font-weight:700;line-height:1.3;letter-spacing:2.2px">THE FOUR REALMS</p>
 </td></tr>
-<tr><td class="mail-inner" style="padding:0 44px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="1" bgcolor="${palette.rule}" style="height:1px;line-height:1px;font-size:1px">&nbsp;</td></tr></table></td></tr>
-<tr><td align="center" class="mail-inner mail-hero" style="padding:36px 44px 30px">
-${realmArt ? `<img src="${realmArt}" alt="${brand}" width="150" style="display:block;margin:0 auto 14px;width:150px;max-width:100%;height:auto;border:0;color:${palette.link};font-size:16px;line-height:1.4" />` : ''}
-${eyebrow ? `<p style="color:${palette.label};font-size:11px;line-height:1.6;letter-spacing:2px;font-weight:700;text-transform:uppercase;margin:0 0 16px">${eyebrow}</p>` : ''}
-<h1 class="mail-title" style="color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:42px;line-height:1.12;font-weight:400;letter-spacing:-.6px;margin:0">${safeTitle}</h1>
-${safeIntro ? `<p style="color:${palette.subtitle};font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:1.55;margin:14px 0 0">${safeIntro}</p>` : ''}
+<tr><td class="mail-inner" style="padding:0 36px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="1" bgcolor="${palette.rule}" style="height:1px;line-height:1px;font-size:1px">&nbsp;</td></tr></table></td></tr>
+<tr><td align="center" class="mail-inner mail-hero" style="padding:20px 36px 20px">
+${realmArt ? `<img src="${realmArt}" alt="${brand}" width="104" height="104" style="display:block;margin:0 auto 8px;width:104px;height:104px;max-width:100%;border:0;color:${palette.link};font-size:16px;line-height:1.4" />` : ''}
+${eyebrow ? `<p style="color:${palette.label};font-size:11px;line-height:1.6;letter-spacing:1.7px;font-weight:700;text-transform:uppercase;margin:0 0 7px">${eyebrow}</p>` : ''}
+<h1 class="mail-title" style="color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.12;font-weight:400;letter-spacing:-.6px;margin:0">${safeTitle}</h1>
+${safeIntro ? `<p style="color:${palette.subtitle};font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.45;margin:7px 0 0">${safeIntro}</p>` : ''}
 </td></tr>
-<tr><td class="mail-inner" style="padding:0 44px 34px">
+<tr><td class="mail-inner" style="padding:0 36px 34px">
 ${content}
 </td></tr>
 <tr><td bgcolor="${palette.footer}" align="center" class="mail-inner" style="background:${palette.footer};border-top:1px solid ${palette.border};padding:24px 38px 28px;border-radius:0 0 14px 14px">
@@ -150,7 +151,7 @@ function pill(label, value, palette = MASTER_PALETTE) {
 }
 
 function actionButton(href, text, palette = MASTER_PALETTE) {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 25px"><tr><td align="center" bgcolor="${palette.button}" style="background:${palette.button};border-radius:6px;mso-padding-alt:17px 20px">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px"><tr><td align="center" bgcolor="${palette.button}" style="background:${palette.button};border-radius:6px;mso-padding-alt:17px 20px">
 <a class="mail-cta" href="${escapeEmailHtml(href)}" style="display:block;padding:17px 20px;border:1px solid ${palette.button};border-radius:6px;color:${palette.buttonInk};background:${palette.button};text-decoration:none;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:20px;font-weight:700;letter-spacing:.25px;mso-padding-alt:0">${escapeEmailHtml(text)}</a>
 </td></tr></table>`;
 }
@@ -239,17 +240,17 @@ export function renderPassportActivationEmail({ name = 'Wild One', link, pilot =
   const subject = 'Your Wild Ones Passport is ready';
   const message = pilot
     ? 'Your restored Wild Ones Passport is ready for you. Sign in to securely access your credentials and continue your journey.'
-    : 'Your approved NOCTURNE community access has been preserved. Your Wild Ones Passport is your home for invitations and credentials across the Four Realms.';
+    : 'Your approved NOCTURNE community access is preserved. Activate your Passport to see your invitations and credentials across the Four Realms.';
   const actionLabel = pilot ? 'Open my Passport' : 'Activate my Passport';
   const content = `
-<p style="margin:0 0 18px;color:#f7e8c9;font-size:16px;line-height:1.65"><strong>Aloha ${escapeEmailHtml(guest)},</strong></p>
-<p style="margin:0 0 18px;color:#ebe6dc;font-size:16px;line-height:1.75">${escapeEmailHtml(message)}</p>
-<p style="margin:0 0 25px;color:#ebe6dc;font-size:16px;line-height:1.75">No purchase is required to activate your Passport.</p>
+<p style="margin:0 0 9px;color:#f7e8c9;font-size:16px;line-height:1.5"><strong>Aloha ${escapeEmailHtml(guest)},</strong></p>
+<p style="margin:0 0 14px;color:#ebe6dc;font-size:16px;line-height:1.55">${escapeEmailHtml(message)}</p>
 ${actionButton(href, actionLabel)}
+<p style="margin:0 0 16px;color:#ebe6dc;font-size:14px;line-height:1.55">No purchase is required to activate your Passport.</p>
 ${passportSecurityNote()}
 <p style="margin:0;color:#e4d9c3;font-size:15px;line-height:1.65">Mahalo,<br /><strong style="color:#f7e8c9">Wild Ones</strong></p>`;
   const html = layout({
-    title: 'Your Passport awaits.', preview: 'Your approved Wild Ones access is ready. Open your private Passport.',
+    title: 'Your Passport is ready', preview: 'Your approved Wild Ones access is ready. Open your private Passport.',
     introduction: 'Four Realms. One Journey.', content, support
   });
   const text = [
@@ -299,7 +300,7 @@ ${passportSecurityNote()}
 export function renderBrandedNoticeEmail({
   event = null, name = 'Wild One', title, subject, preview = '',
   introduction = '', message = '', actionUrl = null, actionLabel = 'Continue',
-  details = [], note = '', support = 'help@enterwildones.com'
+  details = [], note = '', support = 'help@enterwildones.com', actionBeforeDetails = false
 }) {
   const palette = emailPalette(event);
   if (!title || !subject) throw new Error('A transactional email title and subject are required.');
@@ -316,11 +317,11 @@ export function renderBrandedNoticeEmail({
   const detailTable = safeDetails.length ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin:0 0 22px;border-top:1px solid ${palette.border}">${safeDetails.map(entry =>
     `<tr><td valign="top" style="padding:12px 8px 12px 0;border-bottom:1px solid ${palette.rule};color:${palette.label};font-size:12px;font-weight:700;width:38%">${escapeEmailHtml(entry.label)}</td><td style="padding:12px 0;border-bottom:1px solid ${palette.rule};color:${palette.ink};font-size:14px;line-height:1.5;word-break:break-word">${escapeEmailHtml(entry.value)}</td></tr>`
   ).join('')}</table>` : '';
+  const action = href ? actionButton(href, actionLabel, palette) : '';
   const content = [
-    `<p style="color:${palette.title};font-size:16px;line-height:1.6;margin:0 0 18px"><strong>Aloha ${escapeEmailHtml(name)},</strong></p>`,
-    message ? `<p style="color:${palette.ink};font-size:16px;line-height:1.7;margin:0 0 23px">${escapeEmailHtml(message)}</p>` : '',
-    detailTable,
-    href ? actionButton(href, actionLabel, palette) : '',
+    `<p style="color:${palette.title};font-size:16px;line-height:1.5;margin:0 0 9px"><strong>Aloha ${escapeEmailHtml(name)},</strong></p>`,
+    message ? `<p style="color:${palette.ink};font-size:16px;line-height:1.55;margin:0 0 14px">${escapeEmailHtml(message)}</p>` : '',
+    ...(actionBeforeDetails ? [action, detailTable] : [detailTable, action]),
     note ? `<p style="color:${palette.muted};font-size:13px;line-height:1.75;margin:0">${escapeEmailHtml(note)}</p>` : ''
   ].join('');
   const html = layout({

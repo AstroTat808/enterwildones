@@ -17,11 +17,11 @@ export function aurevaInvitation(event,offer,name){
  ];
  if(offer.endsAt)details.push({label:'Price through',value:day(Date.parse(offer.endsAt)-1)+' at '+time(Date.parse(offer.endsAt)-1)+' HST'});
  return renderBrandedNoticeEmail({
-  event,name,title:'Enter the Light',subject:'Your invitation to AUREVA',
+  event,name,title:'Enter the Light',subject:offer.phase===1?'AUREVA · Your First Light invitation':'Your invitation to AUREVA',
   preview:tier+' · '+price+' · '+day(event.startsAt),
   introduction:'Realm I · Light',
-  message:'Join us for a night of electronic music as AUREVA opens the Four Realms cycle. Open your Passport to view your invitation and choose your ticket.',
-  details,actionUrl:'https://enterwildones.com/passport',actionLabel:'View my invitation',
+  message:`Your invitation to AUREVA awaits. Begin the Four Realms cycle with a night of electronic music on ${day(event.startsAt)}. ${tier} admission: ${price}.`,
+  details,actionBeforeDetails:true,actionUrl:'https://enterwildones.com/passport',actionLabel:'View my invitation',
   note:'Your invitation does not reserve a ticket. Availability and current pricing are shown at checkout. To opt out of future invitations, email help@enterwildones.com.'
  });
 }

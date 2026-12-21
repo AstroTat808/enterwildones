@@ -11,20 +11,22 @@ import {aurevaInvitation} from '../netlify/functions/_aureva-invitation.mjs';
 
 const site = 'https://enterwildones.com';
 const link = site + '/passport/verify?token=synthetic-only&purpose=qa';
-const brand = site + '/assets/images/brand/enter-wild-ones-email.png';
 const event = getEvent('aureva-2026');
 const testOffer = {scheduleComplete:true,name:'FIRST LIGHT RELEASE',phase:1,priceCents:5500};
 
 function verifyLayout(html, {eventArt = false, realm = 'aureva'} = {}) {
   const images = [...html.matchAll(/<img\b[^>]*src="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(images, eventArt ? [brand, site + '/assets/images/realms/' + realm + '-1200.webp'] : [brand]);
+  assert.deepEqual(images, eventArt ? [site + '/assets/images/realms/' + realm + '-1200.webp'] : []);
   assert.match(html, /class="mail-shell"[^>]*width="100%"/);
   assert.match(html, /max-width:600px;width:100%/);
   assert.match(html, /@media screen and \(max-width:360px\)/);
   assert.match(html, /<html lang="en" dir="ltr">/);
   assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
   assert.match(html, /role="presentation"/);
-  assert.match(html, /alt="Enter Wild Ones — The Four Realms"/);
+  assert.match(html, /class="mail-wordmark"[^>]*>ENTER WILD ONES<\/p>/);
+  assert.match(html, /THE FOUR REALMS/);
+  assert.doesNotMatch(html, /enter-wild-ones-email\.png/);
+  if (eventArt) assert.match(html, /<img\b[^>]*width="104" height="104"/);
   assert.doesNotMatch(html, /<img\b[^>]*token=/);
   assert.doesNotMatch(html, /<img\b[^>]*code=/);
   assert.doesNotMatch(html, /<img\b[^>]*enter-wild-ones-1200\.webp/);
@@ -76,6 +78,9 @@ test('AUREVA invitation keeps verified price, age, time and opt-out, not private
     assert.ok(mail.text.includes(term),term);
   }
   assert.match(mail.html, /View my invitation/);
+  assert.ok(mail.html.indexOf('class="mail-cta"') < mail.html.indexOf('>Date</td>'));
+  assert.equal([...mail.html.matchAll(/Realm I [·-] Light/gi)].length,1);
+  assert.match(mail.subject, /First Light/);
   assert.doesNotMatch(mail.html, /token=/);
 });
 
