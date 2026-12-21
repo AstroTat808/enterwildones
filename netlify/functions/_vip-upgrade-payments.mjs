@@ -80,7 +80,7 @@ export async function finalizeVipUpgrade(session,{source='webhook'}={}){
     const charge=intent.latest_charge;
     if(intent.id!==session.payment_intent||intent.status!=='succeeded'||intent.currency!=='usd'||Number(intent.amount_received)!==record.amountTotal||!charge?.id||charge.disputed||Number(charge.amount_refunded)!==0)throw new Error('VIP payment has an unresolved charge, refund or dispute.');
     await issueBundledAddons({eventId,ticketId,userId,paymentId:session.id,selected:selectedAddons,purchaseSource:'vip_upgrade'});
-    const now=new Date().toISOString(),paid={...record,status:'paid',stripePaymentIntentId:session.payment_intent,paidAt:now,updatedAt:now};
+    const now=new Date().toISOString(),paid={...record,status:'paid',purchaseDocumentVersion:1,stripePaymentIntentId:session.payment_intent,paidAt:now,updatedAt:now};
     await store.setJSON(key,paid);
     await writeAudit({eventId,action:'vip.upgrade_paid',actor:'stripe',targetType:'ticket',targetId:ticketId,detail:{paymentId:session.id,amountCents:record.amountTotal,addonTypes:bundleTypes(selectedAddons),source}});
     return paid;
@@ -123,3 +123,4 @@ export async function noteVipUpgradePartialRefund(index,detail={}){
     return updated;
   });
 }
+

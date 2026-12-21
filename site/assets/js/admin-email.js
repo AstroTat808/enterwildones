@@ -24,7 +24,8 @@ async function refresh() {
     const s = data.summary;
     el('emailSummary').innerHTML = [
       ['Tracked', s.total], ['Delivered', s.delivered], ['Pending', s.awaitingProvider],
-      ['Delayed', s.delayed], ['Failures', s.failed], ['Retries due', s.retriesDue]
+      ['Delayed', s.delayed], ['Failures', s.failed], ['Retries due', s.retriesDue],
+      ['Purchase email queue', s.purchaseQueued], ['Purchase emails need review', s.purchaseNeedsReview]
     ].map(([name, count]) => '<div class="ops-metric"><strong>' + Number(count || 0) + '</strong><span>' + escape(name) + '</span></div>').join('');
     el('emailRows').innerHTML = data.messages.length ? data.messages.map((m) =>
       '<article class="ops-row"><div class="ops-row-main"><strong>' + escape(m.kind) + '</strong><span>' +
@@ -40,3 +41,4 @@ async function refresh() {
 el('emailEvent').addEventListener('change', refresh);
 el('emailRefresh').addEventListener('click', refresh);
 refresh();
+

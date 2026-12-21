@@ -263,3 +263,22 @@ body.passport-page #realms.passport-grid > article.passport-card .passport-purch
 .passport-page #realms.passport-grid>.passport-card[data-pass-type="vip"]{border-color:#e8c471;background:linear-gradient(145deg,#352512,#110c06 58%,#211807);box-shadow:0 0 28px rgba(231,190,87,.22)}
 .vip-credential-seal{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.5rem 1rem;border:1px solid #e8c471;border-radius:999px;background:#3b2a13;color:#ffe4a0;letter-spacing:.13em;text-align:center;font-weight:800;max-width:100%}
 .passport-vip-upgrade{border-color:#e8c471!important;color:#ffe4a0!important}
+
+
+/* Private purchase downloads. Avoid long reference IDs or labels stretching
+   the Passport card at narrow portrait and landscape widths. */
+.passport-page .passport-purchase-documents{
+  width:100%;min-width:0;display:grid;gap:12px;margin-top:20px;padding-top:18px;
+  border-top:1px solid rgba(239,209,154,.22);
+}
+.passport-page .passport-purchase-documents h3{margin:0;color:#e8d5af;font-size:12px;letter-spacing:.12em;line-height:1.45}
+.passport-page .passport-receipt-row{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;padding:12px;border:1px solid rgba(239,209,154,.2);border-radius:10px;background:rgba(10,8,5,.35)}
+.passport-page .passport-receipt-row p{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;margin:0;color:#d5c7af;font-size:13px;line-height:1.45}
+.passport-page .passport-receipt-row strong{color:#fff0d4;font-size:14px}
+.passport-page .passport-purchase-documents .button{
+  display:inline-flex;justify-content:center;align-items:center;width:100%;max-width:100%;
+  min-height:48px;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.35;
+  margin:0;padding:12px 14px;border-radius:999px;box-sizing:border-box;
+}
+.passport-page .passport-vip-download{border-color:#e8c471!important;color:#ffe4a0!important}
+.passport-page .passport-doc-note{font-size:12px;line-height:1.55;color:#d8c9b6;margin:0}

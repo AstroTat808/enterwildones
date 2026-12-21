@@ -1,3 +1,5 @@
+import {purchaseState} from './_purchase-records.mjs';
+import {receiptUrl,vipDocumentUrl,formatPurchaseMoney,formatPurchaseDate} from './_purchase-documents.mjs';
 import {wallet} from './_benefits.mjs';
 import {milestones,rewardStore} from './_reward-rules.mjs';
 import {guestLoyalty,salePhase,currentRules} from './_champion-access.mjs';
@@ -44,6 +46,14 @@ export default async(req)=>{
     const application=applications[0]||null;
     const purchaseAvailable=Boolean(!ticket&&invitation&&invitation.status==='redeemed'&&Number(invitation.maxTickets||1)===1&&checkoutAllowed(event,invitation,user.email,application?.email));
     const waiverState=ticket&&['paid','checked_in'].includes(ticket.status)?await waiverGate(ticket).catch(()=>null):null;
+    const documents=await Promise.all(tickets.filter(t=>!t.sandboxReconciliationId).map(async t=>({
+      ticketId:t.ticketId,...await purchaseState(event,t,entitlements.filter(x=>x.ticketId===t.ticketId)).catch(()=>({receipts:[],vip:null}))
+    })));
+    const currentDocuments=documents.find(d=>d.ticketId===ticket?.ticketId);
+    const receipts=documents.flatMap(d=>d.receipts.map(r=>({
+      reference:r.ref,kind:r.kind,amount:formatPurchaseMoney(r.total,r.currency),state:r.state,
+      purchasedAt:formatPurchaseDate(r.paidAt,event),url:receiptUrl(event.eventId,d.ticketId,r.ref)
+    })));
     realms.push({
       event:toPublicEvent(event),
       application,
@@ -52,6 +62,8 @@ export default async(req)=>{
       commissioningAccess:Boolean(purchaseAvailable&&!event.ticketSalesOpen),
       ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,passType:ticket.passType||null,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
       vipUpgrade:aurevaVipUpgrade(event.eventId,ticket,entitlements.filter(x=>x.ticketId===ticket?.ticketId)),
+      receipts,
+      vipDocumentUrl:currentDocuments?.vip?vipDocumentUrl(event.eventId,ticket.ticketId):null,
       historicalSandboxTickets,
       entitlements:entitlements.filter(x=>x.ticketId===ticket?.ticketId).map(x=>({addonType:x.addonType,status:x.status,purchasedAt:x.purchasedAt,creditsPurchased:x.creditsPurchased??null,creditsRedeemed:x.creditsRedeemed??null,creditsRemaining:x.creditsRemaining??null,departureTime:x.departureTime??null})),
       waiverSigned:Boolean(waiverState?.ready),
@@ -88,3 +100,4 @@ export default async(req)=>{
   return json({authenticated:true,emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
+
