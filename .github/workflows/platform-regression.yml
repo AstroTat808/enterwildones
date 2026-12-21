@@ -1,0 +1,167 @@
+name: Platform Regression Gate
+# Candidate-only fixture audit; existing production, screenshot and admin gates
+# remain independent. No provider secrets or production data are supplied.
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: platform-regression-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  responsive:
+    name: Candidate responsive · ${{ matrix.suite }} · ${{ matrix.browser }} · ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.0-noble
+      options: --ipc=host
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - suite: admin
+            browser: chromium
+            shard: 'all'
+            results: 'admin-chromium'
+          - suite: admin
+            browser: webkit
+            shard: '0'
+            results: 'admin-webkit-shard0'
+          - suite: admin
+            browser: webkit
+            shard: '1'
+            results: 'admin-webkit-shard1'
+          - suite: admin
+            browser: webkit
+            shard: '2'
+            results: 'admin-webkit-shard2'
+          - suite: admin
+            browser: webkit
+            shard: '3'
+            results: 'admin-webkit-shard3'
+          - suite: public
+            browser: chromium
+            shard: 'all'
+            results: 'public-chromium'
+          - suite: public
+            browser: webkit
+            shard: '0'
+            results: 'public-webkit-shard0'
+          - suite: public
+            browser: webkit
+            shard: '1'
+            results: 'public-webkit-shard1'
+          - suite: public
+            browser: webkit
+            shard: '2'
+            results: 'public-webkit-shard2'
+          - suite: public
+            browser: webkit
+            shard: '3'
+            results: 'public-webkit-shard3'
+          - suite: staff
+            browser: chromium
+            shard: 'all'
+            results: 'staff-chromium'
+          - suite: staff
+            browser: webkit
+            shard: 'all'
+            results: 'staff-webkit'
+          - suite: transactional
+            browser: chromium
+            shard: 'all'
+            results: 'transactional-chromium'
+          - suite: transactional
+            browser: webkit
+            shard: '0'
+            results: 'transactional-webkit-shard0'
+          - suite: transactional
+            browser: webkit
+            shard: '1'
+            results: 'transactional-webkit-shard1'
+          - suite: transactional
+            browser: webkit
+            shard: '2'
+            results: 'transactional-webkit-shard2'
+          - suite: transactional
+            browser: webkit
+            shard: '3'
+            results: 'transactional-webkit-shard3'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare exact candidate static assets
+        env:
+          QA_TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$QA_TARGET_SHA"
+          npm ci --no-audit --no-fund
+          npm run prepare-static
+      - name: Install existing approved browser version
+        run: |
+          if [ "${{ matrix.browser }}" = "webkit" ]; then
+            python -m pip install playwright==1.65.2
+            python -m playwright install webkit
+          else
+            python -m pip install playwright==1.55.0
+            python -m playwright install chromium
+          fi
+      - name: Exercise fixture-only candidate browser cases
+        env:
+          QA_TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+          PRODUCTION_BASE_URL: http://127.0.0.1:8765
+          PLATFORM_OFFLINE_FIXTURES: "1"
+          VISUAL_RESULTS: visual-results
+        run: |
+          set -eu
+          python scripts/serve_pr_visual_qa.py --port 8765 > /tmp/wildones-fixture-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8765/passport; then break; fi
+            if [ "$attempt" -eq 25 ]; then exit 1; fi
+            sleep 1
+          done
+          python scripts/production_visual_qa.py --mode browser --suite ${{ matrix.suite }} --browser ${{ matrix.browser }} --viewport-group ${{ matrix.shard }}
+          python scripts/platform_regression_evidence.py --sha "$QA_TARGET_SHA" create --suite ${{ matrix.suite }} --browser ${{ matrix.browser }} --group ${{ matrix.shard }} --report "visual-results/${{ matrix.results }}/report.json" --output "visual-results/${{ matrix.results }}/platform-evidence.json"
+      - name: Upload exact-head artifact (partial failure evidence does not pass)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-fixture-${{ matrix.results }}
+          path: visual-results/${{ matrix.results }}
+          retention-days: 14
+          if-no-files-found: error
+
+  aggregate:
+    name: Platform Regression Gate
+    if: always()
+    needs: responsive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact-head negative-evidence tests
+        run: python -m unittest discover -s scripts -p 'test_platform_regression_evidence.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: platform-fixture-*
+          path: fixture-evidence
+      - name: Require all results and exact-head case evidence
+        env:
+          RESULT: ${{ needs.responsive.result }}
+          QA_TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$RESULT" = success
+          python scripts/platform_regression_evidence.py --sha "$QA_TARGET_SHA" aggregate --artifacts fixture-evidence

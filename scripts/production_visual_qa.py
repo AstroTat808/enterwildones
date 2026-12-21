@@ -739,6 +739,20 @@ def guarded_browser_cleanup(close, root, label, browser_name):
  try: return close()
  finally: watchdog.cancel()
 
+def offline_context(context):
+ # Only enable the stronger fixture network boundary for candidate-local QA.
+ # The production browser audit has a distinct published-site purpose.
+ target=urlparse(BASE)
+ if os.environ.get("PLATFORM_OFFLINE_FIXTURES")!="1":return
+ if target.scheme!="http" or target.hostname!="127.0.0.1" or not target.port:
+  raise ValueError("Offline fixture audit requires a loopback HTTP target")
+ def guard(route):
+  request=route.request; parsed=urlparse(request.url)
+  if parsed.scheme==target.scheme and parsed.netloc==target.netloc and request.method in {"GET","HEAD"}:
+   route.continue_()
+  else: route.abort()
+ context.route("**/*",guard)
+
 def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport_name=None):
  from playwright.sync_api import sync_playwright
  groups=viewport_groups(browser_name,viewport_group)
@@ -757,7 +771,8 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  with sync_playwright() as p:
   browser=getattr(p,browser_name).launch()
   for vp,w,h,dpr in groups:
-   ctx=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark")
+   ctx=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark",service_workers="block" if os.environ.get("PLATFORM_OFFLINE_FIXTURES")=="1" else "allow")
+   offline_context(ctx)
    for case in cases:
     page=ctx.new_page();errors=[];console=[];reqfail=[];assetfail=[];crashes=[]
     page.on("crash",lambda _:crashes.append("WebKit renderer crashed"))
@@ -841,7 +856,7 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
    guarded_browser_cleanup(ctx.close,root,f"context:{vp}",browser_name)
   guarded_browser_cleanup(browser.close,root,"browser",browser_name)
  with sync_playwright() as p:
-  b=getattr(p,browser_name).launch();c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
+  b=getattr(p,browser_name).launch();c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce",service_workers="block" if os.environ.get("PLATFORM_OFFLINE_FIXTURES")=="1" else "allow");offline_context(c);page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
   motion={"suite":suite,"browser":browser_name,"case":case.name,"reducedMotion":True}
   try:
    r=page.goto(BASE+case.path,wait_until="domcontentloaded",timeout=45000)

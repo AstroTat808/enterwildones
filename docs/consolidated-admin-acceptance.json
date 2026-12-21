@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseSha": "f531b10f43e5478b2764b36772ea8faea4fe252a",
   "branch": "feature/consolidated-admin-evidence-f531b10",
-  "updatedAt": "2026-12-21T01:33:47.356651+00:00",
+  "updatedAt": "2026-12-21T01:36:49.161735+00:00",
   "statusRules": "No feature VERIFIED until all mandatory assertions have passing evidence on reviewed exact PR head. Local test is not PR CI. Head changes invalidate verification. Structural N/A requires explicit documented decision. Actual activation/operator signoffs independent.",
   "verifiedFeatures": 0,
   "verifiedAssertions": 0,
@@ -14,7 +14,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Collector/archive and dry-run dedup alert locally tested; missing runtime deploy identity cannot persist, daily scan coverage and full route integration outstanding.",
-      "implementationCommit": null,
+      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
       ],
@@ -93,10 +93,13 @@
       "title": "Regression Evidence",
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Existing regression baseline unchanged; strict push evidence policy added; full pre-merge route and browser aggregate remains outstanding.",
-      "implementationCommit": null,
+      "nextStep": "Candidate-only 17-shard full existing matrix and strict exact-head artifact aggregate drafted. Python unit checks pass; browser CI not yet run. Extend complete route/workflow inventory, keyboard/focus/a11y and authenticated fixture workflows without replacing existing gates; preserve approved baselines.",
+      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
-        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
+        "scripts/test_platform_regression_evidence.py (3 synthetic unit tests)",
+        "scripts/test_pr_visual_routes.py (2 tests)",
+        "test_webkit*.py (11 tests)"
       ],
       "prCiEvidence": [],
       "securityReview": "PENDING",
@@ -122,16 +125,20 @@
           "id": "AC3.3",
           "description": "Exact-SHA complete manifest including missing/stale/canceled/skipped negative tests",
           "mandatory": true,
-          "status": "IN_PROGRESS",
-          "evidence": [],
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "evidence": [
+            "scripts/test_platform_regression_evidence.py; proposed .github/workflows/platform-regression.yml (not executed)"
+          ],
           "reviewedHead": null
         },
         {
           "id": "AC3.4",
           "description": "Document required-status configuration (no live ruleset changes)",
           "mandatory": true,
-          "status": "IN_PROGRESS",
-          "evidence": [],
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "evidence": [
+            "docs/platform-regression-gate.md (configuration proposal only)"
+          ],
           "reviewedHead": null
         }
       ]
@@ -260,7 +267,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Weighted versioned scorer with unknown, stale evidence and severity overrides implemented; local model tests pass; named operational probes and UI/review incomplete.",
-      "implementationCommit": null,
+      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
       ],
@@ -301,7 +308,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Read-only exact published identity and GitHub evidence collector, create-only archive and download added; provider/host integration and security review outstanding.",
-      "implementationCommit": null,
+      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
       ],
