@@ -47,6 +47,9 @@ try {
   set('TICKET_PHASE2_ENDS_AT','2027-01-18T00:00:00-10:00');
   assert.equal(ticketPricingSchedule(eventId).complete,false,'Unapproved final-release cutoff must fail closed');
   set('TICKET_PHASE2_ENDS_AT','2027-01-17T00:00:00-10:00');
+  assert.equal(offer("2027-01-10T09:59:59Z")?.priceCents,5500);
+  assert.equal(offer("2027-01-10T10:00:00Z")?.priceCents,6500);
+  assert.equal(offer("2027-01-17T10:00:00Z")?.priceCents,7500);
   const validPublic=await getPublic();
   assert.equal(validPublic.phases[0].priceCents,5500);
   assert.equal(validPublic.phases[1].priceCents,6500);
