@@ -5,14 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths:
-      - 'netlify/functions/**'
-      - 'site/**'
-      - 'scripts/validate-launch-certification.mjs'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'netlify.toml'
-      - '.github/workflows/launch-certification.yml'
+    # Every published SHA needs push evidence, including pricing tests and documentation.
   workflow_dispatch:
 permissions:
   contents: read
