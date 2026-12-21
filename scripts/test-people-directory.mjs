@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { LEGACY_EVENT,foundingRecognition,legacySourceClaimMatches } from '../netlify/functions/_community-policy.mjs';
 import {buildPeopleTimeline} from '../netlify/functions/_people-timeline.mjs';
+import {buildLifetimeSpending,guestHistoryCSV} from '../netlify/functions/_people-report.mjs';
+import {buildFoundingApplePass,buildFoundingGoogleObject,foundingSerial} from '../netlify/functions/_founding-membership.mjs';
 import {walletFounding} from '../netlify/functions/_community-policy.mjs';
 import { buildPeopleDirectory,pagePeople } from '../netlify/functions/_people-directory.mjs';
 import { createAdminSession } from '../netlify/functions/_admin-auth.mjs';
@@ -121,9 +123,84 @@ test('authenticated production People route is read-only, same-origin, private a
   assert.equal((await handler(post({action:'timeline',key:'passport:missing'}))).status,404);
   assert.equal((await handler(post({action:'timeline',key:'passport:user-0',offset:-1}))).status,400);
   const activity=await handler(post({action:'timeline',key:'passport:user-0'}));assert.equal(activity.status,200);assert.equal((await activity.json()).total,1);
+  assert.equal((await handler(post({action:'report',key:'passport:user-0'},{cookie:''}))).status,401);
+  assert.equal((await handler(post({action:'report',key:'passport:user-0'},{origin:'https://other.invalid'}))).status,403);
+  assert.equal((await handler(post({action:'report',key:'passport:missing'}))).status,404);
+  const report=await handler(post({action:'report',key:'passport:user-0'}));
+  assert.match(report.headers.get('content-type'),/^text\/csv/);assert.match(report.headers.get('cache-control'),/no-store/);
+  const csv=await report.text();assert.match(csv,/Synthetic Guest 0/);assert.match(csv,/Fixture history/);assert.doesNotMatch(csv,/Synthetic Guest 1/);
   fixture.archive=null;assert.equal((await handler(post({}))).status,503);
   globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(post({}))).status,403);
   hook.deregister();delete globalThis.__peopleTestFixture;delete globalThis.Netlify;delete process.env.WILDONES_ADMIN_SESSION_SECRET;
+});
+
+test('lifetime reporting counts canonical live receipts once and separates uncertain and historical payments',()=>{
+  const row=(id,fields={})=>({key:'aureva-2026/'+id,row:{paymentId:id,eventId:'aureva-2026',userId:'user-0',purchaseType:'admission',currency:'usd',stripePaymentIntentId:'pi_'+id,status:'paid',amountTotal:15500,...fields}});
+  const paid=row('cs_live_paid',{partialRefund:true,settledRefundCents:7500,amountRefunded:7500});
+  const refunded=row('cs_live_refunded',{status:'refunded',settledRefundCents:15500,amountRefunded:15500});
+  const addOn=row('cs_live_addon',{purchaseType:'addon',amountTotal:2500});
+  const conflict=row('cs_live_conflict'),wrongOwner=row('cs_live_other',{userId:'user-1',stripePaymentIntentId:conflict.row.stripePaymentIntentId});
+  const records=[paid,paid,refunded,addOn,row('cs_test_1'),row('cs_live_pending',{status:'expired'}),row('cs_live_review',{status:'disputed'}),row('cs_live_unknown',{status:'refunded'}),row('cs_live_duplicate',{status:'duplicate_refunded'}),conflict];
+  const s=buildLifetimeSpending(records,[...records,wrongOwner],true);
+  assert.equal(s.grossCents,33500);assert.equal(s.settledRefundCents,23000);assert.equal(s.netCents,10500);
+  assert.equal(s.paidOrders,2);assert.equal(s.fullyRefundedOrders,1);
+  assert.equal(s.excludedSandbox,1);assert.equal(s.excludedPending,1);assert.equal(s.excludedDuplicateRefunds,1);assert.equal(s.reviewRequired,3);
+  assert.equal(s.coverage,'partial');
+  const csv=guestHistoryCSV({name:'=1+1'},{spending:s,events:[{title:'@formula',record:'private fixture'}],missing:['audit'],exceptions:1});
+  assert.ok(csv.includes('"\'=1+1"'));assert.ok(csv.includes('"\'@formula"'));assert.ok(csv.includes('"10500"'));assert.ok(csv.includes('"audit"'));
+});
+test('founding membership is stable, non-admission and cannot be created with unverified recognition',()=>{
+  const recognition={founding:true,eventId:LEGACY_EVENT,checkedInAt:'2026-09-07T02:00:00Z'};
+  const input={userId:'founder-fixture',recognition,passTypeIdentifier:'pass.fixture',teamIdentifier:'FIXTURE'};
+  const apple=buildFoundingApplePass(input);
+  const google=buildFoundingGoogleObject({issuer:'123',classId:'123.founding'},input);
+  assert.equal(apple.serialNumber,foundingSerial(input.userId,recognition));
+  assert.equal(google.id,'123.'+apple.serialNumber);
+  assert.notEqual(apple.serialNumber,foundingSerial('other-fixture',recognition));
+  assert.ok(apple.generic);assert.equal(apple.eventTicket,undefined);assert.equal(apple.barcodes,undefined);assert.equal(apple.expirationDate,undefined);
+  assert.equal(google.barcode,undefined);assert.equal(google.validTimeInterval,undefined);
+  assert.doesNotMatch(JSON.stringify([apple,google]),/founder-fixture|ticket\?token=/);
+  for(const invalid of [null,{...recognition,founding:false},{...recognition,checkedInAt:'2027-01-01'}]){
+    assert.throws(()=>buildFoundingApplePass({...input,recognition:invalid}));assert.throws(()=>buildFoundingGoogleObject({issuer:'123',classId:'123.founding'},{...input,recognition:invalid}));
+  }
+});
+test('membership route verifies the active signed-in owner, eligibility and origin without reading or issuing admission',async()=>{
+  const f=globalThis.__foundingFixture={session:{userId:'fixture-user',email:'fixture@example.invalid'},user:{userId:'fixture-user',email:'fixture@example.invalid',status:'active'},recognition:{founding:true,eventId:LEGACY_EVENT,checkedInAt:'2026-09-07T02:00:00Z'},googleCalls:0};
+  const stubs={
+    'node:fs/promises':'export const readFile=async()=>Buffer.from("synthetic");',
+    'passkit-generator':'export class PKPass { constructor(assets){this.assets=assets;} getAsBuffer(){return this.assets["pass.json"];}}',
+    './_passport-auth.mjs':'export const readVerifiedPassportSession=async()=>globalThis.__foundingFixture.session;',
+    './_blob-store.mjs':'export const blobStore=name=>({get:async()=>{if(name!=="wildones-users")throw Error("Unexpected source");return globalThis.__foundingFixture.user;}});',
+    './_community.mjs':'export const legacyFor=async()=>({});export const legacyRecognitionFor=async()=>globalThis.__foundingFixture.recognition;',
+    './_apple-wallet.mjs':'export const appleWalletCertificates=()=>({fixture:true});',
+    './_google-wallet.mjs':'export const googleWalletConfig=key=>({issuer:"123",classId:"123."+key});export const issueFoundingGoogleWallet=async()=>{globalThis.__foundingFixture.googleCalls++;return "https://pay.google.com/gp/v/save/fixture";}'
+  };
+  const hook=registerHooks({resolve(name,context,next){
+    return context.parentURL?.endsWith('/founding-membership-wallet.mjs')&&stubs[name]?{url:'data:text/javascript,'+encodeURIComponent(stubs[name]),shortCircuit:true}:next(name,context);
+  }});
+  try{
+    const {default:handler}=await import('../netlify/functions/founding-membership-wallet.mjs');
+    globalThis.Netlify={context:{deploy:{context:'production'}}};
+    process.env.WILDONES_APPLE_PASS_TYPE_ID='pass.fixture';process.env.WILDONES_APPLE_TEAM_ID='FIXTURE';
+    const url='https://enterwildones.com/api/wallet/founding-membership';
+    const request=(body,headers={})=>new Request(url,{method:'POST',headers:{origin:'https://enterwildones.com','content-type':'application/json',...headers},body:JSON.stringify(body)});
+    assert.equal((await handler(request({action:'availability'},{origin:'https://others.invalid'}))).status,403);
+    assert.equal((await handler(request({action:'apple',userId:'other'}))).status,400);
+    assert.equal((await handler(new Request(url))).status,405);
+    f.session=null;assert.equal((await handler(request({action:'apple'}))).status,401);
+    f.session={userId:'fixture-user',email:'fixture@example.invalid'};
+    f.user.status='suspended';assert.equal((await handler(request({action:'google'}))).status,401);
+    f.user.status='active';const recognition=f.recognition;f.recognition=null;
+    assert.equal((await handler(request({action:'apple'}))).status,403);
+    assert.equal((await handler(request({action:'google'}))).status,403);assert.equal(f.googleCalls,0);
+    f.recognition=recognition;
+    const availability=await handler(request({action:'availability'}));assert.equal(availability.status,200);assert.match(availability.headers.get('cache-control'),/no-store/);
+    assert.deepEqual(await availability.json(),{apple:true,google:true,recognition});
+    const apple=await handler(request({action:'apple'}));assert.equal(apple.headers.get('content-type'),'application/vnd.apple.pkpass');
+    const payload=JSON.parse(await apple.text());assert.equal(payload.barcodes,undefined);assert.equal(payload.expirationDate,undefined);assert.ok(payload.generic);
+    assert.equal((await handler(request({action:'google'}))).status,200);assert.equal(f.googleCalls,1);
+    globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(request({action:'availability'}))).status,403);
+  }finally{hook.deregister();delete globalThis.__foundingFixture;delete globalThis.Netlify;delete process.env.WILDONES_APPLE_PASS_TYPE_ID;delete process.env.WILDONES_APPLE_TEAM_ID;}
 });
 
 test('timeline source loader reads only selected persisted reward history; unavailable sources are explicit',async()=>{
@@ -152,3 +229,4 @@ test('timeline source loader reads only selected persisted reward history; unava
     assert.ok(partial.events.some(e=>e.title==='Champion milestone earned'));
   }finally{hook.deregister();delete globalThis.__timelineReadFixture;}
 });
+

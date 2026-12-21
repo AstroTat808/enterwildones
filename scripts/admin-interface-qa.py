@@ -54,7 +54,10 @@ def audit(browser_type, options, output, engine):
                 # historical-only pending request and a verified founding member.
                 body=request.post_data_json or {}
                 if body.get("action")=="timeline":
-                    return fulfill(route,{"events":[{"id":"fixture-1","category":"Attendance","title":"Verified NOCTURNE attendance","at":"2026-09-07T02:00:00Z","event":"NOCTURNE 2026","status":"verified","source":"Verified import"},{"id":"fixture-2","category":"Applications","title":"Application submitted","at":None,"event":"NOCTURNE 2026","source":"Historical archive"}],"total":2,"nextOffset":None,"missing":["cycleAudit"],"exceptions":0})
+                    return fulfill(route,{"events":[{"id":"fixture-1","category":"Attendance","title":"Verified NOCTURNE attendance","at":"2026-09-07T02:00:00Z","event":"NOCTURNE 2026","status":"verified","source":"Verified import"},{"id":"fixture-2","category":"Applications","title":"Application submitted","at":None,"event":"NOCTURNE 2026","source":"Historical archive"}],"total":2,"nextOffset":None,"missing":["cycleAudit"],"exceptions":0,"spending":{"currency":"USD","grossCents":15500,"settledRefundCents":7500,"netCents":8000,"paidOrders":1,"fullyRefundedOrders":0,"excludedSandbox":1,"excludedPending":0,"excludedDuplicateRefunds":0,"reviewRequired":0,"coverage":"partial"}})
+                if body.get("action")=="report":
+                    assert body=={"action":"report","key":"passport:qa-person"}
+                    return route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="Record type,Description\r\nActivity,Synthetic history\r\n")
                 rows=[
                     {"key":"passport:qa-person","primary":"qa-person","name":"Synthetic Founding Wild One with a long name","accounts":[{"id":"qa-person","name":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","original":"original@example.invalid","phone":"0000000001","status":"active","login":"2026-12-20T00:00:00Z","realms":["Ticket paid","","","2026 migration: verified"]}],"requests":[{"sourceId":"qa-approved","fullName":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","phone":"0000000001","status":"approved","whyNocturne":"Synthetic long historical application detail."}],"memberships":[{"userId":"qa-person","sourceId":"qa-approved","status":"founding","attendance":"verified","ticketId":"QA-TICKET-1","checkedInAt":"2026-09-07T02:00:00Z","recognition":{"founding":True}}],"review":False,"sharedContact":False},
                     {"key":"request:qa-pending","primary":None,"name":"Synthetic Pending Applicant","accounts":[],"requests":[{"sourceId":"qa-pending","fullName":"Synthetic Pending Applicant","email":"pending@example.invalid","status":"pending"}],"memberships":[],"review":False,"sharedContact":False}
@@ -122,6 +125,10 @@ def audit(browser_type, options, output, engine):
                     expect(panel.get_by_text("Time not recorded",exact=True)).to_be_visible()
                     expect(panel.get_by_text("Unavailable sources:",exact=False)).to_be_visible()
                     expect(panel.get_by_role("button",name="All recorded activity shown")).to_be_disabled()
+                    expect(panel.locator(".people-spending")).to_contain_text("$80.00")
+                    expect(panel.locator(".people-spending")).to_contain_text("Incomplete coverage")
+                    panel.get_by_role("button",name="Export guest history (CSV)").click()
+                    expect(panel.get_by_text("Guest history exported.",exact=False)).to_be_visible()
                     page.locator("#peopleFilterStatus").select_option("pending")
                     expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
                     expect(page.locator(".people-record summary")).to_contain_text("Synthetic Pending Applicant")
@@ -358,3 +365,4 @@ if __name__=="__main__":
         if args.browser=="chromium" and not Path(engine.executable_path).exists() and shutil.which("chromium"):
             options["executable_path"]=shutil.which("chromium")
         audit(engine,options,args.output,args.browser)
+

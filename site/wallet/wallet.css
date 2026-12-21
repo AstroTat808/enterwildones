@@ -26,3 +26,7 @@ article .qr{display:block;width:min(100%,300px);height:auto;margin:18px auto;bac
 @media(max-width:380px){.realm-collection{grid-template-columns:1fr}.actions>*{flex:1 1 100%}.ticket-header .realm-art{width:56px;height:56px}}
 
 .founding-wallet-badge{padding:12px;margin:12px 0;border:1px solid #cda75b;border-radius:12px;background:linear-gradient(140deg,#392b12,#17130b);color:#ffe6a5;overflow-wrap:anywhere}.founding-wallet-badge strong{display:block;color:#ffe6a5;font-size:1rem}.founding-wallet-badge p{font-size:.8rem;margin:5px 0;color:#eddfc0}
+.founding-membership-pass{border-color:#d9b56e;text-align:center;background:radial-gradient(ellipse at 50% 0,#49353a 0,transparent 60%),linear-gradient(145deg,#190f21,#0b090c);padding-block:24px}
+.founding-membership-pass .actions{justify-content:center;margin-top:18px}
+.founding-membership-pass h3{color:#ffe6a5}
+

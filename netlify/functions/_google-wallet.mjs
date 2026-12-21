@@ -1,6 +1,7 @@
 import { createPrivateKey, sign, createHash } from 'node:crypto';
 import { walletFounding } from './_community-policy.mjs';
 import { env } from './_env.mjs';
+import { buildFoundingGoogleObject } from './_founding-membership.mjs';
 
 const TOKEN_URL='https://oauth2.googleapis.com/token';
 const API='https://walletobjects.googleapis.com/walletobjects/v1/eventTicketObject';
@@ -20,6 +21,7 @@ export function googleWalletConfig(eventId) {
   }catch{return null;}
   const classId=classes?.[eventId];
   if(typeof classId!=='string'||!classId.startsWith(issuer+'.')||!/^[A-Za-z0-9_.-]+$/.test(classId))return null;
+  if(eventId==='founding-membership'&&Object.entries(classes).some(([key,value])=>key!==eventId&&value===classId))return null;
   return {issuer,email,key,classId};
 }
 export function signGoogleJwt(config,claims){
@@ -56,3 +58,16 @@ export async function issueGoogleWallet(config,credential,{fetcher=fetch,origin=
   const jwt=signGoogleJwt(config,{iss:config.email,aud:'google',typ:'savetowallet',iat:Math.floor(Date.now()/1000),origins:[new URL(origin).origin],payload:{eventTicketObjects:[{id:object.id}]}});
   return 'https://pay.google.com/gp/v/save/'+jwt;
 }
+// Generic membership objects never reuse an eventTicketClass or admission ID.
+export async function issueFoundingGoogleWallet(config,credential,{fetcher=fetch,origin='https://enterwildones.com'}={}){
+  const object=buildFoundingGoogleObject(config,credential),url='https://walletobjects.googleapis.com/walletobjects/v1/genericObject';
+  const token=await accessToken(config,fetcher);
+  const headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'};
+  const send=(endpoint,method)=>fetcher(endpoint,{method,headers,body:JSON.stringify(object),signal:AbortSignal.timeout(8000)});
+  let result=await send(url,'POST');
+  if(result.status===409)result=await send(url+'/'+encodeURIComponent(object.id),'PATCH');
+  if(!result.ok)throw Error('Google membership pass unavailable');
+  const jwt=signGoogleJwt(config,{iss:config.email,aud:'google',typ:'savetowallet',iat:Math.floor(Date.now()/1000),origins:[new URL(origin).origin],payload:{genericObjects:[{id:object.id}]}});
+  return 'https://pay.google.com/gp/v/save/'+jwt;
+}
+

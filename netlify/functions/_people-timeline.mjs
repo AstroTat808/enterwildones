@@ -1,4 +1,5 @@
 import {LEGACY_EVENT,validAttendance} from './_community-policy.mjs';
+import {buildLifetimeSpending} from './_people-report.mjs';
 
 const timestamp=v=>{
   if(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))return null;
@@ -60,8 +61,10 @@ export function buildPeopleTimeline(entry,data={},events=[]){
     if(refs.some(([type,id])=>id&&[...(references.get(type+'|'+r.eventId+'/'+id)||[])].some(owner=>owner!==r.userId))){exceptions++;return false;}
     return true;
   };
+  const ownedPayments=[];
   for(const kind of collections)for(const {key,row:r} of data[kind]||[]){
     if(!owned(kind,key,r))continue;
+    if(kind==='payments')ownedPayments.push({key,row:r});
     const id=r[fields[kind]],prefix=kind+':'+key;
     const meta={event:name(r.eventId),account:r.userId,record:id,source:'Current '+kind,status:state(r.status),...(kind==='payments'?{amount:amount(r),mode:r.livemode===false||r.sandboxReconciliationId||/^cs_test_/.test(id)?'sandbox':/^cs_live_/.test(id)?'live':'unverified'}:{})};
     if(kind==='applications'){addApp(r,id,r.userId,r.eventId,'Current applications');continue;}
@@ -150,5 +153,8 @@ export function buildPeopleTimeline(entry,data={},events=[]){
     add(key+':earned','Rewards',r.tier?r.tier+' milestone earned':r.label+' awarded',r.earned,meta);
     if(r.at)add(key+':claim','Rewards',r.label+' · '+state(r.status),r.at,meta);
   }
-  return {events:[...timeline.values()].sort((a,b)=>(b.at||'').localeCompare(a.at||'')||a.id.localeCompare(b.id)),exceptions};
+  const spending=Array.isArray(data.payments)&&owners.size?buildLifetimeSpending(ownedPayments,data.payments,entry.requests.length>0):null;
+  if(spending&&exceptions)spending.coverage='partial';
+  return {events:[...timeline.values()].sort((a,b)=>(b.at||'').localeCompare(a.at||'')||a.id.localeCompare(b.id)),exceptions,spending};
 }
+

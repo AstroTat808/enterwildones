@@ -21,9 +21,34 @@
   }
   function timelinePanel(r){
     const panel=make('section',undefined,'people-detail people-timeline'),notice=make('p','Select Load activity to view the complete recorded history.'),history=make('ol',undefined,'people-timeline-list'),loadButton=make('button','Load activity');
+    const spending=make('div',undefined,'people-spending'),exportButton=make('button','Export guest history (CSV)'),exportNotice=make('p');
+    exportButton.type='button';exportNotice.setAttribute('role','status');
+    spending.append(make('h4','Lifetime spending'),make('p','Load activity to see recorded live payment totals.'));
     notice.setAttribute('role','status');history.setAttribute('aria-label','Guest activity, newest first');loadButton.type='button';
-    panel.append(make('h3','Guest activity timeline'),notice,history,loadButton);
+    panel.append(make('h3','Guest activity timeline'),spending,exportButton,exportNotice,notice,history,loadButton);
     let cursor=0,snapshot=null;
+    const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'Unavailable';
+    function drawSpending(data){
+      spending.replaceChildren(make('h4','Lifetime spending'));
+      const s=data.spending;
+      if(!s){spending.append(make('p','No verified payment total available. Historical NOCTURNE payment amounts were not imported.'));return;}
+      const dl=make('dl');
+      for(const [label,n] of [['Recorded gross',s.grossCents],['Settled refunds',s.settledRefundCents],['Recorded net spending',s.netCents]])field(dl,label,money(n));
+      field(dl,'Paid orders',s.paidOrders);field(dl,'Fully refunded orders',s.fullyRefundedOrders);
+      spending.append(dl,make('p','Recorded live USD only · '+s.reviewRequired+' payment(s) require review. '+s.excludedSandbox+' sandbox, '+s.excludedPending+' pending/expired and '+s.excludedDuplicateRefunds+' duplicate-refunded records excluded. Historical payments without imported amounts are not included; this is not a settlement statement.'));
+      if(s.coverage==='partial')spending.append(tag('Incomplete coverage · review sources','review'));
+    }
+    exportButton.addEventListener('click',async()=>{
+      exportButton.disabled=true;exportNotice.textContent='Preparing a private guest history export…';
+      try{
+        const response=await fetch('/admin/people',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'report',key:r.key})});
+        if(!response.ok)throw Error((await response.json()).error||'Export unavailable.');
+        if(!/^text\/csv\b/i.test(response.headers.get('Content-Type')||''))throw Error('Invalid report response.');
+        const url=URL.createObjectURL(await response.blob()),a=make('a');a.href=url;a.download='wild-ones-guest-history.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+        exportNotice.textContent='Guest history exported. Store this private report securely.';
+      }catch(e){exportNotice.textContent=e.message||'Export unavailable.';}
+      finally{exportButton.disabled=false;}
+    });
     async function fetchPage(){
       if(cursor===null||loadButton.disabled)return;
       loadButton.disabled=true;notice.textContent='Retrieving activity…';
@@ -33,6 +58,7 @@
         if(response.status===409){cursor=0;snapshot=null;history.replaceChildren();throw Error(data.error||'Activity changed. Reload the timeline.');}
         if(!response.ok)throw Error(data.error||'Activity unavailable.');
         if(!Array.isArray(data.events)||!Array.isArray(data.missing))throw Error('Invalid activity response.');
+        drawSpending(data);
         const warnings=[];
         if(data.missing.length)warnings.push('Unavailable sources: '+data.missing.join(', ')+'. Missing records are not verified zeroes.');
         if(data.exceptions)warnings.push(data.exceptions+' conflicting or invalid records withheld for review.');
@@ -98,3 +124,4 @@
   next.addEventListener('click',()=>{if(nextOffset!==null)load(nextOffset);});
   load(0);
 })();
+
