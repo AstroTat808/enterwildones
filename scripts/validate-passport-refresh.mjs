@@ -85,7 +85,7 @@ function harness(initial=invited,search='?paid=true&session_id=untrusted-query')
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice','vipDemoWalletPanel','vipDemoWalletGrid'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
@@ -346,13 +346,23 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   assert.equal(h.nodes.get('#vipDemoControls').hidden,false);
   assert.equal(h.nodes.get('#vipDemoNotice').hidden,false);
   assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
-  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp(realm+' VIP PASS'));
+  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp('vip-seal-realm">'+realm+'</span> <span class="vip-seal-tier">VIP PASS'));
+  assert.match(h.cards.innerHTML,/data-demo-master="true"/);
+  assert.match(h.cards.innerHTML,/MASTER CYCLE UNLOCKED · DEMO/);
+  assert.equal((h.cards.innerHTML.match(/data-complete="true"/g)||[]).length,4);
+  const wallet=h.nodes.get('#vipDemoWalletGrid'),walletPanel=h.nodes.get('#vipDemoWalletPanel');
+  assert.equal(walletPanel.hidden,false);
+  assert.equal((wallet.innerHTML.match(/data-demo-wallet-pass="true"/g)||[]).length,4);
+  assert.equal((wallet.innerHTML.match(/NOT SCANNABLE/g)||[]).length,4);
+  assert.doesNotMatch(wallet.innerHTML,/signed-test-ticket|<a |<button|ticketId|\/api\/wallet|\/ticket\//);
+  assert.match(wallet.innerHTML,/Test Guest/);
   assert.doesNotMatch(h.cards.innerHTML,/signed-test-ticket|data-purchase-event|Open Digital Ticket/);
   assert.equal(h.nodes.get('#cycleFraction').textContent,'0 / 4');
   assert.equal(h.requests.some(r=>r.method),false);
   h.nodes.get('#vipDemoToggle').click();
   assert.equal(h.nodes.get('#vipDemoNotice').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.equal(walletPanel.hidden,true);assert.equal(wallet.innerHTML,'');
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master|MASTER CYCLE UNLOCKED · DEMO/);
   assert.match(h.cards.innerHTML,/Open Digital Ticket/);
   assert.match(h.cards.innerHTML,/signed-test-ticket/);
   h.nodes.get('#vipDemoToggle').click();
@@ -360,11 +370,14 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   h.setServer({...fixture,adminVipPreviewAvailable:false});
   await h.advance(1500);h.window.emit('focus');await h.settle();
   assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.equal(walletPanel.hidden,true);assert.equal(wallet.innerHTML,'');
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master/);
 }
 {
   const h=harness(invited,'?vipPreview=1');await h.settle();
   assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|VIP TICKET · DEMO/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master|VIP TICKET · DEMO/);
+  assert.equal(h.nodes.get('#vipDemoWalletPanel').hidden,true);
+  assert.equal(h.nodes.get('#vipDemoWalletGrid').innerHTML,'');
 }
-console.log('Private VIP preview: all four cards, no credentials or mutations, real records restored, admin gate enforced.');
+console.log('Private VIP preview: four realm cards, explicitly spaced VIP seals, completed Master Cycle mock, four Wallet mockups, no credentials or mutations, real records restored, admin gate enforced.');

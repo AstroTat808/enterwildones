@@ -7,7 +7,7 @@
   const refreshInterval=5000,refreshWindow=120000,requestTimeout=15000;
   let selectedRealm='cycle',renderedSnapshot='',filterSnapshot='',member=null;
   // Presentation only: never replace the authenticated ticket records or cycle state.
-  let vipDemoAllowed=false,vipDemoActive=false;
+  let vipDemoAllowed=false,vipDemoActive=false,vipDemoGuest='Wild One';
   const completedRealm=x=>x.cycleCompleted??x.checkedIn;
   let refreshTimer=null,refreshDeadline=0,loadPromise=null,loadController=null,loadSequence=0,lastLoadStarted=0;
   let pageActive=true,signingOut=false;
@@ -159,15 +159,15 @@
     writeCompletionSnapshot(userId,current);
   }
 
-  function masterCycleCard(){
-    const completeCount=records.filter(x=>completedRealm(x)).length;
-    const unlocked=records.length>=4&&records.every(x=>completedRealm(x));
-    const status=unlocked?'MASTER CYCLE UNLOCKED':'LOCKED · '+completeCount+' / '+Math.max(records.length,4)+' REALMS COMPLETED';
+  function masterCycleCard(preview=false){
+    const completeCount=preview?records.length:records.filter(x=>completedRealm(x)).length;
+    const unlocked=preview||(records.length>=4&&records.every(x=>completedRealm(x)));
+    const status=preview?'MASTER CYCLE UNLOCKED · DEMO':unlocked?'MASTER CYCLE UNLOCKED':'LOCKED · '+completeCount+' / '+Math.max(records.length,4)+' REALMS COMPLETED';
     const realmMarks=records.map(x=>{
       const meta=window.WildOnesBrand?.meta(x.event.realm);
-      return '<span class="tx-meta-label" data-brand-realm="'+esc(x.event.realm)+'" data-complete="'+String(Boolean(completedRealm(x)))+'"><i>'+esc(meta?.roman||'•')+'</i>'+esc(x.event.name)+'</span>';
+      return '<span class="tx-meta-label" data-brand-realm="'+esc(x.event.realm)+'" data-complete="'+String(Boolean(preview||completedRealm(x)))+'"><i>'+esc(meta?.roman||'•')+'</i>'+esc(x.event.name)+'</span>';
     }).join('');
-    return '<article class="passport-card passport-master-card" data-brand-realm="cycle" data-passport-state="'+(unlocked?'complete':'locked')+'" data-master-cycle="'+(unlocked?'unlocked':'locked')+'"><div class="passport-card-topline"><span class="passport-roman">∞</span><span class="passport-credential-label tx-meta-label">MASTER CYCLE CREDENTIAL</span><span class="realm-chip realm-cycle tx-meta-label">REALM V · COMPLETION</span></div><img class="passport-card-logo passport-master-logo" src="'+esc(window.WildOnesBrand.asset('cycle'))+'" alt="Enter Wild Ones - The Four Realms" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title">MASTER CYCLE</h2><strong class="passport-state tx-meta-label">'+esc(status)+'</strong><p class="passport-card-tagline tx-body">'+(unlocked?'All four realms are complete. The cycle is whole, and this credential records the full journey.':'Complete all four realm credentials to awaken the Master Cycle.')+'</p><div class="passport-master-realms" aria-label="Master Cycle realm completion">'+realmMarks+'</div><div class="passport-master-seal"><strong>∞</strong><span class="tx-body">'+(unlocked?'Credential earned · The cycle remembers.':'Complete every realm to unlock this prestige credential.')+'</span></div></article>';
+    return '<article class="passport-card passport-master-card" data-brand-realm="cycle" data-passport-state="'+(unlocked?'complete':'locked')+'" data-master-cycle="'+(preview?'preview-unlocked':unlocked?'unlocked':'locked')+'"'+(preview?' data-demo-master="true"':'')+'><div class="passport-card-topline"><span class="passport-roman">∞</span><span class="passport-credential-label tx-meta-label">'+(preview?'PREVIEW · MASTER CYCLE':'MASTER CYCLE CREDENTIAL')+'</span><span class="realm-chip realm-cycle tx-meta-label">REALM V · COMPLETION</span></div><img class="passport-card-logo passport-master-logo" src="'+esc(window.WildOnesBrand.asset('cycle'))+'" alt="Enter Wild Ones - The Four Realms" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title">MASTER CYCLE</h2><strong class="passport-state tx-meta-label">'+esc(status)+'</strong><p class="passport-card-tagline tx-body">'+(preview?'An example of the credential awarded after completing all four realms. Your actual cycle progress is unchanged.':unlocked?'All four realms are complete. The cycle is whole, and this credential records the full journey.':'Complete all four realm credentials to awaken the Master Cycle.')+'</p><div class="passport-master-realms" aria-label="Master Cycle realm completion">'+realmMarks+'</div><div class="passport-master-seal"><strong>∞</strong><span class="tx-body">'+(preview?'Demonstration only · No reward or attendance awarded.':unlocked?'Credential earned · The cycle remembers.':'Complete every realm to unlock this prestige credential.')+'</span></div></article>';
   }
 
   function makeCompletionOverlay(kind){
@@ -275,9 +275,31 @@
     return '<div class="passport-card-actions">'+explore+'</div>';
   }
 
+  // Separate the realm and tier into real flex items: no incidental word spacing.
+  function vipSeal(name){
+    return '<p class="vip-credential-seal tx-meta-label"><span class="vip-seal-star" aria-hidden="true">✦</span><span class="vip-seal-realm">'+esc(name)+'</span> <span class="vip-seal-tier">VIP PASS</span></p>';
+  }
+
   function renderVipDemoCard(event){
     const cls=realmClass(event.realm),meta=window.WildOnesBrand?.meta(event.realm);
-    return '<article class="passport-card" data-event-slug="'+esc(event.slug)+'" data-brand-realm="'+esc(event.realm)+'" data-passport-state="active" data-pass-type="vip" data-demo-ticket="true"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DEMO REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||event.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(event.realm))+'" alt="'+esc(window.WildOnesBrand.label(event.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(event.name)+'</h2><strong class="passport-state tx-meta-label">VIP TICKET · DEMO</strong><p class="passport-card-tagline tx-body">'+esc(event.copy.tagline)+'</p><p class="vip-credential-seal tx-meta-label"><span aria-hidden="true">✦</span> '+esc(event.name)+' VIP PASS</p><div class="passport-ticket-meta"><div><span class="tx-meta-label">ADMISSION</span><strong>VIP · Preview</strong></div><div><span class="tx-meta-label">WAIVER</span><strong>Not applicable</strong></div></div><div class="passport-entitlements"><span class="tx-meta-label">SAMPLE ADD-ONS</span><div class="passport-entitlement-list"><em class="tx-meta-label">drink package</em><em class="tx-meta-label">late stay</em></div></div><div class="passport-card-actions passport-card-actions--ticket"><button type="button" class="button" disabled>Demo ticket · Not valid for entry</button></div></article>';
+    return '<article class="passport-card" data-event-slug="'+esc(event.slug)+'" data-brand-realm="'+esc(event.realm)+'" data-passport-state="active" data-pass-type="vip" data-demo-ticket="true"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DEMO REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||event.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(event.realm))+'" alt="'+esc(window.WildOnesBrand.label(event.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(event.name)+'</h2><strong class="passport-state tx-meta-label">VIP TICKET · DEMO</strong><p class="passport-card-tagline tx-body">'+esc(event.copy.tagline)+'</p>'+vipSeal(event.name)+'<div class="passport-ticket-meta"><div><span class="tx-meta-label">ADMISSION</span><strong>VIP · Preview</strong></div><div><span class="tx-meta-label">WAIVER</span><strong>Not applicable</strong></div></div><div class="passport-entitlements"><span class="tx-meta-label">SAMPLE ADD-ONS</span><div class="passport-entitlement-list"><em class="tx-meta-label">drink package</em><em class="tx-meta-label">late stay</em></div></div><div class="passport-card-actions passport-card-actions--ticket"><button type="button" class="button" disabled>Demo ticket · Not valid for entry</button></div></article>';
+  }
+
+  function renderVipWalletPass(event,guest){
+    const meta=window.WildOnesBrand?.meta(event.realm);
+    let date='Date to be confirmed';
+    if(Number.isFinite(Date.parse(event.startsAt))){
+      try{date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:event.timezone||'Pacific/Honolulu'}).format(new Date(event.startsAt));}catch{}
+    }
+    return '<article class="vip-wallet-demo-pass" data-brand-realm="'+esc(event.realm)+'" data-demo-wallet-pass="true"><header class="vip-wallet-demo-top"><span class="vip-wallet-demo-brand">ENTER WILD ONES</span><span class="vip-wallet-demo-badge">DEMO</span></header><div class="vip-wallet-demo-art"><img src="'+esc(window.WildOnesBrand.asset(event.realm))+'" alt="'+esc(window.WildOnesBrand.label(event.realm))+'" width="384" height="384" loading="lazy" decoding="async"></div><p class="vip-wallet-demo-realm">'+esc(meta?.sub||event.realm)+'</p><h3>'+esc(event.name)+'</h3>'+vipSeal(event.name)+'<dl class="vip-wallet-demo-info"><div><dt>GUEST</dt><dd>'+esc(guest)+'</dd></div><div><dt>DATE · HST</dt><dd>'+esc(date)+'</dd></div><div><dt>ADMISSION</dt><dd>VIP preview</dd></div><div><dt>EXTRAS</dt><dd>Sample add-ons</dd></div></dl><div class="vip-wallet-demo-nonscan"><strong>NOT SCANNABLE</strong><span>Design preview · No admission or Wallet issuance</span></div></article>';
+  }
+
+  function syncVipDemoWallet(){
+    const panel=q('#vipDemoWalletPanel'),grid=q('#vipDemoWalletGrid');
+    if(!panel||!grid)return;
+    const visible=vipDemoAllowed&&vipDemoActive;
+    panel.hidden=!visible;
+    grid.innerHTML=visible?records.map(x=>renderVipWalletPass(x.event,vipDemoGuest)).join(''):'';
   }
 
   function syncVipDemoControls(){
@@ -287,6 +309,7 @@
     toggle.textContent=vipDemoActive?'Exit VIP Demo':'Preview All 4 VIP Tickets';
     toggle.setAttribute('aria-pressed',String(vipDemoActive));
     notice.hidden=!vipDemoActive;
+    syncVipDemoWallet();
     toggle.onclick=()=>{
       if(!vipDemoAllowed)return;
       vipDemoActive=!vipDemoActive;
@@ -311,15 +334,17 @@
       const invitationMeta=x.invitation&&x.invitation.status==='redeemed'&&!x.ticket?'<div class="passport-access-note"><span class="tx-meta-label">ACCESS</span><strong>Invitation redeemed'+(x.commissioningAccess?' · Commissioning access':'')+'</strong></div>':'';
       const activeEntitlements=(Array.isArray(x.entitlements)?x.entitlements:[]).filter(a=>a.status==='active');
       const vip=active&&e.eventId==='aureva-2026'&&['drink_package','late_stay'].every(type=>activeEntitlements.some(a=>a.addonType===type));
-      const vipLabel=vip?'<p class="vip-credential-seal tx-meta-label"><span aria-hidden="true">✦</span> AUREVA VIP PASS</p>':'';
+      const vipLabel=vip?vipSeal(e.name):'';
       const entitlementBlock=activeEntitlements.length?'<div class="passport-entitlements"><span class="tx-meta-label">ADD-ONS</span><div class="passport-entitlement-list">'+activeEntitlements.map(a=>'<em class="tx-meta-label">'+esc(String(a.addonType).replaceAll('_',' '))+'</em>').join('')+'</div></div>':'';
       const actions=credentialActions(x,link);
       return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'" data-pass-type="'+(vip?'vip':'standard')+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+vipLabel+ticketMeta+invitationMeta+entitlementBlock+actions+'</article>';
     });
     if(selected==='cycle'){
-      const master=masterCycleCard();
+      const demo=vipDemoAllowed&&vipDemoActive;
+      const master=masterCycleCard(demo);
       const unlocked=records.length>=4&&records.every(x=>completedRealm(x));
-      if(unlocked)realmCards.unshift(master);else realmCards.push(master);
+      // Keep demo-only master credential after the four tickets; genuine unlocks keep their original ordering.
+      if(unlocked&&!demo)realmCards.unshift(master);else realmCards.push(master);
     }
     q('#realms').innerHTML=realmCards.join('');
     q('#realms').querySelectorAll('[data-purchase-event]').forEach(button=>button.addEventListener('click',()=>openPurchase(button.dataset.purchaseEvent,button)));
@@ -492,9 +517,10 @@
     vipDemoAllowed=d.adminVipPreviewAvailable===true;
     if(!vipDemoAllowed)vipDemoActive=false;
     if(!activeUserId&&vipDemoAllowed&&/(?:^|[?&])vipPreview=1(?:&|$)/.test(location.search||''))vipDemoActive=true;
-    syncVipDemoControls();
     activeUserId=userId;
     records=d.realms;member=d.membership||null;
+    vipDemoGuest=d.user.preferredName||d.user.fullName||'Wild One';
+    syncVipDemoControls();
     syncSettings(d);
     const endorsementForm=q('#endorsementForm'),endorsementEvent=q('#endorsementEvent');
     const openEvents=d.realms.filter(r=>r.event.ticketSalesOpen&&Date.parse(r.event.startsAt)>Date.now());
@@ -531,7 +557,7 @@
     member=null;if(q('#membershipCredential'))q('#membershipCredential').hidden=true;
     q('#rewardWallet')?.remove();q('#passportLoyalty')?.remove();
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
-    vipDemoActive=false;vipDemoAllowed=false;syncVipDemoControls();
+    vipDemoActive=false;vipDemoAllowed=false;vipDemoGuest='Wild One';syncVipDemoControls();
     pendingUnlockRealms=[];pendingMasterUnlock=false;refreshDeadline=0;
     q('#realms').replaceChildren();q('#realmFilter').replaceChildren();
     account.hidden=true;login.hidden=false;
