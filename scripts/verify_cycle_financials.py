@@ -56,7 +56,7 @@ def main():
                 page.select_option("#finance-realm",realm["eventId"])
                 expect(page.locator(".realm-finance")).to_have_count(1)
                 expect(page.locator(".realm-finance h3")).to_have_text(realm["name"])
-                expect(page.locator(".realm-budget:visible")).to_have_count(1)
+                expect(page.locator("#realm-budgets .realm-budget:visible")).to_have_count(1)
                 expect(page.locator("#shared-form")).to_be_hidden()
                 expect(page.locator("#actual-ledger-realms h3")).to_have_text(realm["name"])
                 expect(page.locator("#open-accounting")).to_have_attribute("href","/admin/accounting?realm="+realm["eventId"])
@@ -67,7 +67,10 @@ def main():
                     assert download.value.suggested_filename.startswith("receipts-halora-2027-")
                     assert "halora-2027,9000" in download.value.path().read_text()
             page.select_option("#finance-realm","all")
-            for budget in page.locator(".realm-budget").all():
+            budgets=page.locator("#realm-budgets .realm-budget")
+            expect(budgets).to_have_count(4)
+            expect(page.locator("#split-panel")).to_be_hidden()
+            for budget in budgets.all():
                 budget.locator("summary").click()
                 for key,value in {"target":"200","incurred":"50","incurredFees":"5","production":"60","staff":"40","variable":"20","other":"10","futureReceipts":"250","futureFees":"10"}.items():
                     budget.locator("input[name='"+key+"']").fill(value)
