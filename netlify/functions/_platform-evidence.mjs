@@ -37,7 +37,7 @@ async function mergeDiff(read,sha){
  return compare.files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]);
 }
 export async function exactReleaseEvidence({local=runtimeIdentity(),read=github,identity=activeIdentity,now=Date.now()}={}){
- const unknown=()=>({schema:VERSION,sha:local?.sha??null,deployId:local?.deployId??null,url:ORIGIN,verifiedAt:null,checkedAt:new Date(now).toISOString(),decision:'PENDING',rows:[{name:'Exact published release evidence',status:'unknown',reason:'Missing, incomplete or changed deployment/CI evidence'}],counts:{passed:0,failed:0,pending:0,unknown:1,not_applicable:0}});
+ const unknown=()=>({schema:VERSION,sha:validSha(local?.sha)?local.sha:null,deployId:validDeploy(local?.deployId)?local.deployId:null,url:ORIGIN,verifiedAt:null,checkedAt:new Date(now).toISOString(),decision:'PENDING',rows:[{name:'Exact published release evidence',status:'unknown',reason:'Missing, incomplete or changed deployment/CI evidence'}],counts:{passed:0,failed:0,pending:0,unknown:1,not_applicable:0}});
  if(!validSha(local?.sha)||!validDeploy(local?.deployId))return unknown();
  try{
   const sha=local.sha;
@@ -48,7 +48,7 @@ export async function exactReleaseEvidence({local=runtimeIdentity(),read=github,
   const latest=new Map();for(const r of runs)if(!latest.has(r.name)||r.run_number>latest.get(r.name).run_number)latest.set(r.name,r);
   const jobsByRun=Object.fromEntries(await Promise.all([...latest.values()].map(async r=>[r.id,await completeGithubListing(read,'actions/runs/'+r.id+'/jobs?filter=latest','jobs')])));
   const [after,mainAfter]=await Promise.all([identity(),read('git/ref/heads/main')]);
-  if(after?.sha!==sha||after.deployId!==local.deployId||mainAfter?.object?.sha!==sha)return unknown();
+  if(after?.sha!==sha||after.deployId!==local.deployId||after.url!==ORIGIN||mainAfter?.object?.sha!==sha)return unknown();
   return evaluateRelease({sha,deployId:local.deployId,verifiedAt:new Date(now).toISOString(),changed,runs,checks,statuses,jobsByRun,now});
  }catch{return unknown();}
 }
@@ -64,7 +64,7 @@ export function releaseObservations(release,admin,logo,now=Date.now()){
  many('admin-browser',['Release · Admin Interface QA · chromium','Release · Admin Interface QA · webkit']);
  many('staff-browser',['staff · chromium','staff · webkit']);many('public-browser',['public · chromium',...[0,1,2,3].map(i=>'public · webkit · shard'+i)]);
  // CI proves synthetic coverage, not live health/payment/fulfillment.
- const actual=(id,e)=>{if(e?.sha===sha&&['passed','failed'].includes(e.state)&&e.checkedAt&&e.url)out[id]={sha,status:e.state,at:e.checkedAt,source:e.url};};
+ const actual=(id,e)=>{if(out[id]?.status==='failed')return;if(e?.sha===sha&&['passed','failed'].includes(e.state)&&e.checkedAt&&e.url)out[id]={sha,status:e.state,at:e.checkedAt,source:e.url};};
  actual('logo-scan',logo);
  // Admin Interface QA is a synthetic scan. No staff/admin session impersonation.
  actual('admin-browser',admin);
@@ -73,7 +73,8 @@ export function releaseObservations(release,admin,logo,now=Date.now()){
 export async function scanEvidence({local=runtimeIdentity(),releaseReader=exactReleaseEvidence,adminReader=readAdminInterfaceEvidence,logoReader=readLogoIntegrityEvidence,now=Date.now()}={}){
  const release=await releaseReader({local,now});
  const sha=release.sha;
- const [admin,logo]=await Promise.all([adminReader({sha,production:!!local}),logoReader({sha,production:!!local,now})]);
+ const settled=await Promise.allSettled([adminReader({sha,production:!!local}),logoReader({sha,production:!!local,now})]);
+ const [admin,logo]=settled.map(r=>r.status==='fulfilled'?r.value:{state:'unverified'});
  // Do not persist arbitrary annotations, response bodies, tokens or provider logs.
  const redacted=e=>({state:['passed','failed','pending','stale','unverified'].includes(e?.state)?e.state:'unverified',checkedAt:Number.isFinite(Date.parse(e?.checkedAt))?e.checkedAt:null,url:/^https:\/\/github\.com\/AstroTat808\/enterwildones\/actions\/runs\/\d+\/job\/\d+$/.test(e?.url||'')?e.url:null,sha:e?.sha===sha?sha:null});
  const a=redacted(admin),l=redacted(logo),observations=releaseObservations(release,a,l,now);
@@ -90,14 +91,26 @@ async function createOnly(store,key,body){
 }
 const dateHst=iso=>new Intl.DateTimeFormat('en-CA',{timeZone:'Pacific/Honolulu',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));
 export async function saveEvidence(scan,{store=blobStore(STORE)}={}){
- if(!validSha(scan.sha)||!validDeploy(scan.deployId)||!Number.isFinite(Date.parse(scan.checkedAt)))throw Error('Exact deployment identity required to archive');
+ if(scan.schema!==VERSION||!Number.isFinite(Date.parse(scan.checkedAt)))throw Error('Invalid scan evidence');
+ // Every scheduled scan, including an unknown runtime identity, keeps an
+ // immutable daily observation. Unknown identity cannot issue a certificate.
+ const scope=validSha(scan.sha)&&validDeploy(scan.deployId)?scan.sha+'/'+scan.deployId:'unknown-identity';
+ const healthStates=scan.health.components.flatMap(c=>c.probes.map(p=>[p.id,p.status,p.evidenceState]));
+ const scanFingerprint=digest({sha:scan.sha,deployId:scan.deployId,admin:scan.admin,logo:scan.logo,decision:scan.release.decision,rows:scan.release.rows,healthStates});
+ const scanKey=`scan/${dateHst(scan.checkedAt)}/${scope}/${scanFingerprint}`;
+ if(!validSha(scan.sha)||!validDeploy(scan.deployId)||!scan.release.verifiedAt){
+  if(scan.release.decision==='GO')throw Error('Unverified identity cannot certify');
+  const saved=await createOnly(store,scanKey,{...scan,kind:'admin-interface-scan',certificateKey:null});
+  const fp=digest({scope:'release-evidence',code:'identity-or-evidence-unknown'});
+  await createOnly(store,`alert/${fp}/${scope}`,{schema:VERSION,kind:'dry-run-alert',fingerprint:fp,sha:scan.sha,scope:'release-evidence',code:'identity-or-evidence-unknown',detectedAt:scan.checkedAt,scanKey,delivery:'disabled'});
+  return {certificate:null,saved};
+ }
  // Store versions on evidence change. Timestamp alone does not create endless
  // repeated certification records; daily scans retain their own timestamp.
  const decisions={...scan.release};delete decisions.checkedAt;delete decisions.verifiedAt;
- const fingerprint=digest({release:decisions,admin:scan.admin,logo:scan.logo});
+ const fingerprint=digest({release:decisions,admin:scan.admin,logo:scan.logo,healthStates});
  const certKey=`certificate/${scan.sha}/${scan.deployId}/${fingerprint}`;
  const certificate=await createOnly(store,certKey,{schema:VERSION,kind:'release-certificate',sha:scan.sha,deployId:scan.deployId,createdAt:scan.checkedAt,release:scan.release,health:scan.health,archive:'application-create-only (not cryptographically signed or independently locked)'});
- const scanKey=`scan/${dateHst(scan.checkedAt)}/${scan.sha}/${scan.deployId}/${digest({admin:scan.admin,logo:scan.logo,decision:scan.release.decision,rows:scan.release.rows})}`;
  const saved=await createOnly(store,scanKey,{...scan,kind:'admin-interface-scan',certificateKey:certKey});
  const failed=scan.release.rows.filter(x=>x.status==='failed').map(x=>[x.workflow||'',x.name]).sort();
  const alarms=[...failed,...(scan.admin.state==='failed'?[['Admin Interface QA','browser failure']]:[]),...(scan.logo.state==='failed'?[['Logo Integrity','logo failure']]:[])];

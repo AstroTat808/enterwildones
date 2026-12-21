@@ -74,3 +74,28 @@ test('protected redacted read requires cookie, production origin, and GET',async
  assert.equal((await handler(new Request('https://preview.invalid/admin/platform-evidence',{headers:{cookie}}))).status,403);
  const r=await handler(new Request(url,{headers:{cookie}}));assert.equal(r.status,200);assert.match(r.headers.get('Cache-Control'),/no-store/);assert.match(await r.text(),/Historical|historical/);
 });
+test('unexpected workflows and jobs are checked but free-text names are never persisted',()=>{
+ const f=fixture();
+ const workflow={id:900,name:'Untrusted name fake@example.invalid',head_sha:sha,event:'push',head_branch:'main',run_number:1,run_attempt:1,status:'completed',conclusion:'success'};
+ const job={id:901,run_id:900,head_sha:sha,name:'Untrusted job redacted@example.invalid',status:'completed',conclusion:'success',completed_at:at,check_run_url:'https://api.github.com/repos/AstroTat808/enterwildones/check-runs/902'};
+ f.runs.push(workflow);f.jobsByRun[900]=[job];f.checks.push({id:902,head_sha:sha,name:job.name,status:'completed',conclusion:'success',app:{slug:'github-actions'}});
+ const result=evaluateRelease(f);assert.equal(result.decision,'GO');assert.ok(!JSON.stringify(result).includes('@example.invalid'));assert.ok(result.rows.some(x=>x.name==='Additional job 901'));
+ job.conclusion='failure';f.checks.at(-1).conclusion='failure';assert.equal(evaluateRelease(f).decision,'NO-GO');
+ f.checks.push({...f.checks.at(-1)});assert.throws(()=>evaluateRelease(f),/duplicate/);
+});
+test('missing runtime identity and unavailable admin source persist unknown, never a certificate',async()=>{
+ const store=memory();
+ const scan=await scanEvidence({local:null,now,adminReader:async()=>{throw Error('Synthetic network unavailable');},logoReader:async()=>({state:'unverified'})});
+ assert.equal(scan.release.decision,'PENDING');assert.equal(scan.health.score,null);
+ const result=await saveEvidence(scan,{store});assert.equal(result.certificate,null);
+ assert.equal(result.saved.sha,null);assert.equal(result.saved.certificateKey,null);
+ await saveEvidence(scan,{store});assert.equal((await listEvidence({kind:'scan',store})).total,1);
+ const later=await scanEvidence({local:null,now:now+86400000});await saveEvidence(later,{store});
+ assert.equal((await listEvidence({kind:'scan',store})).total,2);assert.equal((await listEvidence({kind:'alert',store})).total,1);assert.equal((await listEvidence({kind:'certificate',store})).total,0);
+});
+test('stale evidence retains redacted source/time; known CI browser failure cannot be overwritten',async()=>{
+ const f=fixture();check(f,'Release · Admin Interface QA · webkit',{conclusion:'failure'});
+ const scan=await scanEvidence({local,now,releaseReader:async()=>evaluateRelease(f),adminReader:async()=>({sha,state:'passed',checkedAt:at,url:'https://github.com/AstroTat808/enterwildones/actions/runs/1/job/2'}),logoReader:async()=>({sha,state:'passed',checkedAt:new Date(now-86401000).toISOString(),url:'https://github.com/AstroTat808/enterwildones/actions/runs/1/job/3'})});
+ const probes=scan.health.components.flatMap(c=>c.probes);
+ assert.equal(probes.find(p=>p.id==='admin-browser').status,'failed');const stale=probes.find(p=>p.id==='logo-scan');assert.equal(stale.evidenceState,'stale');assert.equal(stale.status,'unknown');assert.ok(stale.at);assert.ok(stale.source);
+});

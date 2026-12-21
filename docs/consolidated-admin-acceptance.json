@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseSha": "f531b10f43e5478b2764b36772ea8faea4fe252a",
   "branch": "feature/consolidated-admin-evidence-f531b10",
-  "updatedAt": "2026-12-21T01:36:49.161735+00:00",
+  "updatedAt": "2026-12-21T02:29:29.169697+00:00",
   "statusRules": "No feature VERIFIED until all mandatory assertions have passing evidence on reviewed exact PR head. Local test is not PR CI. Head changes invalidate verification. Structural N/A requires explicit documented decision. Actual activation/operator signoffs independent.",
   "verifiedFeatures": 0,
   "verifiedAssertions": 0,
@@ -13,10 +13,11 @@
       "title": "Admin Interface Health",
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Collector/archive and dry-run dedup alert locally tested; missing runtime deploy identity cannot persist, daily scan coverage and full route integration outstanding.",
+      "nextStep": "Unknown identity and unavailable source produce immutable daily unknown scan (no certificate); repeat alarm dedup, stale evidence source retained, synthetic unit cases pass. Full daily admin route probe coverage and PR browsers outstanding.",
       "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
-        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
+        "scripts/test-platform-evidence.mjs (8 synthetic tests passed, including unknown-identity retention and reader failures)"
       ],
       "prCiEvidence": [],
       "securityReview": "PENDING",
@@ -266,10 +267,11 @@
       "title": "Health Score",
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Weighted versioned scorer with unknown, stale evidence and severity overrides implemented; local model tests pass; named operational probes and UI/review incomplete.",
+      "nextStep": "Stale source/time retained; known failure cannot be overwritten by passing aggregate. Live operational sources and incident integration remain unknown; browser/PR review pending.",
       "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
-        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
+        "scripts/test-platform-evidence.mjs (stale/source, failure priority)"
       ],
       "prCiEvidence": [],
       "securityReview": "PENDING",
@@ -307,10 +309,11 @@
       "title": "Release Certificates",
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Read-only exact published identity and GitHub evidence collector, create-only archive and download added; provider/host integration and security review outstanding.",
+      "nextStep": "Unknown identity records are not certificates, arbitrary evidence labels redacted, duplicate/reused evidence rejected. Live exact published source availability and full PR review pending.",
       "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
       "localEvidence": [
-        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed"
+        "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
+        "scripts/test-platform-evidence.mjs (redaction, missing identity, duplicate check-run rejection)"
       ],
       "prCiEvidence": [],
       "securityReview": "PENDING",

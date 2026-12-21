@@ -9,6 +9,7 @@ export const validDeploy=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{8,100}$/.test(x
 export const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 export const digest=value=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const id=x=>Number.isSafeInteger(x)&&x>0;
+const stamp=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
 const MIN=60_000,DAY=1440*MIN;
 export const JOBS=Object.freeze({
  'Build Check':['build'], 'Launch Certification':['certify'], 'Button geometry audit':['Button geometry · chromium','Button geometry · webkit'],
@@ -33,32 +34,37 @@ export function evaluateRelease({sha,deployId,verifiedAt,changed,runs,checks,sta
  const required=requiredWorkflows(changed),rows=[],expectedCheckIds=new Set(),activeNames=new Set();
  const identity=validSha(sha)&&validDeploy(deployId)&&Number.isFinite(Date.parse(verifiedAt))&&Date.parse(verifiedAt)<=now&&now-Date.parse(verifiedAt)<=15*MIN;
  rows.push(record('Published deployment identity',identity?'passed':'unknown'));
- const grouped=new Map();
+ const grouped=new Map(),runIds=new Set(),checkIds=new Set(),jobIds=new Set();
+ for(const check of checks){if(check.head_sha!==sha||!id(check.id)||checkIds.has(check.id))throw Error('Inconsistent or duplicate check-run evidence');checkIds.add(check.id);}
  for(const run of runs){
-  if(run.head_sha!==sha||run.event!=='push'||run.head_branch!=='main'||!id(run.id)||typeof run.name!=='string')throw Error('Inconsistent workflow evidence');
+  if(run.head_sha!==sha||run.event!=='push'||run.head_branch!=='main'||!id(run.id)||runIds.has(run.id)||!id(run.run_number)||!id(run.run_attempt)||typeof run.name!=='string')throw Error('Inconsistent workflow evidence');
+  runIds.add(run.id);
+  if(grouped.has(run.name)&&run.run_number===grouped.get(run.name).run_number)throw Error('Ambiguous workflow attempt');
   if(!grouped.has(run.name)||run.run_number>grouped.get(run.name).run_number)grouped.set(run.name,run);
  }
  for(const name of [...new Set([...required,...grouped.keys()])]){
   const run=grouped.get(name);activeNames.add(name);
   if(!run){rows.push(record(name,'unknown',{reason:'Required workflow missing'}));continue;}
   const workflowState=state(run.status,run.conclusion);
-  rows.push(record(name,workflowState,{runId:run.id,url:sourceUrl(run.id),attempt:run.run_attempt??null}));
-  const jobs=jobsByRun[run.id];if(!Array.isArray(jobs)||!jobs.length){rows.push(record(name+' jobs','unknown'));continue;}
+  const workflowLabel=Object.hasOwn(JOBS,name)?name:'Additional workflow '+run.id;
+  rows.push(record(workflowLabel,workflowState,{runId:run.id,url:sourceUrl(run.id),attempt:run.run_attempt}));
+  const jobs=jobsByRun[run.id];if(!Array.isArray(jobs)||!jobs.length){rows.push(record(workflowLabel+' jobs','unknown'));continue;}
   const seen=new Map();for(const job of jobs){
-   if(!id(job.id)||job.run_id!==run.id||job.head_sha!==sha||seen.has(job.name))throw Error('Inconsistent or duplicated job evidence');
-   seen.set(job.name,job);
+   if(!id(job.id)||jobIds.has(job.id)||job.run_id!==run.id||job.head_sha!==sha||seen.has(job.name))throw Error('Inconsistent or duplicated job evidence');
+   jobIds.add(job.id);seen.set(job.name,job);
   }
-  for(const jobName of [...new Set([...(JOBS[name]||[]),...seen.keys()])]){
+  for(const jobName of [...new Set([...(Object.hasOwn(JOBS,name)?JOBS[name]:[]),...seen.keys()])]){
    const job=seen.get(jobName);
-   if(!job){rows.push(record(jobName,'unknown',{workflow:name,reason:'Required job missing'}));continue;}
+   if(!job){rows.push(record(jobName,'unknown',{workflow:workflowLabel,reason:'Required job missing'}));continue;}
    const checkId=Number(String(job.check_run_url||'').match(/\/check-runs\/(\d+)$/)?.[1]);
    const check=checks.find(x=>x.id===checkId);
-   if(check)expectedCheckIds.add(check.id);
+   if(check){if(expectedCheckIds.has(check.id))throw Error('Reused job check-run evidence');expectedCheckIds.add(check.id);}
    const consistent=check&&check.head_sha===sha&&check.name===job.name&&check.status===job.status&&check.conclusion===job.conclusion&&check.app?.slug==='github-actions';
    let result=consistent?state(job.status,job.conclusion):'unknown';
    if(result==='skipped'&&name==='Production visual QA'&&N_A.has(jobName))result='not_applicable';
    else if(result==='skipped')result='failed';
-   rows.push(record(jobName,result,{workflow:name,runId:run.id,jobId:job.id,url:sourceUrl(run.id,job.id),checkedAt:job.completed_at??null,...(result==='not_applicable'?{reason:'Pull-request-only job'}:{})}));
+   const jobLabel=(Object.hasOwn(JOBS,name)&&JOBS[name].includes(jobName)||name==='Production visual QA'&&N_A.has(jobName))?jobName:'Additional job '+job.id;
+   rows.push(record(jobLabel,result,{workflow:workflowLabel,runId:run.id,jobId:job.id,url:sourceUrl(run.id,job.id),checkedAt:stamp(job.completed_at),...(result==='not_applicable'?{reason:'Pull-request-only job'}:{})}));
   }
  }
  for(const name of Object.keys(PUSH_ONLY_OPTIONAL_PATHS))if(!activeNames.has(name))rows.push(record(name,'not_applicable',{reason:'No matching paths in verified merge diff'}));
@@ -71,8 +77,8 @@ export function evaluateRelease({sha,deployId,verifiedAt,changed,runs,checks,sta
   const result=provider==='github-actions'?'unknown':state(check.status,check.conclusion);
   rows.push(record('Additional check '+check.id,result==='skipped'?'failed':result,{checkId:check.id,reason:provider==='github-actions'?'Uncorrelated check-run':'Additional provider check'}));
  }
- const contexts=new Set();for(const item of statuses){
-  if(typeof item.context!=='string'||contexts.has(item.context))throw Error('Incomplete combined status evidence');contexts.add(item.context);
+ const contexts=new Set(),statusIds=new Set();for(const item of statuses){
+  if(typeof item.context!=='string'||contexts.has(item.context)||!id(item.id)||statusIds.has(item.id))throw Error('Incomplete combined status evidence');contexts.add(item.context);statusIds.add(item.id);
   rows.push(record('Provider status '+(id(item.id)?item.id:'unknown'),item.state==='success'?'passed':item.state==='pending'?'pending':'failed'));
  }
  const pass=rows.every(r=>['passed','not_applicable'].includes(r.status));
@@ -101,12 +107,14 @@ export function scoreHealth({sha,observations={},incidents=[],now=Date.now()}){
   for(const [dimension,dimWeight] of Object.entries(DIMENSIONS)){
    const definitions=component.dimensions[dimension];const weight=component.weight*dimWeight/100/definitions.length;
    for(const def of definitions){
-    const evidence=observations[def.id],at=Date.parse(evidence?.at);const valid=validSha(sha)&&evidence?.sha===sha&&typeof evidence?.source==='string'&&evidence.source.length>0&&Number.isFinite(at)&&at<=now&&(def.maxAgeMs===null||now-at<=def.maxAgeMs);
+    const evidence=observations[def.id],at=Date.parse(evidence?.at);
+    const exact=validSha(sha)&&evidence?.sha===sha&&typeof evidence?.source==='string'&&evidence.source.length>0&&Number.isFinite(at)&&at<=now;
+    const stale=exact&&def.maxAgeMs!==null&&now-at>def.maxAgeMs;const valid=exact&&!stale;
     const status=valid&&['passed','failed'].includes(evidence.status)?evidence.status:'unknown';
     if(status!=='unknown'){known+=weight;cKnown+=weight;if(status==='passed'){passing+=weight;cPass+=weight;}}
     else if(def.mandatory)mandatoryUnknown=true;
     if(def.mandatory&&status==='failed')mandatoryFailure=true;
-    probes.push({...def,dimension,weight,status,at:valid?evidence.at:null,source:valid?evidence.source:null});
+    probes.push({...def,dimension,weight,status,at:exact?evidence.at:null,source:exact?evidence.source:null,evidenceState:status!=='unknown'?'verified':stale?'stale':evidence?'unverified':'missing'});
    }
   }
   components.push({name:component.name,weight:component.weight,knownWeight:cKnown,passingWeight:cPass,probes});
