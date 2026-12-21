@@ -16,3 +16,32 @@ export function currentSnapshot(snapshot,receivedAt,now,wallTime){
   return monitorFresh(snapshot,receivedAt,now)&&Number.isFinite(generated)&&
     Number.isFinite(wallTime)&&wallTime-generated<=75000&&generated-wallTime<=30000;
 }
+
+// Read-only live sales pulse. Ticket holds, complimentary admissions and
+// sandbox records are never reported as verified active paid admissions.
+export function salesPulse(snapshot,receivedAt,now,wallTime){
+  const unavailable={fresh:false,timing:null,salesOpen:null,inventory:null,paid:null};
+  if(snapshot?.eventId!=='aureva-2026'||!currentSnapshot(snapshot,receivedAt,now,wallTime))return unavailable;
+  const timing=snapshot.eventTiming,start=Date.parse(timing?.startsAt),end=Date.parse(timing?.endsAt);
+  let clock=null;
+  if(timing?.timezone==='Pacific/Honolulu'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start){
+    const state=wallTime<start?'before':wallTime<end?'live':'ended';
+    const seconds=state==='ended'?0:Math.ceil(((state==='before'?start:end)-wallTime)/1000);
+    clock={state,startsAt:timing.startsAt,endsAt:timing.endsAt,parts:[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60]};
+  }
+  const result={...unavailable,fresh:true,timing:clock,salesOpen:typeof snapshot.salesOpen==='boolean'?snapshot.salesOpen:null};
+  const c=snapshot.capacity,n=v=>Number.isSafeInteger(v)&&v>=0;
+  if(c.ready!==true||!n(c.capacity)||c.capacity===0||c.databaseCapacity!==c.capacity||
+    ![c.issued,c.held,c.remaining,c.occupiedTicketRecords,c.complimentaryOccupied,c.sandboxOccupied].every(n)||
+    c.issued!==c.occupiedTicketRecords||c.issued+c.held+c.remaining!==c.capacity||
+    c.complimentaryOccupied+c.sandboxOccupied>c.issued)return result;
+  result.inventory={capacity:c.capacity,issued:c.issued,held:c.held,remaining:c.remaining};
+  const rows=snapshot.tiers?.rows;
+  if(snapshot.tiers?.unmatchedAdmissionOrders!==0||!Array.isArray(rows)||rows.length===0||
+    !rows.every(row=>n(row?.activeAdmissions)))return result;
+  const count=rows.reduce((sum,row)=>sum+row.activeAdmissions,0);
+  const other=c.issued-c.complimentaryOccupied-c.sandboxOccupied-count;
+  if(!n(count)||!n(other))return result;
+  result.paid={count,capacity:c.capacity,complimentary:c.complimentaryOccupied,sandbox:c.sandboxOccupied,other};
+  return result;
+}

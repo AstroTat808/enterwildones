@@ -18,3 +18,19 @@ body.monitor-mode{overflow:hidden}body.monitor-mode > header,body.monitor-mode >
 #profit-cards{grid-template-columns:repeat(auto-fit,minmax(min(292px,100%),1fr))}
 .profit-input-grid label{grid-template-rows:1fr auto}
 #profit-form legend{line-height:1.35}
+
+.aureva-pulse{background:radial-gradient(ellipse at 8% 0%,#302513 0%,#17130e 48%,#0e0d0e 100%);border-color:#b48b4c}
+.pulse-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.pulse-header h2{margin:0}.pulse-state{padding:7px 12px;border:1px solid #88714a;border-radius:999px;color:#f2d9a4;font-size:.85rem;line-height:1.4}
+.pulse-state[data-state="open"]{border-color:#6f9c75;color:#b8e8b9}.pulse-state[data-state="closed"]{border-color:#b48b4c}
+.pulse-clock-label{font-size:1.15rem;font-weight:650;color:#ffe3ac;margin:24px 0 4px}.aureva-pulse #pulse-date{margin:0}
+.pulse-countdown,.pulse-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(4px,1.4vw,12px);margin:16px 0}
+.pulse-countdown[hidden],#pulse-progress[hidden]{display:none}
+.pulse-countdown>div,.pulse-metrics>div{min-width:0;padding:clamp(5px,1.6vw,16px);border:1px solid #655131;border-radius:10px;background:#14110d}
+.pulse-countdown>div{text-align:center}.pulse-countdown strong{display:block;font-variant-numeric:tabular-nums;font-size:clamp(22px,5vw,48px);font-weight:650;line-height:1.15;color:#ffe3a0}
+.pulse-countdown small,.pulse-metrics small{display:block;color:#d7c6a5;font-size:clamp(11px,1.4vw,14px);line-height:1.35}
+.pulse-metrics strong{display:block;color:#ffe3a0;font-size:clamp(22px,3vw,32px);font-variant-numeric:tabular-nums;margin-top:6px}
+#pulse-progress{display:block;width:100%;height:14px;accent-color:#d1ab61;border:1px solid #75654b;border-radius:99px;overflow:hidden;background:#34302a}
+#pulse-progress::-webkit-progress-bar{background:#34302a}#pulse-progress::-webkit-progress-value{background:#d1ab61}#pulse-progress::-moz-progress-bar{background:#d1ab61}
+.aureva-pulse #pulse-progress-label,.aureva-pulse #pulse-updated{margin:8px 0}
+@media(max-width:560px){.pulse-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pulse-countdown small{font-size:11px}}
