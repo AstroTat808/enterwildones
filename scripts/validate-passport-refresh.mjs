@@ -346,6 +346,11 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   assert.equal(h.nodes.get('#vipDemoControls').hidden,false);
   assert.equal(h.nodes.get('#vipDemoNotice').hidden,false);
   assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-signature-open/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-preview="true"/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-drinks="Sample drink package"/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-late="Sample Late Checkout"/g)||[]).length,4);
+
   for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp('vip-seal-realm">'+realm+'</span> <span class="vip-seal-tier">VIP PASS'));
   assert.match(h.cards.innerHTML,/data-demo-master="true"/);
   assert.match(h.cards.innerHTML,/MASTER CYCLE UNLOCKED · DEMO/);
@@ -381,3 +386,26 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   assert.equal(h.nodes.get('#vipDemoWalletGrid').innerHTML,'');
 }
 console.log('Private VIP preview: four realm cards, explicitly spaced VIP seals, completed Master Cycle mock, four Wallet mockups, no credentials or mutations, real records restored, admin gate enforced.');
+
+
+// Genuine Signature display can only be derived from a paid eligible AUREVA ticket
+// and active add-ons. Zero credits are shown, not replaced with a fabricated balance.
+{
+  const fixture=clone(purchased);
+  fixture.realms[0].event.eventId='aureva-2026';
+  fixture.realms[0].entitlements[0].creditsPurchased=6;
+  fixture.realms[0].entitlements[0].creditsRemaining=0;
+  fixture.realms[0].entitlements[1].departureTime='10:00 AM HST';
+  fixture.realms[0].lateWaiverSigned=false;
+  const h=harness(fixture,'');await h.settle();
+  assert.equal((h.cards.innerHTML.match(/data-vip-signature-open/g)||[]).length,1);
+  assert.match(h.cards.innerHTML,/data-vip-preview="false"/);
+  assert.match(h.cards.innerHTML,/data-vip-drinks="0 of 6 credits remaining"/);
+  assert.match(h.cards.innerHTML,/data-vip-late="Included · agreement required"/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-vip-late="[^"]*10:00/);
+  assert.equal(h.requests.some(r=>r.method),false);
+  fixture.realms[0].entitlements[0].status='refunded';
+  h.setServer(fixture);await h.advance(1500);h.window.emit('focus');await h.settle();
+  assert.doesNotMatch(h.cards.innerHTML,/data-vip-signature-open/);
+  console.log('VIP Signature eligibility, zero-credit display, waiver protection and refund removal verified.');
+}
