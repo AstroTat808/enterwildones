@@ -19,6 +19,11 @@ export function foundingRecognition(user,record,claim){
   if(user?.status!=='active'||!legacySourceClaimMatches(user.userId,record,claim)||!legacyVerified(record))return null;
   return {founding:true,eventId:LEGACY_EVENT,checkedInAt:record.checkedInAt};
 }
+// A Wallet field may only be constructed from a verified server recognition result.
+export function walletFounding(recognition){
+  const t=Date.parse(recognition?.checkedInAt||'');
+  return recognition?.founding===true&&recognition.eventId===LEGACY_EVENT&&t>=LEGACY_START&&t<=LEGACY_END;
+}
 export function validAttendance(event,ticket,checkins,userId){
   if(!ticket||ticket.eventId!==event.eventId||ticket.userId!==userId||ticket.status!=='checked_in')return false;
   if(ticket.ticketSource!=='comp'&&!String(ticket.paymentId||'').startsWith('cs_live_'))return false;

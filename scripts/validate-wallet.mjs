@@ -4,6 +4,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import vm from 'node:vm';
 import { makeTicketToken, verifyTicketToken, makeScanToken, verifyScanToken, scanCredentialExpiresAt } from '../netlify/functions/_ticket-token.mjs';
 import { googleWalletConfig, buildGoogleObject, issueGoogleWallet } from '../netlify/functions/_google-wallet.mjs';
+import {buildPass} from '../netlify/functions/_apple-wallet.mjs';
 import { getEvent } from '../netlify/functions/_events.mjs';
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
 const event=getEvent('aureva-2026'),ticket={eventId:event.eventId,ticketId:'WLD-AUR-TKT-1234567890ABCDEF',userId:'wallet-test-user'};
@@ -31,6 +32,22 @@ process.env.WILDONES_GOOGLE_WALLET_CLASSES=JSON.stringify({[event.eventId]:'1234
 const config=googleWalletConfig(event.eventId);assert.ok(config);assert.equal(googleWalletConfig('unknown'),null);
 const credential={event,ticket,scanToken:token,expiresAt:scanCredentialExpiresAt(event.eventId)};
 const object=buildGoogleObject(config,credential);assert.equal(object.barcode.value,token);assert.equal(object.classId,config.classId);assert.equal(object.id,buildGoogleObject(config,credential).id);assert.ok(!JSON.stringify(object).includes('ticket?token='));
+const verified={founding:true,eventId:'nocturne-2026-09-06',checkedInAt:'2026-09-07T02:00:00Z'};
+const founderObject=buildGoogleObject(config,{...credential,recognition:verified});
+assert.equal(founderObject.id,object.id);assert.deepEqual(founderObject.barcode,object.barcode);
+assert.equal(founderObject.textModulesData.find(x=>x.id==='founding').header,'Founding Wild One');
+for(const recognition of [null,{...verified,eventId:'other'},{...verified,checkedInAt:'2027-01-01'},{...verified,founding:false}]){
+ assert.equal(buildGoogleObject(config,{...credential,recognition}).textModulesData.some(x=>x.id==='founding'),false);
+}
+// Fake configuration is used only to test the Apple pass JSON; no real
+// certificate, private venue or signing service is accessed.
+for(const [name,value] of Object.entries({WILDONES_APPLE_PASS_TYPE_ID:'pass.fixture',WILDONES_APPLE_TEAM_ID:'FIXTURE',WILDONES_APPLE_WWDR_CERT_PEM:'fixture',WILDONES_APPLE_PASS_CERT_PEM:'fixture',WILDONES_APPLE_PASS_KEY_PEM:'fixture',WILDONES_AUREVA_2026_VENUE_NAME:'Fixture Venue',WILDONES_AUREVA_2026_VENUE_ADDRESS:'Fixture Address'}))process.env[name]=value;
+const passArgs={eventId:event.eventId,ticketId:ticket.ticketId,guestName:'Fixture',ticketUrl:'https://example.invalid/ticket'};
+const basicPass=buildPass(passArgs),foundingPass=buildPass({...passArgs,recognition:verified});
+assert.deepEqual(basicPass.barcodes,foundingPass.barcodes);
+assert.equal(basicPass.serialNumber,foundingPass.serialNumber);
+assert.equal(foundingPass.eventTicket.headerFields.find(f=>f.key==='founding').value,'Founding Wild One');
+assert.ok(!buildPass({...passArgs,recognition:{...verified,founding:false}}).eventTicket.headerFields.some(f=>f.key==='founding'));
 function decodeJwt(jwt){const [header,payload,signature]=jwt.split('.');assert.ok(verify('RSA-SHA256',Buffer.from(header+'.'+payload),publicKey,Buffer.from(signature,'base64url')));return JSON.parse(Buffer.from(payload,'base64url').toString())}
 for(const exists of [false,true]){
  const methods=[];

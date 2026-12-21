@@ -9,6 +9,7 @@ import { json,readBody } from './_response.mjs';
 import { waiverGate } from './_waiver-evidence.mjs';
 import { makeScanToken,scanCredentialExpiresAt } from './_ticket-token.mjs';
 import { googleWalletConfig,issueGoogleWallet } from './_google-wallet.mjs';
+import { legacyFor,legacyRecognitionFor } from './_community.mjs';
 import { env } from './_env.mjs';
 import { recordWalletActivity } from './_wallet-activity.mjs';
 
@@ -34,7 +35,8 @@ export default async(req)=>{
     if(body.action==='google'){
       const config=googleWalletConfig(event.eventId);
       if(!config)return json({error:'Google Wallet is not available for this event yet.'},503);
-      const url=await issueGoogleWallet(config,{event,ticket,scanToken,expiresAt},{origin:env('WILDONES_SITE_URL','https://enterwildones.com')});
+      const recognition=await (async()=>legacyRecognitionFor(user,await legacyFor(user.userId)))().catch(()=>null);
+      const url=await issueGoogleWallet(config,{event,ticket,scanToken,expiresAt,recognition},{origin:env('WILDONES_SITE_URL','https://enterwildones.com')});
       await recordWalletActivity({kind:'google_issued',eventId:event.eventId,ticketId});
       return json({url});
     }

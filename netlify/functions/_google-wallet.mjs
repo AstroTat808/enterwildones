@@ -1,4 +1,5 @@
 import { createPrivateKey, sign, createHash } from 'node:crypto';
+import { walletFounding } from './_community-policy.mjs';
 import { env } from './_env.mjs';
 
 const TOKEN_URL='https://oauth2.googleapis.com/token';
@@ -34,13 +35,13 @@ async function accessToken(config,fetcher){
   if(typeof data.access_token!=='string'||!data.access_token)throw new Error('Google Wallet authorization unavailable');
   return data.access_token;
 }
-export function buildGoogleObject(config,{event,ticket,scanToken,expiresAt}){
+export function buildGoogleObject(config,{event,ticket,scanToken,expiresAt,recognition=null}){
   const suffix=createHash('sha256').update(event.eventId+'|'+ticket.ticketId).digest('hex').slice(0,40);
   return {id:config.issuer+'.'+suffix,classId:config.classId,state:'ACTIVE',
     ticketNumber:ticket.ticketId,hexBackgroundColor:event.theme.background,
     barcode:{type:'QR_CODE',value:scanToken,alternateText:ticket.ticketId},
     validTimeInterval:{end:{date:expiresAt}},
-    textModulesData:[{id:'entry',header:'Admission',body:'Present this QR with matching photo ID. Final admission and drink-credit balances are verified by Wild Ones staff. Open your Passport for current status.'}]
+    textModulesData:[{id:'entry',header:'Admission',body:'Present this QR with matching photo ID. Final admission and drink-credit balances are verified by Wild Ones staff. Open your Passport for current status.'},...(walletFounding(recognition)?[{id:'founding',header:'Founding Wild One',body:'Verified NOCTURNE attendance · September 6, 2026 HST. Historical recognition only; no additional admission rights.'}]:[])]
   };
 }
 export async function issueGoogleWallet(config,credential,{fetcher=fetch,origin='https://enterwildones.com'}={}){

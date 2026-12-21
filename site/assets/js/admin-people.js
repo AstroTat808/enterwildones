@@ -19,6 +19,38 @@
     }
     integrity.textContent=s.directoryEntries+' directory entries · '+s.passportEntries+' Passport display groups · '+s.sourceExceptions+' source ownership exceptions · '+s.sharedContactEntries+' entries with shared contacts. Shared contacts remain separate; linked Passport records are displayed together without transferring access.';
   }
+  function timelinePanel(r){
+    const panel=make('section',undefined,'people-detail people-timeline'),notice=make('p','Select Load activity to view the complete recorded history.'),history=make('ol',undefined,'people-timeline-list'),loadButton=make('button','Load activity');
+    notice.setAttribute('role','status');history.setAttribute('aria-label','Guest activity, newest first');loadButton.type='button';
+    panel.append(make('h3','Guest activity timeline'),notice,history,loadButton);
+    let cursor=0,snapshot=null;
+    async function fetchPage(){
+      if(cursor===null||loadButton.disabled)return;
+      loadButton.disabled=true;notice.textContent='Retrieving activity…';
+      try{
+        const response=await fetch('/admin/people',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'timeline',key:r.key,offset:cursor,...(cursor>0?{snapshot}:{})})});
+        const data=await response.json();
+        if(response.status===409){cursor=0;snapshot=null;history.replaceChildren();throw Error(data.error||'Activity changed. Reload the timeline.');}
+        if(!response.ok)throw Error(data.error||'Activity unavailable.');
+        if(!Array.isArray(data.events)||!Array.isArray(data.missing))throw Error('Invalid activity response.');
+        const warnings=[];
+        if(data.missing.length)warnings.push('Unavailable sources: '+data.missing.join(', ')+'. Missing records are not verified zeroes.');
+        if(data.exceptions)warnings.push(data.exceptions+' conflicting or invalid records withheld for review.');
+        for(const event of data.events){
+          const row=make('li'),header=make('div',undefined,'people-timeline-head');
+          header.append(tag(event.category),make('span',event.at?date(event.at):'Time not recorded','people-timeline-date'));
+          row.append(header,make('strong',event.title));
+          const details=[event.event,event.status&&'Status: '+event.status,event.mode&&'Mode: '+event.mode,event.amount&&Number.isSafeInteger(event.amount.cents)&&event.amount.currency+' '+(event.amount.cents/100).toFixed(2),Number.isSafeInteger(event.refundedCents)&&'Refunded: '+(event.refundedCents/100).toFixed(2),event.account&&'Passport: '+event.account,event.record&&'Record: '+event.record,event.source&&'Source: '+event.source].filter(Boolean);
+          row.append(make('p',details.join(' · ')));history.append(row);
+        }
+        notice.textContent=(data.total?history.children.length+' of '+data.total+' recorded events · newest first.':'No activity events in available sources.')+(warnings.length?' '+warnings.join(' '):'')+' Undated records appear last.';
+        snapshot=data.snapshot;cursor=data.nextOffset;loadButton.textContent=cursor===null?'All recorded activity shown':'Load older activity';
+      }catch(e){notice.textContent=e.message||'Activity unavailable. Retry.';loadButton.textContent='Retry activity';}
+      finally{loadButton.disabled=cursor===null;}
+    }
+    loadButton.addEventListener('click',fetchPage);
+    return panel;
+  }
   function renderRow(r,events){
     const detail=make('details',undefined,'people-record'),summary=make('summary');
     summary.append(make('span',r.name,'people-record-title'));
@@ -44,7 +76,7 @@
       body.append(section('NOCTURNE 2026 membership',[['Passport ID',m.userId],['Submission ID',m.sourceId],['Recognition',m.recognition?'Founding Wild One · Verified attendance':m.status==='revoked'?'Revoked':'Approved historical membership'],['Attendance evidence',m.attendance],['Approved at',date(m.approvedAt)],['Checked in',date(m.checkedInAt)],['Historical ticket ID',m.ticketId],['Imported at',date(m.importedAt)],['Revoked at',date(m.revokedAt)]]));
     }
     if(r.review||r.sharedContact)body.append(make('p','Original records are preserved independently. Review identity ownership in Passport Health or User Management; this directory does not merge accounts.'));
-    detail.append(body);return detail;
+    body.prepend(timelinePanel(r));detail.append(body);return detail;
   }
   async function load(at){
     if(busy)return;busy=true;previous.disabled=next.disabled=true;form.querySelector('button').disabled=true;query.disabled=filter.disabled=true;

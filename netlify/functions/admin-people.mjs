@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { verifyAdminSession } from './_admin-auth.mjs';
 import { parseCookies,sameOrigin } from './_security.mjs';
 import { adminDirectory } from './_admin-navigation.mjs';
@@ -24,12 +25,25 @@ export default async req=>{
   if(req.headers.get('origin')!==ORIGIN||!sameOrigin(req))return reply({error:'Same-origin request required.'},403);
   if(!/^application\/json\b/i.test(req.headers.get('content-type')||''))return reply({error:'JSON required.'},415);
   const body=await req.json().catch(()=>null);
-  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['query','filter','offset'].includes(k))||
-     (body.query!==undefined&&(typeof body.query!=='string'||body.query.length>200)))return reply({error:'Invalid directory request.'},400);
+  const timeline=body?.action==='timeline';
+  if(timeline&&(Object.keys(body).some(k=>!['action','key','offset','snapshot'].includes(k))||typeof body.key!=='string'||body.key.length>250||! /^(passport|request):.+$/.test(body.key)||!Number.isSafeInteger(body.offset??0)||(body.offset??0)<0||(body.offset>0&&!/^[a-f0-9]{64}$/.test(body.snapshot||''))||body.snapshot!==undefined&&typeof body.snapshot!=='string'))return reply({error:'Invalid timeline request.'},400);
+  if(!timeline&&(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['query','filter','offset'].includes(k))||
+     (body.query!==undefined&&(typeof body.query!=='string'||body.query.length>200))))return reply({error:'Invalid directory request.'},400);
   try{
-    const [people,archive,claims]=await Promise.all([directory({includeLegacy:true}),readArchive(blobStore('wildones-historical-requests')),allRecords(LEGACY_STORE,'source/')]);
+    const [people,archive,claims]=await Promise.all([directory({includeLegacy:true,includeActivity:timeline}),readArchive(blobStore('wildones-historical-requests')),allRecords(LEGACY_STORE,'source/')]);
     if(!archive)return reply({error:'Historical archive unavailable. No partial totals are shown.'},503);
     const model=buildPeopleDirectory(people,archive,claims);
+    if(timeline){
+      const entry=model.rows.find(row=>row.key===body.key);
+      if(!entry)return reply({error:'People entry not found. Refresh the directory.'},404);
+      const {loadPeopleTimeline}=await import('./_people-timeline-source.mjs');
+      const result=await loadPeopleTimeline(entry,people.activity);
+      const offset=body.offset??0;
+      const snapshot=createHash('sha256').update(JSON.stringify(result)).digest('hex');
+      if(offset>0&&body.snapshot!==snapshot)return reply({error:'Activity changed while paging. Reload the timeline to see the latest records.'},409);
+      if(offset>result.events.length)return reply({error:'Invalid timeline page.'},400);
+      return reply({...result,snapshot,events:result.events.slice(offset,offset+50),total:result.events.length,offset,nextOffset:offset+50<result.events.length?offset+50:null});
+    }
     try{return reply(pagePeople(model,body));}catch{return reply({error:'Invalid directory filter or page.'},400);}
   }catch{return reply({error:'People records could not be verified. Retry; no incomplete counts are shown.'},503);}
 };

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { LEGACY_EVENT,foundingRecognition,legacySourceClaimMatches } from '../netlify/functions/_community-policy.mjs';
+import {buildPeopleTimeline} from '../netlify/functions/_people-timeline.mjs';
+import {walletFounding} from '../netlify/functions/_community-policy.mjs';
 import { buildPeopleDirectory,pagePeople } from '../netlify/functions/_people-directory.mjs';
 import { createAdminSession } from '../netlify/functions/_admin-auth.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex'),digest='c'.repeat(64);
@@ -56,18 +58,51 @@ test('only an active owner with matching historical source claim and actual veri
     assert.equal(foundingRecognition(...attempt),null);
   }
 });
+test('timeline preserves chronological records, source ownership, verification and undated evidence without duplicate events',()=>{
+  const model=buildPeopleDirectory(directory,archive,claims),entry=model.rows.find(r=>r.key==='passport:user-0');
+  const event={eventId:'fixture-event',name:'Fixture Realm',startsAt:'2027-01-01T00:00:00Z',endsAt:'2027-01-02T00:00:00Z'};
+  const t={eventId:event.eventId,userId:'user-0',ticketId:'t-1',paymentId:'cs_live_fixture',status:'checked_in',issuedAt:'2026-12-21T00:00:00Z',checkedInAt:'2027-01-01T01:00:00Z'};
+  const rec=(id,row)=>({key:event.eventId+'/'+id,row:{eventId:event.eventId,userId:'user-0',...row}});
+  const check=rec(t.ticketId,{ticketId:t.ticketId,checkedInAt:t.checkedInAt});
+  const payment=rec(t.paymentId,{paymentId:t.paymentId,amountTotal:5500,currency:'usd',status:'paid',paidAt:'2026-12-21T00:00:00Z'});
+  const data={tickets:[rec(t.ticketId,t)],checkins:[check,check],payments:[payment,payment,
+     rec('cs_test_fixture',{paymentId:'cs_test_fixture',status:'refunded',amountTotal:100,currency:'usd',updatedAt:'2026-12-22T00:00:00Z'}),
+     rec('cs_live_wrong',{userId:'user-1',paymentId:'cs_live_wrong',status:'paid'}),
+     rec('cs_live_conflict',{paymentId:'cs_live_conflict',ticketId:'t-other',status:'paid'})],
+    applications:[rec('app-1',{applicationId:'app-1',status:'approved',createdAt:'2026-12-21T00:00:00Z',decidedAt:'2026-12-24T00:00:00Z'})],
+    invitations:[],
+    cycleAudit:[{audit_id:'1',user_id:'user-0',cycle_id:'fixture',reward_type:'admission_credit',transition:'earned',created_at:'2027-02-01T00:00:00Z'}],
+    cycleRewards:[{user_id:'user-0',cycle_id:'fixture',reward_type:'admission_credit',state:'available',earned_at:'2027-02-01T00:00:00Z'}],
+    loyalty:[{userId:'user-0',kind:'milestone',tier:'Champion',earned:Date.parse('2027-03-01T00:00:00Z'),status:'earned'}]};
+  data.tickets.push(rec('t-other',{ticketId:'t-other',userId:'user-1',status:'paid'}));
+  const {events,exceptions}=buildPeopleTimeline(entry,data,[event]);
+  assert.equal(exceptions,1);
+  assert.equal(events[0].title,'Champion milestone earned');
+  assert.equal(events.filter(e=>e.title==='Verified realm attendance').length,1);
+  assert.equal(events.filter(e=>e.title==='Verified NOCTURNE attendance').length,1);
+  assert.equal(events.filter(e=>e.title==='Purchase recorded').length,1);
+  assert.equal(events.filter(e=>e.title==='Master Cycle admission credit · earned').length,1);
+  assert.equal(events.find(e=>e.title==='Application decision'&&e.record==='app-1').at,'2026-12-24T00:00:00.000Z');
+  assert.equal(events.find(e=>e.record==='cs_test_fixture').mode,'sandbox');
+  assert.ok(events.every(e=>e.account!=='user-1'));
+  assert.ok(events.slice(events.findIndex(e=>!e.at)).every(e=>e.at===null));
+  const archiveOnly=model.rows.find(r=>r.key==='request:request-149');
+  assert.ok(buildPeopleTimeline(archiveOnly,data,[event]).events.every(e=>e.category==='Applications'));
+  assert.ok(!walletFounding(null));assert.ok(walletFounding(entry.memberships[0].recognition));
+});
 test('authenticated production People route is read-only, same-origin, private and paginated',async()=>{
   const fixture={directory,archive,claims};globalThis.__peopleTestFixture=fixture;
   const stubs={
     './_passport-health.mjs':'export const directory=async()=>globalThis.__peopleTestFixture.directory; export const allRecords=async()=>globalThis.__peopleTestFixture.claims;',
     './admin-request-archive.mjs':'export const readArchive=async()=>globalThis.__peopleTestFixture.archive;',
     './_community.mjs':'export const LEGACY_STORE="legacy";',
-    './_blob-store.mjs':'export const blobStore=()=>({});'
+    './_blob-store.mjs':'export const blobStore=()=>({});',
+    './_people-timeline-source.mjs':'export const loadPeopleTimeline=async entry=>({events:[{id:entry.key,title:"Fixture history"}],missing:[],exceptions:0});'
   };
   const hook=registerHooks({resolve(name,context,next){
     return context.parentURL?.endsWith('/admin-people.mjs')&&stubs[name]?{url:'data:text/javascript,'+encodeURIComponent(stubs[name]),shortCircuit:true}:next(name,context);
   }});
-  const {default:handler}=await import('../netlify/functions/admin-people.mjs');hook.deregister();
+  const {default:handler}=await import('../netlify/functions/admin-people.mjs');
   process.env.WILDONES_ADMIN_SESSION_SECRET='local-people-test-secret';
   globalThis.Netlify={context:{deploy:{context:'production'}}};
   const url='https://enterwildones.com/admin/people',cookie='wildones_admin='+createAdminSession();
@@ -81,7 +116,12 @@ test('authenticated production People route is read-only, same-origin, private a
   assert.match(await landing.text(),/id="peopleFilter"/);
   const result=await handler(post({filter:'founding'}));assert.equal(result.status,200);
   assert.match(result.headers.get('cache-control'),/no-store/);assert.equal((await result.json()).total,22);
+  assert.equal((await handler(post({action:'timeline',key:'passport:user-0'},{cookie:''}))).status,401);
+  assert.equal((await handler(post({action:'timeline',key:'passport:user-0'},{origin:'https://other.invalid'}))).status,403);
+  assert.equal((await handler(post({action:'timeline',key:'passport:missing'}))).status,404);
+  assert.equal((await handler(post({action:'timeline',key:'passport:user-0',offset:-1}))).status,400);
+  const activity=await handler(post({action:'timeline',key:'passport:user-0'}));assert.equal(activity.status,200);assert.equal((await activity.json()).total,1);
   fixture.archive=null;assert.equal((await handler(post({}))).status,503);
   globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await handler(post({}))).status,403);
-  delete globalThis.__peopleTestFixture;delete globalThis.Netlify;delete process.env.WILDONES_ADMIN_SESSION_SECRET;
+  hook.deregister();delete globalThis.__peopleTestFixture;delete globalThis.Netlify;delete process.env.WILDONES_ADMIN_SESSION_SECRET;
 });

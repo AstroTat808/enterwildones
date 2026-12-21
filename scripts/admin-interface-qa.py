@@ -53,6 +53,8 @@ def audit(browser_type, options, output, engine):
                 # All identities and source records here are synthetic, including a
                 # historical-only pending request and a verified founding member.
                 body=request.post_data_json or {}
+                if body.get("action")=="timeline":
+                    return fulfill(route,{"events":[{"id":"fixture-1","category":"Attendance","title":"Verified NOCTURNE attendance","at":"2026-09-07T02:00:00Z","event":"NOCTURNE 2026","status":"verified","source":"Verified import"},{"id":"fixture-2","category":"Applications","title":"Application submitted","at":None,"event":"NOCTURNE 2026","source":"Historical archive"}],"total":2,"nextOffset":None,"missing":["cycleAudit"],"exceptions":0})
                 rows=[
                     {"key":"passport:qa-person","primary":"qa-person","name":"Synthetic Founding Wild One with a long name","accounts":[{"id":"qa-person","name":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","original":"original@example.invalid","phone":"0000000001","status":"active","login":"2026-12-20T00:00:00Z","realms":["Ticket paid","","","2026 migration: verified"]}],"requests":[{"sourceId":"qa-approved","fullName":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","phone":"0000000001","status":"approved","whyNocturne":"Synthetic long historical application detail."}],"memberships":[{"userId":"qa-person","sourceId":"qa-approved","status":"founding","attendance":"verified","ticketId":"QA-TICKET-1","checkedInAt":"2026-09-07T02:00:00Z","recognition":{"founding":True}}],"review":False,"sharedContact":False},
                     {"key":"request:qa-pending","primary":None,"name":"Synthetic Pending Applicant","accounts":[],"requests":[{"sourceId":"qa-pending","fullName":"Synthetic Pending Applicant","email":"pending@example.invalid","status":"pending"}],"memberships":[],"review":False,"sharedContact":False}
@@ -114,6 +116,12 @@ def audit(browser_type, options, output, engine):
                     page.locator(".people-record summary").first.click()
                     expect(page.locator(".people-record[open]").get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
                     expect(page.get_by_text("QA-TICKET-1",exact=True)).to_be_visible()
+                    panel=page.locator(".people-record[open] .people-timeline")
+                    panel.get_by_role("button",name="Load activity").click()
+                    expect(panel.get_by_text("Verified NOCTURNE attendance",exact=True)).to_be_visible()
+                    expect(panel.get_by_text("Time not recorded",exact=True)).to_be_visible()
+                    expect(panel.get_by_text("Unavailable sources:",exact=False)).to_be_visible()
+                    expect(panel.get_by_role("button",name="All recorded activity shown")).to_be_disabled()
                     page.locator("#peopleFilterStatus").select_option("pending")
                     expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
                     expect(page.locator(".people-record summary")).to_contain_text("Synthetic Pending Applicant")
