@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
+from admin_qa_contract import SCHEMA_VERSION, VIEWPORTS, LANDSCAPE_PHONE_WIDTHS, menu_contract
 from production_visual_qa import ADMIN_APPS, REALMS, OPS, OVERVIEW, PACKAGES, READINESS, fulfill
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def audit(browser_type, options, output, engine):
     all_paths = sorted(set(paths)|set(rendered))
     results, failures = [], []
     browser = None
-    for width,height in [(320,568),(768,1024),(1440,1000)]:
+    for width,height in VIEWPORTS:
         errors=[]
         health_requests=[]
         # Every network request (including production-looking URLs) is handled locally.
@@ -96,6 +97,7 @@ def audit(browser_type, options, output, engine):
                     # Exercise every tab in the synthetic populated view.
                     for tab in page.locator("[data-tab]").all():tab.click()
                     page.locator('[data-tab="tickets"]').click()
+                # Only assign a passing contract after every interaction below has passed.
                 if path.startswith("/admin"):
                     menu=page.locator("[data-admin-directory]")
                     trigger=menu.locator(":scope > summary")
@@ -115,9 +117,28 @@ def audit(browser_type, options, output, engine):
                       return el.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-12));
                     }"""), "Lower drawer obscured by document content"
                     assert dialog.evaluate("(el) => el.matches(':modal')"), "Admin menu must use modal top layer"
+                    # The backdrop/inert page must be the actual browser modal,
+                    # not a visual overlay that lets pointer/keyboard input leak.
+                    assert page.evaluate("""() => {
+                      const active=document.activeElement;
+                      const modal=document.querySelector('[data-admin-sidebar-dialog][open]');
+                      return modal && modal.matches(':modal') && modal.contains(active);
+                    }"""), "Modal did not take keyboard focus"
+                    if width <= 600:
+                        assert box["width"] >= width-2, "Phone drawer does not fill viewport"
                     assert page.evaluate("document.documentElement.classList.contains('admin-drawer-open')"), "Page scroll not locked"
                     close=dialog.locator("[data-admin-nav-close]")
                     expect(close).to_be_focused()
+                    assert close.evaluate("""(el) => {
+                      const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+                      return b.height>=44 && b.width>=44 && el.contains(hit);
+                    }"""), "Close control obscured or too small"
+                    # Attempt to focus the underlying trigger; the native modal
+                    # must keep focus inside and prevent background interaction.
+                    trigger.evaluate("(el) => el.focus()")
+                    assert dialog.evaluate("(el) => el.contains(document.activeElement)"), "Background is not inert"
+                    if output and width in LANDSCAPE_PHONE_WIDTHS:
+                        page.screenshot(path=str(output/(path.strip("/").replace("/","-")+f"-menu-{width}x{height}.png")),animations="disabled")
                     search.fill("passport health")
                     dialog.locator('nav a[href="/admin/passport-health"]').wait_for(state="visible")
                     assert not dialog.locator('nav a[href="/admin/waivers"]').is_visible(), "Sidebar search did not hide unrelated links"
@@ -129,9 +150,38 @@ def audit(browser_type, options, output, engine):
                     assert group.get_attribute("open") is None, "Category failed to collapse"
                     group.locator(":scope > summary").click()
                     assert group.get_attribute("open") is not None, "Category failed to expand"
+                    if width in LANDSCAPE_PHONE_WIDTHS:
+                        # Rotate the viewport while the actual drawer is open.
+                        # The panel must survive the change, remain scrollable
+                        # and return to the original landscape dimensions.
+                        for rotated_width,rotated_height in [(height,width),(width,height)]:
+                            page.set_viewport_size({"width":rotated_width,"height":rotated_height})
+                            expect(dialog).to_be_visible()
+                            rotated_box=panel.bounding_box()
+                            assert rotated_box and rotated_box["y"]<=2 and rotated_box["y"]+rotated_box["height"]>=rotated_height-2, f"Drawer clipped during rotation at {rotated_width}x{rotated_height}"
+                            assert panel.evaluate("""(el) => {
+                              const b=el.getBoundingClientRect();
+                              return el.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-12));
+                            }"""), f"Drawer obscured during rotation at {rotated_width}x{rotated_height}"
+                            assert dialog.evaluate("(el) => el.matches(':modal')"), "Modal lost on rotation"
+                            assert page.evaluate("document.documentElement.classList.contains('admin-drawer-open')"), "Scroll lock lost on rotation"
                     # Expand all categories, scroll to the real last item and
                     # ensure it is actually reachable through the viewport.
                     dialog.locator("[data-admin-nav-group]").evaluate_all("(groups) => groups.forEach(g => g.open=true)")
+                    # Every declared destination must be reachable, not merely
+                    # present in the DOM. Check each link at its actual hit point
+                    # after scrolling it into the panel's visible area.
+                    unreachable=dialog.locator("nav a").evaluate_all("""(links) => {
+                      const failed=[];
+                      for (const el of links) {
+                        el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                        const b=el.getBoundingClientRect();
+                        const hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+                        if (b.width<=0 || b.height<44 || !el.contains(hit)) failed.push(el.getAttribute('href'));
+                      }
+                      return failed;
+                    }""")
+                    assert not unreachable, f"Unreachable navigation destinations: {unreachable}"
                     last=dialog.locator("nav a").last
                     last.scroll_into_view_if_needed()
                     assert last.evaluate("""(el) => {
@@ -156,9 +206,9 @@ def audit(browser_type, options, output, engine):
                         expect(trigger).to_be_focused()
                     if path=="/admin/operations" and width==320:
                         # The reported failure was on an iPhone-sized operations
-                        # screen. Include typical phones and a short landscape
-                        # viewport without changing the full route inventory.
-                        for phone_width,phone_height in [(390,844),(430,932),(844,390)]:
+                        # screen. Additionally include typical portrait phones without
+                        # duplicating the mandatory full landscape route cases.
+                        for phone_width,phone_height in [(390,844),(430,932)]:
                             page.set_viewport_size({"width":phone_width,"height":phone_height})
                             trigger.click()
                             dialog.wait_for(state="visible",timeout=4000)
@@ -215,14 +265,14 @@ def audit(browser_type, options, output, engine):
                     controls:controls.length,cramped:pairs,short:controls.filter(e=>e.getBoundingClientRect().height<40).map(e=>e.innerText),
                     missingMenu:location.pathname.startsWith('/admin')&&!document.querySelector('[aria-label="Master admin pages"]')};
                 }""")
-                row={"path":path,"width":width,**geometry,"errors":errors.copy()}
+                row={"path":path,"width":width,"height":height,"menuChecks":menu_contract(path,width),**geometry,"errors":errors.copy()}
                 if output:page.screenshot(path=str(output/(path.strip("/").replace("/","-")+"-"+str(width)+".png")),full_page=False,animations="disabled")
                 results.append(row)
                 # Main controls: visible, non-overlapping, no unhandled page errors or document overflow.
                 if row["overflow"]>2 or row["cramped"] or row["short"] or row["errors"] or row["missingMenu"]:
                     failures.append(row)
             except Exception as exc:
-                failures.append({"path":path,"width":width,"error":str(exc)})
+                failures.append({"path":path,"width":width,"height":height,"error":str(exc)})
                 # Never relabel the crashed case as passed. Restart the browser for
                 # subsequent cases to collect independent evidence rather than a cascade.
                 if browser is not None:
@@ -237,14 +287,14 @@ def audit(browser_type, options, output, engine):
             browser.close()
             browser = None
         print(f"Audited {len(all_paths)} routes at {width}px",flush=True)
-    report={"engine":engine,"sha":os.environ.get("QA_TARGET_SHA") or os.environ.get("GITHUB_SHA"),"cases":len(results),"expectedCases":len(all_paths)*3,"results":results,"failures":failures}
+    report={"schemaVersion":SCHEMA_VERSION,"engine":engine,"sha":os.environ.get("QA_TARGET_SHA") or os.environ.get("GITHUB_SHA"),"cases":len(results),"expectedCases":len(all_paths)*len(VIEWPORTS),"results":results,"failures":failures}
     if output:(output/"report.json").write_text(json.dumps(report,indent=2))
     for row in failures:
         description=f"{engine} · {row['path']} · {row['width']}px: "+json.dumps({k:v for k,v in row.items() if k not in {"path","width","controls"} and v},ensure_ascii=False)
         escaped=description[:800].replace("%","%25").replace("\r","%0D").replace("\n","%0A")
         print("::error title=Admin interface QA::ADMIN_INTERFACE_QA: "+escaped,flush=True)
     print(json.dumps({"engine":engine,"cases":len(results),"failures":failures},indent=2))
-    if failures or len(results)!=len(all_paths)*3:raise SystemExit(1)
+    if failures or len(results)!=len(all_paths)*len(VIEWPORTS):raise SystemExit(1)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
