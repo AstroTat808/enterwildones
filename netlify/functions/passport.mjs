@@ -1,3 +1,4 @@
+import {purchaseWalletCapabilities} from './_purchase-wallet.mjs';
 import {purchaseState} from './_purchase-records.mjs';
 import {receiptUrl,vipDocumentUrl,formatPurchaseMoney,formatPurchaseDate} from './_purchase-documents.mjs';
 import {wallet} from './_benefits.mjs';
@@ -54,6 +55,7 @@ export default async(req)=>{
       reference:r.ref,kind:r.kind,amount:formatPurchaseMoney(r.total,r.currency),state:r.state,
       purchasedAt:formatPurchaseDate(r.paidAt,event),url:receiptUrl(event.eventId,d.ticketId,r.ref)
     })));
+    const nativeDocumentWallet=purchaseWalletCapabilities();
     realms.push({
       event:toPublicEvent(event),
       application,
@@ -63,6 +65,7 @@ export default async(req)=>{
       ticket:ticket?{ticketId:ticket.ticketId,ticketUrl:['paid','checked_in'].includes(ticket.status)&&makeTicketToken(ticket)?`/ticket?token=${encodeURIComponent(makeTicketToken(ticket))}`:null,status:ticket.status,passType:ticket.passType||null,issuedAt:ticket.issuedAt,checkedInAt:ticket.checkedInAt,waiverSignedAt:ticket.waiverSignedAt}:null,
       vipUpgrade:aurevaVipUpgrade(event.eventId,ticket,entitlements.filter(x=>x.ticketId===ticket?.ticketId)),
       receipts,
+      nativeDocumentWallet,
       vipDocumentUrl:currentDocuments?.vip?vipDocumentUrl(event.eventId,ticket.ticketId):null,
       historicalSandboxTickets,
       entitlements:entitlements.filter(x=>x.ticketId===ticket?.ticketId).map(x=>({addonType:x.addonType,status:x.status,purchasedAt:x.purchasedAt,creditsPurchased:x.creditsPurchased??null,creditsRedeemed:x.creditsRedeemed??null,creditsRemaining:x.creditsRemaining??null,departureTime:x.departureTime??null})),

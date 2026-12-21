@@ -202,7 +202,7 @@ export async function updateDeliveryEvent(event) {
   return { status, record, shouldAlert: TERMINAL_FAILURES.has(status) || status === 'delivery_delayed' };
 }
 export async function dispatchFailureAlert({ type, record, providerId }) {
-  if (!record || record.kind === 'delivery_alert' || !getEvent(record.eventId)) return { skipped: true };
+  if (!record || ['delivery_alert','preview_test'].includes(record.kind) || !getEvent(record.eventId)) return { skipped: true };
   const to = env('WILDONES_EMAIL_ALERT_TO');
   if (!validAddress(to)) return { skipped: true, reason: 'alert_recipient_not_configured' };
   const mail = renderBrandedNoticeEmail({

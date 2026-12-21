@@ -71,5 +71,17 @@
 <div id="emailSummary" class="ops-metrics" aria-live="polite"></div>
 <div class="ops-view-head"><div><p class="eyebrow">TRANSACTIONAL DELIVERY</p><h2>Latest messages</h2></div></div>
 <p id="emailStatus" role="status"></p><div id="emailRows" class="ops-list"></div>
+<details class="panel" id="transactionalPreview">
+<summary>Transactional email preview center</summary>
+<p>Preview the exact templates in this release using synthetic records only. No guest or campaign actions. Candidate previews do not establish owner approval or campaign certification.</p>
+<div class="ops-toolbar"><label for="previewType">Template<select id="previewType"><option value="vip_confirmation">VIP confirmation</option><option value="receipt">Digital receipt</option><option value="activation">Passport activation</option><option value="sign_in">Passport sign-in</option><option value="invitation">Access invitation (preview only)</option><option value="first_light">AUREVA First Light (preview only)</option></select></label><button type="button" class="button ghost" id="previewRefresh">Load preview</button><label for="previewWidth">Display<select id="previewWidth"><option value="100%">Desktop</option><option value="390px">Mobile</option></select></label></div>
+<p id="previewStatus" role="status" aria-live="polite"></p>
+<p><strong id="previewSubject"></strong><br><span id="previewSender"></span></p>
+<div style="overflow:auto"><iframe id="previewFrame" title="Synthetic email preview" sandbox="" referrerpolicy="no-referrer" style="width:100%;max-width:100%;height:630px;border:1px solid #524734;background:#100d08;pointer-events:none"></iframe></div>
+<details><summary>Plain-text alternative</summary><pre id="previewText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
+<div id="previewTest" hidden><p id="previewRecipient"></p><label>I verified sufficient Resend free-tier headroom <input type="checkbox" id="previewHeadroom"></label><label>Type SEND OWNER PREVIEW <input id="previewConfirm" autocomplete="off" maxlength="24"></label><button type="button" id="previewSend" class="button ghost">Send one owner-only test</button></div>
+<p class="ops-help">Test sends are disabled unless specifically configured; one per HST day, no campaign, no automatic retry. API acceptance is not confirmed delivery. Review the existing delivery diagnostics above.</p>
+</details>
 <p class="ops-help">Records begin when this service is deployed. Addresses are masked and private ticket links are never displayed. Webhook failures must be investigated before email launch certification.</p></section>
-</main><script src="/assets/js/admin-email.js" defer></script></body></html>
+</main><script src="/assets/js/admin-email.js" defer></script><script src="/assets/js/transactional-preview.js" defer></script></body></html>
+

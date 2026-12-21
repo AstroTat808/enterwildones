@@ -282,3 +282,7 @@ body.passport-page #realms.passport-grid > article.passport-card .passport-purch
 }
 .passport-page .passport-vip-download{border-color:#e8c471!important;color:#ffe4a0!important}
 .passport-page .passport-doc-note{font-size:12px;line-height:1.55;color:#d8c9b6;margin:0}
+
+.passport-native-wallet-actions{display:flex;gap:.5rem;flex-wrap:wrap;grid-column:1/-1}.passport-native-wallet-actions .button{min-height:44px;max-width:100%;white-space:normal;text-align:center}
+
+.passport-purchase-documents [data-wallet-document-status]:empty{display:none}

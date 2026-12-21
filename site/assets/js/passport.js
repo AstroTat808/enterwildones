@@ -273,6 +273,30 @@
     return '<div class="passport-card-actions">'+explore+'</div>';
   }
 
+  function nativeDocumentActions(x,url){
+    if(!(x.nativeDocumentWallet?.apple||x.nativeDocumentWallet?.google)||typeof url!=='string'||!url.startsWith('/api/passport/purchase-document?'))return '';
+    const query=new URL(url,location.origin).searchParams;
+    if(!query.has('kind'))query.set('kind','receipt');
+    const route='/api/passport/purchase-wallet?'+query.toString();
+    return '<div class="passport-native-wallet-actions">'+
+      (x.nativeDocumentWallet.apple===true?'<a class="button ghost" href="'+esc(route)+'">Add to Apple Wallet</a>':'')+
+      (x.nativeDocumentWallet.google===true?'<button class="button ghost" type="button" data-google-document="'+esc(route)+'">Add to Google Wallet</button>':'')+'</div>';
+  }
+  async function saveGoogleDocument(button){
+    button.disabled=true;
+    const status=button.closest('.passport-purchase-documents')?.querySelector('[data-wallet-document-status]');
+    try{
+      const path=new URL(button.dataset.googleDocument,location.origin);
+      if(path.origin!==location.origin||path.pathname!=='/api/passport/purchase-wallet')throw Error('Invalid document.');
+      const response=await fetch(path.pathname,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(path.searchParams))});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Unable to save. Download the PDF instead.');
+      const target=new URL(data.url);
+      if(target.origin!=='https://pay.google.com'||!target.pathname.startsWith('/gp/v/save/'))throw Error('Wallet link unavailable.');
+      location.assign(target.href);
+    }catch(error){if(status)status.textContent=error.message||'Wallet unavailable. Use the PDF.';}
+    finally{button.disabled=false;}
+  }
   function render(selected='cycle'){
     selectedRealm=selected;
     window.WildOnesBrand?.set({realm:selected});
@@ -292,8 +316,8 @@
       const vipLabel=vip?'<p class="vip-credential-seal tx-meta-label"><span aria-hidden="true">✦</span> '+esc(e.name)+' VIP PASS</p>':'';
       const receipts=(Array.isArray(x.receipts)?x.receipts:[]).filter(r=>validDocumentUrl(r.url));
       const downloadButtons=(vip||receipts.length)?'<div class="passport-purchase-documents"><h3 class="tx-meta-label">MY PURCHASE DOCUMENTS</h3>'+
-        (vip?'<a class="button ghost passport-vip-download" href="'+esc(x.vipDocumentUrl)+'" download>Download gold VIP ticket (PDF)</a><p class="passport-doc-note">Entry requires the live, waiver-protected QR code in your digital ticket.</p>':'')+
-        receipts.map(r=>'<div class="passport-receipt-row"><p><strong>'+esc(r.kind==='admission'?'Admission receipt':r.kind==='vip_upgrade'?'VIP upgrade receipt':'Add-on receipt')+'</strong><span>'+esc(r.amount)+' · '+esc(r.state)+'</span><span>'+esc(r.purchasedAt)+'</span></p><a class="button ghost passport-receipt-download" href="'+esc(r.url)+'" download aria-label="'+esc('Download receipt '+r.reference)+'">Download PDF</a></div>').join('')+'</div>':'';
+        (vip?'<a class="button ghost passport-vip-download" href="'+esc(x.vipDocumentUrl)+'" download>Download gold VIP ticket (PDF)</a><p class="passport-doc-note">Entry requires the live, waiver-protected QR code in your digital ticket.</p>'+nativeDocumentActions(x,x.vipDocumentUrl):'')+
+        receipts.map(r=>'<div class="passport-receipt-row"><p><strong>'+esc(r.kind==='admission'?'Admission receipt':r.kind==='vip_upgrade'?'VIP upgrade receipt':'Add-on receipt')+'</strong><span>'+esc(r.amount)+' · '+esc(r.state)+'</span><span>'+esc(r.purchasedAt)+'</span></p><a class="button ghost passport-receipt-download" href="'+esc(r.url)+'" download aria-label="'+esc('Download receipt '+r.reference)+'">Download PDF</a>'+nativeDocumentActions(x,r.url)+'</div>').join('')+'<p data-wallet-document-status role="status" aria-live="polite"></p></div>':'';
 
       const entitlementBlock=activeEntitlements.length?'<div class="passport-entitlements"><span class="tx-meta-label">ADD-ONS</span><div class="passport-entitlement-list">'+activeEntitlements.map(a=>'<em class="tx-meta-label">'+esc(String(a.addonType).replaceAll('_',' '))+'</em>').join('')+'</div></div>':'';
       const actions=credentialActions(x,link);
@@ -306,6 +330,7 @@
     }
     q('#realms').innerHTML=realmCards.join('');
     q('#realms').querySelectorAll('[data-purchase-event]').forEach(button=>button.addEventListener('click',()=>openPurchase(button.dataset.purchaseEvent,button)));
+    q('#realms').querySelectorAll('[data-google-document]').forEach(button=>button.addEventListener('click',()=>saveGoogleDocument(button)));
     if(selected==='cycle')requestAnimationFrame(runPendingCeremonies);
   }
 
