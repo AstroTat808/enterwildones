@@ -13,6 +13,7 @@ export const ADMIN_GROUPS = [
   ]],
   ['Guest management', [
     ['/admin', 'Applications &amp; Invites'],
+    ['/admin/people', 'People'],
     ['/admin/users', 'User Management'],
     ['/admin/operations', 'Guest Operations'],
     ['/admin/passport-identity', 'Passport Identity Repair'],

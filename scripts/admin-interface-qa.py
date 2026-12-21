@@ -49,6 +49,19 @@ def audit(browser_type, options, output, engine):
                 return fulfill(route,{"assets":[{"name":name,"state":"passed","detail":"Synthetic valid PNG"} for name in ("icon.png","icon@2x.png","icon@3x.png","logo.png","logo@2x.png","logo@3x.png")]})
             if path=="/admin/interface-health" and parsed.query:
                 return fulfill(route,{"sha":"a"*40,"state":"passed","reason":"Synthetic exact-build evidence","findings":[]})
+            if path=="/admin/people" and request.method=="POST":
+                # All identities and source records here are synthetic, including a
+                # historical-only pending request and a verified founding member.
+                body=request.post_data_json or {}
+                rows=[
+                    {"key":"passport:qa-person","primary":"qa-person","name":"Synthetic Founding Wild One with a long name","accounts":[{"id":"qa-person","name":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","original":"original@example.invalid","phone":"0000000001","status":"active","login":"2026-12-20T00:00:00Z","realms":["Ticket paid","","","2026 migration: verified"]}],"requests":[{"sourceId":"qa-approved","fullName":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","phone":"0000000001","status":"approved","whyNocturne":"Synthetic long historical application detail."}],"memberships":[{"userId":"qa-person","sourceId":"qa-approved","status":"founding","attendance":"verified","ticketId":"QA-TICKET-1","checkedInAt":"2026-09-07T02:00:00Z","recognition":{"founding":True}}],"review":False,"sharedContact":False},
+                    {"key":"request:qa-pending","primary":None,"name":"Synthetic Pending Applicant","accounts":[],"requests":[{"sourceId":"qa-pending","fullName":"Synthetic Pending Applicant","email":"pending@example.invalid","status":"pending"}],"memberships":[],"review":False,"sharedContact":False}
+                ]
+                if body.get("filter")=="pending":rows=rows[1:]
+                elif body.get("filter")=="founding":rows=rows[:1]
+                query=str(body.get("query","")).lower()
+                if query:rows=[r for r in rows if query in json.dumps(r).lower()]
+                return fulfill(route,{"summary":{"applications":2,"decisions":{"approved":1,"pending":1,"declined":0,"shortlist":0},"passportRecords":1,"passportEntries":1,"directoryEntries":2,"linkedRequests":1,"archiveOnly":1,"memberships":1,"founding":1,"sourceExceptions":0,"sharedContactEntries":0},"events":["AUREVA","HALORA","SUNVEIL","NOCTURNE"],"total":len(rows),"offset":0,"rows":rows,"nextOffset":None})
             if path=="/admin/community" and parsed.query:
                 return fulfill(route,{"counts":{"imported":114,"founding":60,"campaignEligible":56},"rewards":[],"migrationEnabled":False,"communityEnabled":True,"salesOpen":False})
             if path=="/api/admin/passport-cohort":
@@ -95,6 +108,23 @@ def audit(browser_type, options, output, engine):
                 page.on("pageerror",lambda exc:errors.append(str(exc)))
                 page.goto(ORIGIN+path,wait_until="networkidle",timeout=15000)
                 page.locator("h1:visible").first.wait_for(state="visible",timeout=5000)
+                if path=="/admin/people":
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
+                    expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")
+                    page.locator(".people-record summary").first.click()
+                    expect(page.get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
+                    expect(page.get_by_text("QA-TICKET-1",exact=True)).to_be_visible()
+                    page.locator("#peopleFilterStatus").select_option("pending")
+                    expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
+                    expect(page.locator(".people-record summary")).to_contain_text("Synthetic Pending Applicant")
+                    page.locator("#peopleFilterStatus").select_option("all")
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2")
+                    page.locator("#peopleQuery").fill("qa-approved")
+                    page.locator("#peopleFilter button").click()
+                    expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
+                    page.locator("#peopleQuery").fill("")
+                    page.locator("#peopleFilter button").click()
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2")
                 if path=="/admin/operations":
                     if width in LANDSCAPE_PHONE_WIDTHS:
                         assert page.locator('.ops-toolbar').evaluate(

@@ -85,7 +85,7 @@ function harness(initial=invited){
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','legacyRecognition','legacyRecognitionDate'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
@@ -333,4 +333,21 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   assert.equal(n('newPassportPassword').value,'');assert.equal(n('confirmPassportPassword').value,'');
   n('passportSettingsBack').click();assert.equal(n('passportCredentialView').hidden,false);
   console.log('Passport settings verified: account view, email request/reset, email verification, matching password and secure enrollment.');
+}
+
+{
+  const recognized={...clone(invited),membership:null,legacyRecognition:{founding:true,eventId:'nocturne-2026-09-06',checkedInAt:'2026-09-07T02:00:00Z'}};
+  const h=harness(recognized);await h.settle();
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,false,'Historical recognition must remain visible with community access disabled.');
+  assert.match(h.nodes.get('#legacyRecognitionDate').textContent,/September 6, 2026/);
+  assert.match(h.nodes.get('#legacyRecognitionDate').textContent,/HST/);
+  const revoked={...recognized,legacyRecognition:null};
+  h.setServer(revoked);await h.advance(5000);
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,true,'A refreshed response must remove revoked recognition.');
+  assert.equal(h.nodes.get('#legacyRecognitionDate').textContent,'');
+  h.setServer(recognized);await h.advance(5000);
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,false);
+  h.nodes.get('#logout').click();await h.settle();
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,true,'Sign-out must clear recognition.');
+  console.log('Founding recognition verified independently of access gates; revocation and sign-out clear display.');
 }

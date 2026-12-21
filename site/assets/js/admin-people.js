@@ -1,0 +1,68 @@
+(() => {
+  'use strict';
+  const get=id=>document.getElementById(id);
+  const totals=get('peopleTotals'),integrity=get('peopleIntegrity'),status=get('peopleStatus'),list=get('peopleRows');
+  const form=get('peopleFilter'),query=get('peopleQuery'),filter=get('peopleFilterStatus'),previous=get('peoplePrevious'),next=get('peopleNext');
+  let offset=0,nextOffset=null,active={query:'',filter:'all'},busy=false;
+  const make=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
+  const date=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'Pacific/Honolulu'}).format(new Date(v))+' HST':'Not recorded';
+  const value=v=>v===true?'Yes':v===false?'No':v===null||v===undefined||v===''?'Not recorded':String(v);
+  const tag=(label,kind='')=>make('span',label,'people-tag '+kind);
+  const field=(dl,label,v)=>{dl.append(make('dt',label),make('dd',value(v)));};
+  const section=(title,fields)=>{const box=make('div',undefined,'people-detail'),dl=make('dl');box.append(make('h3',title),dl);for(const [label,v] of fields)field(dl,label,v);return box;};
+  const labels={sourceId:'Original submission ID',status:'Original decision',createdAt:'Submitted',reviewedAt:'Reviewed',fullName:'Full name',preferredName:'Preferred name',email:'Email',phone:'Phone',location:'Location',instagram:'Instagram',referral:'Referral',community:'Community',whyNocturne:'Reason for applying',groupNames:'Group names',conductAck:'Conduct acknowledged',selectionAck:'Selection acknowledged',privacyAck:'Privacy acknowledged',marketingOptIn:'Original marketing choice (historical only)'};
+  const decision=v=>({approved:'Approved',pending:'Pending',declined:'Declined',shortlist:'Shortlisted'})[v]||v;
+  function drawTotals(s){
+    totals.replaceChildren();
+    for(const [label,n] of [['Original requests',s.applications],['Approved',s.decisions.approved],['Pending',s.decisions.pending],['Declined',s.decisions.declined],['Shortlisted',s.decisions.shortlist],['Passport records',s.passportRecords],['Linked requests',s.linkedRequests],['Archive only',s.archiveOnly],['Imported memberships',s.memberships],['Founding Wild Ones',s.founding]]){
+      const box=make('div',undefined,'people-metric');box.append(make('span',label),make('strong',String(n)));totals.append(box);
+    }
+    integrity.textContent=s.directoryEntries+' directory entries · '+s.passportEntries+' Passport display groups · '+s.sourceExceptions+' source ownership exceptions · '+s.sharedContactEntries+' entries with shared contacts. Shared contacts remain separate; linked Passport records are displayed together without transferring access.';
+  }
+  function renderRow(r,events){
+    const detail=make('details',undefined,'people-record'),summary=make('summary');
+    summary.append(make('span',r.name,'people-record-title'));
+    const tags=make('span',undefined,'people-tags');
+    if(r.accounts.length)tags.append(tag(r.accounts.length===1?'Passport · '+r.accounts[0].status:r.accounts.length+' linked Passport records'));
+    else tags.append(tag('Archive only'));
+    for(const s of new Set(r.requests.map(a=>a.status)))tags.append(tag('NOCTURNE · '+decision(s)));
+    if(r.memberships.some(m=>m.recognition))tags.append(tag('✦ Founding Wild One','founding'));
+    if(r.memberships.some(m=>m.status==='approved-history'))tags.append(tag('Approved historical membership'));
+    if(r.memberships.some(m=>m.status==='revoked'))tags.append(tag('Revoked membership','review'));
+    if(r.review||r.sharedContact)tags.append(tag(r.review?'Source ownership review':'Shared contact · review only','review'));
+    summary.append(tags);detail.append(summary);
+    const body=make('div',undefined,'people-record-body');
+    for(const a of r.accounts){
+      const account=section('Passport identity',[['Name',a.name],['Passport ID',a.id],['Status',a.status],['Login email',a.email],['Original email',a.original],['Phone',a.phone],['Activation recorded',a.login?date(a.login):'Not recorded'],...events.map((event,i)=>[event,a.realms?.[i]||'No recorded activity'])]);
+      const link=make('a','Open full guest record');link.href='/admin/users?user='+encodeURIComponent(a.id);account.append(link);body.append(account);
+    }
+    for(const a of r.requests){
+      const fields=Object.entries(labels).map(([k,label])=>[label,['createdAt','reviewedAt'].includes(k)?date(a[k]):k==='status'?decision(a[k]):a[k]]);
+      body.append(section('Original NOCTURNE application',fields));
+    }
+    for(const m of r.memberships){
+      body.append(section('NOCTURNE 2026 membership',[['Passport ID',m.userId],['Submission ID',m.sourceId],['Recognition',m.recognition?'Founding Wild One · Verified attendance':m.status==='revoked'?'Revoked':'Approved historical membership'],['Attendance evidence',m.attendance],['Approved at',date(m.approvedAt)],['Checked in',date(m.checkedInAt)],['Historical ticket ID',m.ticketId],['Imported at',date(m.importedAt)],['Revoked at',date(m.revokedAt)]]));
+    }
+    if(r.review||r.sharedContact)body.append(make('p','Original records are preserved independently. Review identity ownership in Passport Health or User Management; this directory does not merge accounts.'));
+    detail.append(body);return detail;
+  }
+  async function load(at){
+    if(busy)return;busy=true;previous.disabled=next.disabled=true;form.querySelector('button').disabled=true;query.disabled=filter.disabled=true;
+    list.replaceChildren();totals.replaceChildren();integrity.textContent='Checking source integrity…';status.textContent='Loading verified people…';
+    try{
+      const response=await fetch('/admin/people',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({...active,offset:at})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Directory unavailable.');
+      drawTotals(data.summary);offset=data.offset;nextOffset=data.nextOffset;
+      status.textContent=data.total?data.total+' matching entries · Showing '+(offset+1)+'–'+(offset+data.rows.length):'No people match these filters.';
+      for(const row of data.rows)list.append(renderRow(row,data.events));
+      previous.disabled=offset===0;next.disabled=nextOffset===null;
+    }catch(e){status.textContent=e.message||'Directory unavailable.';integrity.textContent='Source data unavailable. No incomplete figures are displayed.';offset=0;nextOffset=null;}
+    finally{busy=false;form.querySelector('button').disabled=false;query.disabled=filter.disabled=false;}
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;active={query:query.value.trim(),filter:filter.value};load(0);});
+  filter.addEventListener('change',()=>{if(!busy){active={query:query.value.trim(),filter:filter.value};load(0);}});
+  previous.addEventListener('click',()=>load(Math.max(0,offset-25)));
+  next.addEventListener('click',()=>{if(nextOffset!==null)load(nextOffset);});
+  load(0);
+})();

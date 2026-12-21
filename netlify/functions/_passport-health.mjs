@@ -24,7 +24,7 @@ export async function allRecords(name,prefix=''){
  }
  return out;
 }
-export async function directory(){
+export async function directory({includeLegacy=false}={}){
  const [users,apps,invites,tickets,attendance,legacy,members,addresses,activated,pilot]=await Promise.all([
   allRecords(STORES.users),allRecords(STORES.applications),allRecords(STORES.invitations),allRecords(STORES.tickets),
   allRecords(STORES.checkins),allRecords(LEGACY_STORE,'member/'),allRecords('wildones-request-cohort-v1','member/'),
@@ -45,9 +45,9 @@ export async function directory(){
    }
    return [...new Set(states)].join(' · ');
   });
-  return {id,name:u.fullName||u.preferredName||'Unnamed',email:addressMap.get(id)?.email||u.email,original:u.email,status:u.status,login:activationMap.get(id)?.at||null,realms};
+  return {id,name:u.fullName||u.preferredName||'Unnamed',email:addressMap.get(id)?.email||u.email,original:u.email,phone:u.phone||'',status:u.status,login:activationMap.get(id)?.at||null,realms};
  });
- return {people:people.sort((a,b)=>a.name.localeCompare(b.name)),events:events.map(e=>e.name),primary:pilot?.id,secondary:pilot?.secondary};
+ return {people:people.sort((a,b)=>a.name.localeCompare(b.name)),events:events.map(e=>e.name),primary:pilot?.id,secondary:pilot?.secondary,...(includeLegacy?{legacy}: {})};
 }
 export async function campaignReport(){
  const s=cohort();
