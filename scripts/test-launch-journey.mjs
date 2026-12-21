@@ -26,7 +26,9 @@ test('Synthetic guest journey from CRM to Passport rewards, waiver gate, check-i
  const settings=Object.fromEntries(['ADMIN_SESSION','CHECKIN_SESSION','PASSPORT_SESSION','TICKET_ACCESS'].map(k=>['WILDONES_'+k+'_SECRET',randomUUID()]));
  const fixture=globalThis.journey={store,settings,waiver:false,gate:false,seats:0};
  globalThis.Netlify={context:{deploy:{context:'production'}}};
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('Offline rehearsal cannot use external services')});
  const mocks={
+  './admin-readiness.mjs':'export async function launchSummary(){f.reads++;return f.summary}',
   './_env.mjs':'export const env=(name,fallback="")=>f.settings[name]??fallback',
   './_blob-store.mjs':'export const blobStore=f.store',
   '@neondatabase/serverless':'export class Pool{};export const neon=()=>async()=>[]',
@@ -77,6 +79,34 @@ test('Synthetic guest journey from CRM to Passport rewards, waiver gate, check-i
  };
  assert.match(await post({action:'crm',user:id,tags:'regular',revision:'',note:'Staff-only fixture'}),/Saved privately/);
  const auth=await mod('_passport-auth'),cookie=u=>auth.passportCookie(auth.createPassportSession(u)).split(';')[0];
+ // Exercise the real protected GET, including the missing-evidence path.
+ const dashboard='/admin/users?launch=1',adminCookie='wildones_admin='+session;
+ fixture.reads=0;
+ const saved=structuredClone(db);
+ for(const viewer of ['',cookie(a)]){
+  assert.equal((await admin(request(dashboard,viewer))).status,401);
+ }
+ globalThis.Netlify.context.deploy.context='deploy-preview';
+ assert.equal((await admin(request(dashboard,adminCookie))).status,403);
+ globalThis.Netlify.context.deploy.context='production';
+ assert.equal(fixture.reads,0);
+ const unknown=await admin(request(dashboard,adminCookie));
+ assert.equal(unknown.status,200);
+ assert.match(await unknown.text(),/Release<strong>Unknown/);
+ fixture.summary={release:{ready:false,sha:'offline-fixture'},salesOpen:false,
+   gates:[{label:'Entry evidence',status:'deferred',detail:'Offline only'}],
+   operations:{decisions:{eventDay:{go:false,summary:'Evidence missing'}}}};
+ const report=await admin(request(dashboard,adminCookie));
+ assert.equal(report.status,200);
+ assert.match(report.headers.get('cache-control'),/no-store/);
+ const html=await report.text();
+ assert.match(html,/Release<strong>Pending/);
+ assert.match(html,/Entry evidence/);
+ assert.match(html,/Event admission<strong>Blocked/);
+ assert.match(html,/Passport identity/);
+ assert.doesNotMatch(html,/Fixture [AB]|@example[.]test|Staff-only fixture|cs_live_synthetic|<form\b/i);
+ assert.equal(fixture.reads,2);
+ assert.deepEqual(db,saved);
  const view=async u=>(await passport(request('/api/passport',cookie(u)))).json();
  const before=await view(a);
  assert.equal(before.loyalty.tier,'Champion');assert.ok(before.awards.some(x=>x.tier==='Champion'));
