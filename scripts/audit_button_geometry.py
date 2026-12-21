@@ -137,6 +137,37 @@ def main():
                             row["vipPreviewGeometry"]=geometry
                             if geometry["realms"]!=4 or geometry["wallets"]!=4 or geometry["scenes"]!=4 or len(geometry["gaps"])!=8 or geometry["actualProgress"]!="0 / 4" or geometry["actualLinks"] or any(v["gap"]<6 or v["verticalOverlap"]<=0 or v["clipped"] for v in geometry["gaps"]):
                                 raise AssertionError("VIP seal spacing, clipping, realm palette or non-issued mockup invariant failed: "+str(geometry))
+                            # Every demo can open and flip the display-only credential.
+                            # No QR/token, native Wallet action or real benefit can enter this dialog.
+                            signature_results=[]
+                            for control in page.locator("[data-demo-ticket] [data-vip-signature-open]").all():
+                                control.click()
+                                dialog=page.locator("dialog.vip-signature-dialog[open]")
+                                dialog.wait_for(state="visible",timeout=4000)
+                                assert dialog.locator(".vip-signature-front").get_attribute("aria-hidden")=="false"
+                                assert "VIP PASS · DEMO" in dialog.inner_text()
+                                flip=dialog.locator(".vip-signature-flip")
+                                flip.click()
+                                assert flip.get_attribute("aria-pressed")=="true"
+                                assert dialog.locator(".vip-signature-back").get_attribute("aria-hidden")=="false"
+                                assert dialog.locator(".vip-signature-front").get_attribute("aria-hidden")=="true"
+                                assert "Sample drink package" in dialog.inner_text() and "Sample Late Checkout" in dialog.inner_text()
+                                assert dialog.locator("a,form,input,.qr,[src*=token],[href*=token]").count()==0
+                                bounds=dialog.bounding_box()
+                                assert bounds and bounds["width"]<=width and bounds["x"]>=0
+                                assert flip.bounding_box()["height"]>=44
+                                assert dialog.locator(".vip-signature-rotor").evaluate("e=>getComputedStyle(e).transform")=="none"
+                                flip.click()
+                                assert flip.get_attribute("aria-pressed")=="false"
+                                page.keyboard.press("Escape")
+                                assert dialog.count()==0
+                                assert control.evaluate("e=>document.activeElement===e")
+                                signature_results.append(True)
+                            assert len(signature_results)==4
+                            assert page.locator("#cycleFraction").inner_text()=="0 / 4"
+                            assert page.locator("[data-demo-wallet-pass] [data-vip-signature-open]").count()==0
+                            row["vipSignatureFlip"]={"tested":len(signature_results),"reducedMotion":True,"actualProgressUnchanged":True}
+
                         if case.wait:
                             try:page.wait_for_selector(case.wait,state="visible",timeout=4000)
                             except Exception:row["coverageNote"]="Expected fixture state did not render; only visible controls were inspected."
@@ -173,3 +204,4 @@ def main():
     return int(len(rows)!=expected or bool(errors))
 
 if __name__=="__main__":raise SystemExit(main())
+
