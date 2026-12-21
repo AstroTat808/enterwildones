@@ -20,3 +20,9 @@ assert(css.includes('prefers-reduced-motion'),'Quiz reduced-motion support missi
 assert(netlify.includes('from = "/find-your-realm"') && netlify.includes('to = "/find-your-realm.html"'),'Quiz route missing');
 assert(home.includes('href="/find-your-realm"'),'Homepage quiz entry point missing');
 console.log('Validated optional weighted Find Your Realm quiz, shareable results, realm coverage, accessibility messaging, responsive styling and public routing.');
+
+assert.match(html,/<h1 id="resultName"><\/h1>/,'The quiz result needs a page heading after the intro is hidden');
+assert.match(css,/\.quiz-result h1\s*\{/);
+const workflow=read('.github/workflows/release-certification.yml');
+assert.ok(workflow.includes('BROWSER_MATRIX_RESULT: ${{ needs.production-browser-matrix.result }}'));
+assert.match(workflow,/if \[ "\$BROWSER_MATRIX_RESULT" != "success" \]; then[\s\S]*?exit 1/);
