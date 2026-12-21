@@ -3,7 +3,6 @@
 import { createHash, createPrivateKey } from 'node:crypto';
 import { env } from './_env.mjs';
 import { appleWalletCertificates } from './_apple-wallet.mjs';
-import { signGoogleJwt } from './_google-wallet.mjs';
 import { formatPurchaseMoney, formatPurchaseDate, receiptUrl, vipDocumentUrl } from './_purchase-documents.mjs';
 const ORIGIN='https://enterwildones.com';
 const hash=value=>createHash('sha256').update(value).digest('hex').slice(0,40);
@@ -56,6 +55,8 @@ export function buildGooglePurchaseObject(config,doc){
     linksModuleData:{uris:[{id:'pdf',uri:doc.link,description:'Current PDF (sign-in required)'},{id:'passport',uri:ORIGIN+'/passport',description:'Open Passport'}]}};
 }
 export async function issueGooglePurchasePass(config,doc,{fetcher=fetch}={}){
+  // Load the existing signing implementation only on explicit Google issuance.
+  const {signGoogleJwt}=await import('./_google-wallet.mjs');
   const now=Math.floor(Date.now()/1000),tokenUrl='https://oauth2.googleapis.com/token';
   const assertion=signGoogleJwt(config,{iss:config.email,scope:'https://www.googleapis.com/auth/wallet_object.issuer',aud:tokenUrl,iat:now,exp:now+3600});
   const auth=await fetcher(tokenUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(8000)});
