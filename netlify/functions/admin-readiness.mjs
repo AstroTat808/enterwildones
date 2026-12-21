@@ -311,6 +311,11 @@ function operationalStatus(ready, live, runbook, event) {
   };
 }
 
+export async function launchSummary(){
+  const event=await runtimeEvent(getEvent(AUREVA));
+  const {ready,runbook,live,...state}=await protectedLaunchState(event,{internal:true});
+  return {...state,operations:operationalStatus(ready,live,runbook,event)};
+}
 async function protectedLaunchState(event,{internal=false}={}){
   const report=await commissioningReport(event);
   const [release,live,runbook,archive]=await Promise.all([deployedReleaseCertification(),snapshot(event),rehearsal(event.eventId),archiveHealth()]);
@@ -327,7 +332,7 @@ async function protectedLaunchState(event,{internal=false}={}){
   const eligible=salesExceptionCandidate({event,ready,runbook,release,orderSatisfied:orderRequirementSatisfied(report),commercialTerms:exactCommercialTerms(ready.pricing,ready.inventory)});
   const salesException={approved,eligible,gateIds:pendingSalesOnlyIds(runbook.items)||[],...(approved?exception:{}),scope:'sales-only',eventAdmissionCertified:runbook.ready===true};
   const reasons=launchGateReasons({event,ready,report,release,runbook,salesException:approved?exception:null});
-  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,salesException,gates:operationFirstLightGates({event,ready,runbook,report,release,archive,salesException:approved?exception:null}),...(internal?{ready,runbook}:{})};
+  return {report,release,canOpen:reasons.length===0,salesOpen:event.ticketSalesOpen===true,reasons,rehearsalUpdatedAt:runbook.updatedAt,salesException,gates:operationFirstLightGates({event,ready,runbook,report,release,archive,salesException:approved?exception:null}),...(internal?{ready,runbook,live}:{})};
 }
 
 export default async (req) => {
