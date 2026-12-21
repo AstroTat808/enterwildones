@@ -6,6 +6,8 @@
   let widget=null,securityPromise=null,records=[],activeUserId='',pendingUnlockRealms=[],pendingMasterUnlock=false;
   const refreshInterval=5000,refreshWindow=120000,requestTimeout=15000;
   let selectedRealm='cycle',renderedSnapshot='',filterSnapshot='',member=null;
+  // Presentation only: never replace the authenticated ticket records or cycle state.
+  let vipDemoAllowed=false,vipDemoActive=false;
   const completedRealm=x=>x.cycleCompleted??x.checkedIn;
   let refreshTimer=null,refreshDeadline=0,loadPromise=null,loadController=null,loadSequence=0,lastLoadStarted=0;
   let pageActive=true,signingOut=false;
@@ -273,6 +275,26 @@
     return '<div class="passport-card-actions">'+explore+'</div>';
   }
 
+  function renderVipDemoCard(event){
+    const cls=realmClass(event.realm),meta=window.WildOnesBrand?.meta(event.realm);
+    return '<article class="passport-card" data-event-slug="'+esc(event.slug)+'" data-brand-realm="'+esc(event.realm)+'" data-passport-state="active" data-pass-type="vip" data-demo-ticket="true"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DEMO REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||event.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(event.realm))+'" alt="'+esc(window.WildOnesBrand.label(event.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(event.name)+'</h2><strong class="passport-state tx-meta-label">VIP TICKET · DEMO</strong><p class="passport-card-tagline tx-body">'+esc(event.copy.tagline)+'</p><p class="vip-credential-seal tx-meta-label"><span aria-hidden="true">✦</span> '+esc(event.name)+' VIP PASS</p><div class="passport-ticket-meta"><div><span class="tx-meta-label">ADMISSION</span><strong>VIP · Preview</strong></div><div><span class="tx-meta-label">WAIVER</span><strong>Not applicable</strong></div></div><div class="passport-entitlements"><span class="tx-meta-label">SAMPLE ADD-ONS</span><div class="passport-entitlement-list"><em class="tx-meta-label">drink package</em><em class="tx-meta-label">late stay</em></div></div><div class="passport-card-actions passport-card-actions--ticket"><button type="button" class="button" disabled>Demo ticket · Not valid for entry</button></div></article>';
+  }
+
+  function syncVipDemoControls(){
+    const controls=q('#vipDemoControls'),toggle=q('#vipDemoToggle'),notice=q('#vipDemoNotice');
+    if(!controls||!toggle||!notice)return;
+    controls.hidden=!vipDemoAllowed;
+    toggle.textContent=vipDemoActive?'Exit VIP Demo':'Preview All 4 VIP Tickets';
+    toggle.setAttribute('aria-pressed',String(vipDemoActive));
+    notice.hidden=!vipDemoActive;
+    toggle.onclick=()=>{
+      if(!vipDemoAllowed)return;
+      vipDemoActive=!vipDemoActive;
+      syncVipDemoControls();
+      render(vipDemoActive?'cycle':selectedRealm);
+    };
+  }
+
   function render(selected='cycle'){
     selectedRealm=selected;
     window.WildOnesBrand?.set({realm:selected});
@@ -280,6 +302,7 @@
     const visible=records.filter(x=>selected==='cycle'||x.event.realm===selected);
     if(!visible.length){q('#realms').innerHTML='<div class="passport-empty">No realm records are available for this view yet.</div>';return;}
     const realmCards=visible.map(x=>{
+      if(vipDemoAllowed&&vipDemoActive)return renderVipDemoCard(x.event);
       const e=x.event,state=stateInfo(x);
       const active=x.ticket&&['paid','checked_in'].includes(x.ticket.status);
       const link=active&&typeof x.ticket.ticketUrl==='string'&&x.ticket.ticketUrl.startsWith('/ticket?token=')?x.ticket.ticketUrl:e.routes.event;
@@ -300,7 +323,7 @@
     }
     q('#realms').innerHTML=realmCards.join('');
     q('#realms').querySelectorAll('[data-purchase-event]').forEach(button=>button.addEventListener('click',()=>openPurchase(button.dataset.purchaseEvent,button)));
-    if(selected==='cycle')requestAnimationFrame(runPendingCeremonies);
+    if(selected==='cycle'&&!vipDemoActive)requestAnimationFrame(runPendingCeremonies);
   }
 
   function updateWallet(d){
@@ -458,14 +481,18 @@
     const userId=String(d.user.userId||d.user.email||'wild-one');
     const newlyPurchased=userId===activeUserId&&d.realms.some(next=>next.ticket?.status==='paid'&&
       records.some(previous=>previous.event.slug===next.event.slug&&!previous.ticket));
-    const snapshot=JSON.stringify({user:d.user,benefits:d.benefits,awards:d.awards,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,legacyRecognition:d.legacyRecognition,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings});
+    const snapshot=JSON.stringify({user:d.user,benefits:d.benefits,awards:d.awards,loyalty:d.loyalty,cycle:d.cycle,realms:d.realms,membership:d.membership,legacyRecognition:d.legacyRecognition,passwordEnrollmentAvailable:d.passwordEnrollmentAvailable,passwordEnabled:d.passwordEnabled,passwordSet:d.passwordSet,emailSettings:d.emailSettings,adminVipPreviewAvailable:d.adminVipPreviewAvailable});
     const progress=d.cycle.completed+' of '+d.cycle.total+' realms completed · your cycle updates automatically';
     q('#progress').setAttribute('aria-live','polite');
     q('#progress').textContent=(newlyPurchased?'Ticket purchased. Your digital ticket is ready. ':'')+progress;
     // An unchanged response must not replace controls or disturb keyboard focus.
     if(snapshot===renderedSnapshot)return;
     const focused=focusedCredentialAction();
-    if(activeUserId&&userId!==activeUserId){selectedRealm='cycle';closeSettings(false);settingsData=null;}
+    if(activeUserId&&userId!==activeUserId){selectedRealm='cycle';closeSettings(false);settingsData=null;vipDemoActive=false;}
+    vipDemoAllowed=d.adminVipPreviewAvailable===true;
+    if(!vipDemoAllowed)vipDemoActive=false;
+    if(!activeUserId&&vipDemoAllowed&&/(?:^|[?&])vipPreview=1(?:&|$)/.test(location.search||''))vipDemoActive=true;
+    syncVipDemoControls();
     activeUserId=userId;
     records=d.realms;member=d.membership||null;
     syncSettings(d);
@@ -511,6 +538,7 @@
     if(q('#legacyRecognitionDate'))q('#legacyRecognitionDate').textContent='';
     q('#rewardWallet')?.remove();q('#passportLoyalty')?.remove();
     records=[];activeUserId='';renderedSnapshot='';filterSnapshot='';selectedRealm='cycle';
+    vipDemoActive=false;vipDemoAllowed=false;syncVipDemoControls();
     pendingUnlockRealms=[];pendingMasterUnlock=false;refreshDeadline=0;
     q('#realms').replaceChildren();q('#realmFilter').replaceChildren();
     account.hidden=true;login.hidden=false;
