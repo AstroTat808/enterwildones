@@ -100,28 +100,81 @@ def audit(browser_type, options, output, engine):
                     menu=page.locator("[data-admin-directory]")
                     trigger=menu.locator(":scope > summary")
                     trigger.click()
-                    search=menu.locator("[data-admin-nav-search]")
+                    dialog=page.locator("[data-admin-sidebar-dialog][open]")
+                    dialog.wait_for(state="visible",timeout=4000)
+                    search=dialog.locator("[data-admin-nav-search]")
                     search.wait_for(state="visible",timeout=4000)
-                    panel=menu.locator(".admin-sidebar-panel")
+                    panel=dialog.locator(".admin-sidebar-panel")
                     box=panel.bounding_box()
                     assert box and box["x"]>=-2 and box["x"]+box["width"]<=width+2, "Sidebar extends beyond viewport"
+                    assert box["y"]<=2 and box["y"]+box["height"]>=height-2, "Drawer clipped vertically by header"
+                    # Geometry alone previously passed even when Safari clipped the
+                    # panel to the masthead. Hit-test the actual visible lower panel.
+                    assert panel.evaluate("""(el) => {
+                      const b=el.getBoundingClientRect();
+                      return el.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-12));
+                    }"""), "Lower drawer obscured by document content"
+                    assert dialog.evaluate("(el) => el.matches(':modal')"), "Admin menu must use modal top layer"
+                    assert page.evaluate("document.documentElement.classList.contains('admin-drawer-open')"), "Page scroll not locked"
+                    close=dialog.locator("[data-admin-nav-close]")
+                    expect(close).to_be_focused()
                     search.fill("passport health")
-                    menu.locator('nav a[href="/admin/passport-health"]').wait_for(state="visible")
-                    assert not menu.locator('nav a[href="/admin/waivers"]').is_visible(), "Sidebar search did not hide unrelated links"
+                    dialog.locator('nav a[href="/admin/passport-health"]').wait_for(state="visible")
+                    assert not dialog.locator('nav a[href="/admin/waivers"]').is_visible(), "Sidebar search did not hide unrelated links"
                     search.fill("no-matching-page-qa")
-                    expect(menu.locator("[data-admin-nav-count]")).to_contain_text("No matching",timeout=4000)
+                    expect(dialog.locator("[data-admin-nav-count]")).to_contain_text("No matching",timeout=4000)
                     search.fill("")
-                    group=menu.locator("[data-admin-nav-group]").first
+                    group=dialog.locator("[data-admin-nav-group]").first
                     group.locator(":scope > summary").click()
                     assert group.get_attribute("open") is None, "Category failed to collapse"
                     group.locator(":scope > summary").click()
                     assert group.get_attribute("open") is not None, "Category failed to expand"
+                    # Expand all categories, scroll to the real last item and
+                    # ensure it is actually reachable through the viewport.
+                    dialog.locator("[data-admin-nav-group]").evaluate_all("(groups) => groups.forEach(g => g.open=true)")
+                    last=dialog.locator("nav a").last
+                    last.scroll_into_view_if_needed()
+                    assert last.evaluate("""(el) => {
+                      const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+                      return el.contains(hit);
+                    }"""), "Last navigation item is not reachable"
                     search.focus()
                     search.press("Escape")
+                    expect(dialog).to_have_count(0)
                     assert menu.get_attribute("open") is None, "Escape failed to close sidebar"
+                    expect(trigger).to_be_focused()
+                    assert not page.evaluate("document.documentElement.classList.contains('admin-drawer-open')"), "Scroll lock not restored"
                     trigger.click()
-                    menu.locator("[data-admin-nav-close]").click()
+                    dialog.locator("[data-admin-nav-close]").click()
+                    expect(dialog).to_have_count(0)
                     assert menu.get_attribute("open") is None, "Close failed to close sidebar"
+                    expect(trigger).to_be_focused()
+                    if width>600:
+                        trigger.click()
+                        page.mouse.click(width-10,height//2)
+                        expect(dialog).to_have_count(0)
+                        expect(trigger).to_be_focused()
+                    if path=="/admin/operations" and width==320:
+                        # The reported failure was on an iPhone-sized operations
+                        # screen. Include typical phones and a short landscape
+                        # viewport without changing the full route inventory.
+                        for phone_width,phone_height in [(390,844),(430,932),(844,390)]:
+                            page.set_viewport_size({"width":phone_width,"height":phone_height})
+                            trigger.click()
+                            dialog.wait_for(state="visible",timeout=4000)
+                            actual=dialog.locator(".admin-sidebar-panel")
+                            bounds=actual.bounding_box()
+                            assert bounds and bounds["y"]<=2 and bounds["y"]+bounds["height"]>=phone_height-2, f"Drawer clipped at {phone_width}x{phone_height}"
+                            assert actual.evaluate("""(el) => {
+                              const b=el.getBoundingClientRect();
+                              return el.contains(document.elementFromPoint(b.left+b.width/2,b.bottom-12));
+                            }"""), f"Drawer obscured at {phone_width}x{phone_height}"
+                            if output:
+                                page.screenshot(path=str(output/f"admin-operations-menu-{phone_width}x{phone_height}.png"),animations="disabled")
+                            dialog.locator("[data-admin-nav-close]").click()
+                            expect(dialog).to_have_count(0)
+                            expect(trigger).to_be_focused()
+                        page.set_viewport_size({"width":width,"height":height})
                 if path=="/admin/interface-health":
                     expect(page.locator("#health-browser")).to_have_text("Passed",timeout=15000)
                     page.locator("#health-run").click()

@@ -79,12 +79,20 @@ export const adminSidebarStyles = `
 .admin-directory[open]>summary::before { content:"×" }
 .admin-directory .admin-sidebar-panel { box-sizing:border-box; position:fixed; inset:0 auto 0 0; z-index:1100; width:min(390px,100vw); max-width:100%; overflow:auto; overscroll-behavior:contain; background:#11100f; border-right:1px solid #524734; box-shadow:12px 0 48px #0009; padding:20px clamp(14px,4vw,25px) 30px; color:#f8f0e3; text-align:left; letter-spacing:normal; text-transform:none; font:15px/1.45 system-ui,sans-serif }
 .admin-directory:not(.sidebar-enhanced) .admin-sidebar-panel { position:static; max-height:70vh; width:100%; box-shadow:none; border:0 }
+/* The enhanced drawer lives in a native modal top layer, outside filtered,
+   transformed, or clipped mastheads. Never position the trigger over it. */
+dialog.admin-sidebar-dialog { position:fixed; inset:0 auto 0 0; margin:0; padding:0; border:0; border-radius:0; width:min(390px,100%); max-width:100%; height:100vh; height:100dvh; max-height:none; overflow:hidden; background:#11100f; color:#f8f0e3; box-shadow:12px 0 48px #0009 }
+dialog.admin-sidebar-dialog:not([open]) { display:none }
+dialog.admin-sidebar-dialog::backdrop { background:rgba(0,0,0,.72) }
+dialog.admin-sidebar-dialog .admin-sidebar-panel { position:static; inset:auto; width:100%; max-width:100%; height:100%; max-height:none; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; box-shadow:none; padding:max(20px,env(safe-area-inset-top)) max(clamp(14px,4vw,25px),env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(clamp(14px,4vw,25px),env(safe-area-inset-left)) }
+html.admin-drawer-open,html.admin-drawer-open body { overflow:hidden; overscroll-behavior:none }
+@media(max-width:600px){ dialog.admin-sidebar-dialog { width:100% } dialog.admin-sidebar-dialog .admin-sidebar-panel { border-right:0 } }
 .admin-directory .admin-sidebar-panel[hidden],.admin-directory [hidden] { display:none!important }
 .admin-directory:not([open]) .admin-sidebar-panel { display:none }
 .admin-directory .admin-sidebar-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:16px; border-bottom:1px solid #42392c }
 .admin-directory .admin-sidebar-heading span { display:block; color:#e1c18d; font-size:10px; letter-spacing:.16em; font-weight:700 }
 .admin-directory .admin-sidebar-heading strong { display:block; color:#fff1d9; font:26px/1.3 Georgia,serif }
-.admin-directory .admin-sidebar-close { min-height:44px; border:1px solid #68583e; color:#e9ca91; background:#211b15; border-radius:8px; padding:8px 12px; font:600 13px/1.4 system-ui,sans-serif; cursor:pointer }
+.admin-directory .admin-sidebar-close { flex:0 0 auto; min-width:44px; min-height:44px; border:1px solid #68583e; color:#e9ca91; background:#211b15; border-radius:8px; padding:8px 12px; font:600 13px/1.4 system-ui,sans-serif; cursor:pointer }
 .admin-directory .admin-sidebar-search { padding:16px 0 4px }
 .admin-directory .admin-sidebar-search label { display:block; font-size:13px; color:#e9ca91; margin-bottom:7px }
 .admin-directory .admin-sidebar-search input { width:100%; min-width:0; min-height:44px; padding:10px 12px; background:#090908; color:#f8f0e3; border:1px solid #695b47; border-radius:8px; font:16px/1.4 system-ui,sans-serif }
