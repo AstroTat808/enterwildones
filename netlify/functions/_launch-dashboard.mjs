@@ -1,6 +1,6 @@
 // Pure view model. Only aggregate diagnostics are rendered, never raw profile data.
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const link=path=>/^\/(admin(?:\/[a-z-]+)?|bar|check-in)$/.test(path)?path:'/admin/launch';
+const link=destination=>/^\/(admin(?:\/[a-z-]+)?|bar|check-in)$/.test(destination)?destination:'/admin/launch';
 export function launchDashboard(state,crm,claims,events,generated=new Date()){
  const rows=[];
  const add=(label,status,detail,href)=>rows.push({label,status,detail,href});
