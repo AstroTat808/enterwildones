@@ -29,6 +29,17 @@ export function requiredWorkflows(changed){
 }
 function state(status,conclusion){return status!=='completed'?'pending':conclusion==='success'?'passed':conclusion==='skipped'?'skipped':'failed';}
 const sourceUrl=(run,job)=>`https://github.com/${REPOSITORY}/actions/runs/${run}${job?'/job/'+job:''}`;
+export function failureStage(steps){
+ if(!Array.isArray(steps))return 'unknown';
+ const failed=steps.filter(s=>s?.status==='completed'&&s.conclusion==='failure').map(s=>s.name);
+ if(failed.some(n=>typeof n==='string'&&/^Run actions\/checkout@v[0-9]+$/.test(n)))return 'repository-checkout';
+ if(failed.some(n=>typeof n==='string'&&/^(Run |Execute )?(Playwright|browser |responsive |synthetic admin)/i.test(n)))return 'browser-execution';
+ if(failed.some(n=>typeof n==='string'&&/^(Install dependencies|Run npm ci|Install Node dependencies)$/i.test(n)))return 'dependency-install';
+ if(failed.some(n=>typeof n==='string'&&/^(Run |Execute )?(source audit|source validation|security source audit)/i.test(n)))return 'source-validation';
+ if(failed.some(n=>typeof n==='string'&&/^(Download |Verify |Validate )?(release|QA|browser) (artifacts|evidence)/i.test(n)))return 'artifact-evidence';
+ if(failed.some(n=>typeof n==='string'&&/^Confirm (production|published) deployment/i.test(n)))return 'deployment-confirmation';
+ return 'unknown';
+}
 function record(name,status,details={}){return {name,status,...details};}
 export function evaluateRelease({sha,deployId,verifiedAt,changed,runs,checks,statuses,jobsByRun,now=Date.now()}){
  const required=requiredWorkflows(changed),rows=[],expectedCheckIds=new Set(),activeNames=new Set();
@@ -64,7 +75,7 @@ export function evaluateRelease({sha,deployId,verifiedAt,changed,runs,checks,sta
    if(result==='skipped'&&name==='Production visual QA'&&N_A.has(jobName))result='not_applicable';
    else if(result==='skipped')result='failed';
    const jobLabel=(Object.hasOwn(JOBS,name)&&JOBS[name].includes(jobName)||name==='Production visual QA'&&N_A.has(jobName))?jobName:'Additional job '+job.id;
-   rows.push(record(jobLabel,result,{workflow:workflowLabel,runId:run.id,jobId:job.id,url:sourceUrl(run.id,job.id),checkedAt:stamp(job.completed_at),...(result==='not_applicable'?{reason:'Pull-request-only job'}:{})}));
+   rows.push(record(jobLabel,result,{workflow:workflowLabel,runId:run.id,jobId:job.id,url:sourceUrl(run.id,job.id),checkedAt:stamp(job.completed_at),...(result==='failed'?{failureStage:failureStage(job.steps)}:{}),...(result==='not_applicable'?{reason:'Pull-request-only job'}:{})}));
   }
  }
  for(const name of Object.keys(PUSH_ONLY_OPTIONAL_PATHS))if(!activeNames.has(name))rows.push(record(name,'not_applicable',{reason:'No matching paths in verified merge diff'}));

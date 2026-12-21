@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseSha": "f531b10f43e5478b2764b36772ea8faea4fe252a",
   "branch": "feature/consolidated-admin-evidence-f531b10",
-  "updatedAt": "2026-12-21T02:29:29.169697+00:00",
+  "updatedAt": "2026-12-21T03:28:00Z",
   "statusRules": "No feature VERIFIED until all mandatory assertions have passing evidence on reviewed exact PR head. Local test is not PR CI. Head changes invalidate verification. Structural N/A requires explicit documented decision. Actual activation/operator signoffs independent.",
   "verifiedFeatures": 0,
   "verifiedAssertions": 0,
@@ -14,7 +14,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Unknown identity and unavailable source produce immutable daily unknown scan (no certificate); repeat alarm dedup, stale evidence source retained, synthetic unit cases pass. Full daily admin route probe coverage and PR browsers outstanding.",
-      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
+      "implementationCommit": "d41f43d5b1f4dfead12405c51dbb394ab10cc409",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
         "scripts/test-platform-evidence.mjs (8 synthetic tests passed, including unknown-identity retention and reader failures)"
@@ -53,11 +53,13 @@
       "id": 2,
       "milestone": "M2",
       "title": "Safe Fixes",
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Implement and test in assigned milestone.",
+      "nextStep": "Synthetic-only reversible derived-index safe fix and protected preview. Actual confirmation/rollback/rescan blocked by absence of verified individual MA identity; no live writes. Exact PR CI and accessibility outstanding.",
       "implementationCommit": null,
-      "localEvidence": [],
+      "localEvidence": [
+        "scripts/test-safe-fixes.mjs: 3 synthetic tests passed"
+      ],
       "prCiEvidence": [],
       "securityReview": "PENDING",
       "accessibilityReview": "PENDING",
@@ -226,11 +228,13 @@
       "id": 6,
       "milestone": "M2",
       "title": "Technical Incidents",
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
-      "nextStep": "Implement and test in assigned milestone.",
+      "nextStep": "CI observation archive, root-cause stage correlation, protected redacted dashboard, synthetic severity classifier. Lifecycle/assignment/MTTR and verified customer provider adapters still outstanding; sensitive actions blocked without named identity.",
       "implementationCommit": null,
-      "localEvidence": [],
+      "localEvidence": [
+        "scripts/test-technical-incidents.mjs: 4 synthetic tests passed"
+      ],
       "prCiEvidence": [],
       "securityReview": "PENDING",
       "accessibilityReview": "PENDING",
@@ -268,7 +272,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Stale source/time retained; known failure cannot be overwritten by passing aggregate. Live operational sources and incident integration remain unknown; browser/PR review pending.",
-      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
+      "implementationCommit": "d41f43d5b1f4dfead12405c51dbb394ab10cc409",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
         "scripts/test-platform-evidence.mjs (stale/source, failure priority)"
@@ -310,7 +314,7 @@
       "status": "IN_PROGRESS",
       "owner": "consolidated implementation",
       "nextStep": "Unknown identity records are not certificates, arbitrary evidence labels redacted, duplicate/reused evidence rejected. Live exact published source availability and full PR review pending.",
-      "implementationCommit": "95636fb753b7a6d19b5fef8b2bb1495ea387e78f",
+      "implementationCommit": "d41f43d5b1f4dfead12405c51dbb394ab10cc409",
       "localEvidence": [
         "scripts/test-platform-evidence.mjs (5 passing synthetic tests); npm run build passed",
         "scripts/test-platform-evidence.mjs (redaction, missing identity, duplicate check-run rejection)"

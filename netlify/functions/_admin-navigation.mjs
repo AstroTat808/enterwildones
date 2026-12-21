@@ -2,8 +2,6 @@
 export const ADMIN_GROUPS = [
   ['Command center', [
     ['/admin/overview', 'Master Dashboard'],
-    ['/admin/interface-health', 'Admin Interface Health'],
-    ['/admin/platform-evidence', 'Release Certificates &amp; Health Score'],
     ['/admin/financials', 'Four Realms Financials'],
     ['/admin/accounting', 'Bills &amp; Payments'],
     ['/admin/aureva-insights', 'AUREVA Sales &amp; VIP Roster'],
@@ -11,6 +9,15 @@ export const ADMIN_GROUPS = [
     ['/admin/launch', 'Launch Control'],
     ['/admin/commissioning', 'Commissioning Wizard'],
     ['/admin/launch-history', 'Launch History'],
+  ]],
+  ['System Health &amp; Certification', [
+    ['/admin/interface-health', 'Admin Interface Health'],
+    ['/admin/platform-evidence', 'Regression Evidence, Health Score &amp; Release Certificates'],
+  ]],
+  ['Incident &amp; Operational Control', [
+    ['/admin/technical-incidents', 'Technical Incidents'],
+    ['/admin/safe-fixes', 'Safe Fixes'],
+    ['/admin/rehearsal', 'Rehearsal Checklist'],
   ]],
   ['Guest management', [
     ['/admin', 'Applications &amp; Invites'],
@@ -26,7 +33,6 @@ export const ADMIN_GROUPS = [
     ['/admin/wallet', 'Wallet Activity'],
   ]],
   ['Event operations', [
-    ['/admin/rehearsal', 'Rehearsal Checklist'],
     ['/admin/rehearsal-lab', 'No-Charge Rehearsal Lab'],
     ['/admin/event-day', 'Event Day Readiness'],
     ['/admin/live', 'Live Festival Dashboard'],

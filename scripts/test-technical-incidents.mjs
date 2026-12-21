@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {digest,failureStage} from '../netlify/functions/_platform-evidence-policy.mjs';
+import {ciObservations,classifyImpact,REALMS} from '../netlify/functions/_technical-incident-policy.mjs';
+import {recordIncidentObservations,listTechnicalIncidents} from '../netlify/functions/_technical-incidents.mjs';
+import {technicalIncidentHandler} from '../netlify/functions/admin-technical-incidents.mjs';
+import {createAdminSession} from '../netlify/functions/_admin-auth.mjs';
+const now=Date.parse('2026-12-21T02:00:00Z'),realm='aureva-2026',sha='a'.repeat(40);
+const iso=t=>new Date(t).toISOString();
+const ev=(i,overrides={})=>({verified:true,realm,sourceGroup:i%2?'stripe-verified-event':'fulfillment-reconciliation',signalId:digest(['signal',i]),evidenceDigest:digest(['evidence',i]),attemptDigest:digest(['attempt',i]),outcome:'technical-failure',at:now-1000, ...overrides});
+const classify=signals=>classifyImpact({realm,signals,now});
+const rate=(total,failures)=>Array.from({length:total},(_,i)=>ev(i,{outcome:i<failures?'technical-failure':'success'}));
+test('severity boundaries are evidence-linked, independent and advisory only',()=>{
+ assert.equal(classify(rate(10,5)).severity,'S1');
+ assert.equal(classify(rate(9,5)).severity,'S3');
+ assert.equal(classify(rate(20,2)).severity,'S2');
+ assert.equal(classify(rate(20,1)).severity,'S3');
+ assert.equal(classify(rate(10,5).map(x=>({...x,sourceGroup:'stripe-verified-event'}))).severity,'S3');
+ assert.equal(classify(rate(10,5)).automaticAction,'none');
+ const faultDigest=digest('fault');
+ assert.equal(classify([ev(1,{outcome:'integrity-breach',faultDigest}),ev(2,{outcome:'integrity-breach',faultDigest})]).severity,'S1');
+ assert.equal(classify([ev(1,{outcome:'outage',faultDigest,at:now-300000}),ev(2,{outcome:'outage',faultDigest}),ev(3,{outcome:'outage',faultDigest,sourceGroup:'provider-health',at:now})]).severity,'S1');
+ assert.notEqual(classify([ev(1,{outcome:'outage',faultDigest,at:now-299999}),ev(2,{outcome:'outage',faultDigest}),ev(3,{outcome:'outage',faultDigest,sourceGroup:'provider-health',at:now})]).severity,'S1');
+ assert.equal(classify([ev(1,{outcome:'technical-failure',criticalTransaction:true}),ev(2,{outcome:'technical-failure',criticalTransaction:true})]).severity,'S2');
+ assert.equal(classify([ev(1,{outcome:'unfulfilled',paidVerified:true,paidAt:now-601000})]).severity,'S2');
+ assert.notEqual(classify([ev(1,{outcome:'unfulfilled',paidVerified:true,paidAt:now-601000,pendingExpected:true})]).severity,'S2');
+ assert.ok(REALMS.includes('halora-2027'));
+});
+test('decline, cancellation, abandonment, optional issues, stale, unverified and other-realm evidence do not trip',()=>{
+ const excluded=['normal-decline','abandoned','cancelled','optional-failure','pending'].flatMap((outcome,i)=>[ev(i,{outcome})]);
+ assert.equal(classify(excluded).severity,null);
+ assert.equal(classify(rate(10,10).map(e=>({...e,verified:false}))).severity,null);
+ assert.equal(classify(rate(10,10).map(e=>({...e,at:now-900001}))).severity,null);
+ assert.equal(classify(rate(10,10).map(e=>({...e,realm:'halora-2027'}))).severity,null);
+ assert.equal(classify(Array(100).fill(ev(1))).short.attempts,1);
+ assert.equal(classify([ev(1,{outcome:'unknown'})]).reason,'insufficient-or-ambiguous-evidence');
+});
+const makeScan=(build=sha,job=7,at=now,stage='repository-checkout')=>({sha:build,checkedAt:iso(at),release:{verifiedAt:iso(at),decision:'NO-GO',rows:[{workflow:'Release Certification',name:'Release · Payment Tests',runId:5,jobId:job,status:'failed',failureStage:stage,checkedAt:iso(at),url:'https://github.com/AstroTat808/enterwildones/actions/runs/5/job/'+job}]}});
+function memory(){let map=new Map();return {map,async setJSON(k,v,o){assert.equal(o.onlyIfNew,true);if(map.has(k))return {modified:false};map.set(k,structuredClone(v));return {modified:true};},async get(k){return structuredClone(map.get(k));},async *list({prefix}){yield {blobs:[...map.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))};}};}
+test('CI stages distinguish symptoms from root causes; duplicate jobs and recurring builds correlate',async()=>{
+ assert.equal(failureStage([{name:'Run actions/checkout@v4',status:'completed',conclusion:'failure'}]),'repository-checkout');
+ assert.equal(failureStage([{name:'secret user@example.invalid',status:'completed',conclusion:'failure'}]),'unknown');
+ const a=ciObservations(makeScan())[0];assert.equal(a.severity,'S3');assert.equal(a.criticalImpact,false);assert.equal(a.confirmedCause,false);assert.equal(a.confidence,'low');
+ const b=ciObservations(makeScan('b'.repeat(40),8,now+1000))[0];assert.equal(a.fingerprint,b.fingerprint);assert.notEqual(a.observationId,b.observationId);
+ const store=memory();await Promise.all([recordIncidentObservations(makeScan(),{store}),recordIncidentObservations(makeScan(),{store})]);
+ await recordIncidentObservations(makeScan('b'.repeat(40),8,now+1000),{store});
+ const result=await listTechnicalIncidents({store});assert.equal(result.total,1);assert.equal(result.observationCount,2);assert.equal(result.records[0].buildCount,2);assert.equal(result.records[0].recurrence,true);
+ const key=[...store.map.keys()][0];store.map.get(key).severity='S1';await assert.rejects(listTechnicalIncidents({store}),/integrity/);
+});
+test('technical dashboard denies generic bearer, unauthorized direct mutation and cross-origin access',async()=>{
+ process.env.WILDONES_ADMIN_SESSION_SECRET='local-synthetic-incidents';process.env.WILDONES_ADMIN_KEY='synthetic-generic';
+ globalThis.Netlify={context:{deploy:{context:'production'}}};let calls=0;
+ const handler=technicalIncidentHandler({read:async()=>{calls++;return {total:0,observationCount:0,size:20,records:[],coverage:'Synthetic only'};}});
+ const url='https://enterwildones.com/admin/technical-incidents',cookie='wildones_admin='+createAdminSession();
+ assert.equal((await handler(new Request(url,{headers:{authorization:'Bearer synthetic-generic'}}))).status,401);
+ assert.equal((await handler(new Request(url,{method:'POST',headers:{cookie},body:'{}'}))).status,405);
+ assert.equal((await handler(new Request('https://other.invalid/admin/technical-incidents',{headers:{cookie}}))).status,403);
+ assert.equal(calls,0);
+ const valid=await handler(new Request(url,{headers:{cookie}}));assert.equal(valid.status,200);assert.match(await valid.text(),/No automated remediation/);
+});
