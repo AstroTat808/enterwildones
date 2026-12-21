@@ -166,7 +166,24 @@ def main():
                             assert len(signature_results)==4
                             assert page.locator("#cycleFraction").inner_text()=="0 / 4"
                             assert page.locator("[data-demo-wallet-pass] [data-vip-signature-open]").count()==0
-                            row["vipSignatureFlip"]={"tested":len(signature_results),"reducedMotion":True,"actualProgressUnchanged":True}
+                            # Also exercise the motion-enabled variant. Verify the foil
+                            # is animated and the rotor actually turns, not just its text.
+                            page.emulate_media(reduced_motion="no-preference")
+                            try:
+                                page.locator("[data-demo-ticket] [data-vip-signature-open]").first.click()
+                                dialog=page.locator("dialog.vip-signature-dialog[open]")
+                                dialog.wait_for(state="visible",timeout=4000)
+                                foil=dialog.locator(".vip-signature-front .vip-ticket-foil")
+                                assert foil.evaluate("e=>getComputedStyle(e,'::before').animationName")=="vip-foil-reveal"
+                                dialog.locator(".vip-signature-flip").click()
+                                page.wait_for_timeout(700)
+                                assert dialog.locator(".vip-signature-rotor").evaluate("e=>getComputedStyle(e).transform")!="none"
+                                assert dialog.locator(".vip-signature-back").get_attribute("aria-hidden")=="false"
+                                dialog.locator(".vip-signature-close").click()
+                                assert dialog.count()==0
+                            finally:
+                                page.emulate_media(reduced_motion="reduce")
+                            row["vipSignatureFlip"]={"tested":len(signature_results),"reducedMotion":True,"animatedFoilAndRotation":True,"actualProgressUnchanged":True}
 
                         if case.wait:
                             try:page.wait_for_selector(case.wait,state="visible",timeout=4000)
