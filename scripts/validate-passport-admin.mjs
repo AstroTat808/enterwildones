@@ -23,8 +23,11 @@ if (!requestJs.includes('renderPassportSignInEmail') || !requestJs.includes('htm
   fail('Passport endpoint must send both branded HTML and text fallback.');
 const signInUrl = 'https://enterwildones.com/passport/verify?token=private-example-token';
 const signInMail = renderPassportSignInEmail({ link: signInUrl });
-for (const part of ['ENTER WILD ONES', 'Open Your Passport', '1 hour', 'enter-wild-ones-email.png', 'enter-wild-ones-1200.webp'])
+for (const part of ['alt="Enter Wild Ones — The Four Realms"', 'Open Your Passport', '1 hour', 'enter-wild-ones-email.png'])
   if (!signInMail.html.includes(part)) fail('Branded Passport email is missing: ' + part);
+const images = [...signInMail.html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)];
+if (images.length !== 1 || images[0][1] !== 'https://enterwildones.com/assets/images/brand/enter-wild-ones-email.png')
+  fail('Passport mail must use exactly one official PNG without private URL parameters.');
 if (!signInMail.html.includes('href="' + signInUrl + '"'))
   fail('Branded Passport sign-in action must use the provided one-time link.');
 if (!signInMail.text.includes(signInUrl))
