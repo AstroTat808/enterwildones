@@ -73,13 +73,14 @@ export function invitationExpiry(expiresAt, timezone = 'Pacific/Honolulu') {
   return formatted + (timezone === 'Pacific/Honolulu' ? ' HST' : '');
 }
 
-// Live-text master wordmark: no remote masthead image or reserved blank image area.
+// Real artwork for Passport; compact live text on realm messages. Fixed image dimensions limit blocked-image space.
+const MASTER_ART = 'https://enterwildones.com/assets/images/brand/enter-wild-ones-email.png';
 const PASSPORT_URL = 'https://enterwildones.com/passport';
 
 function layout({ event, preview, title, introduction, content, support }) {
   const slug = realmSlug(event);
   const palette = emailPalette(event);
-  const realmArt = slug ? ART_BASE + slug + '-1200.webp' : null;
+  const realmArt = slug ? ART_BASE + slug + '-email.png' : null;
   const brand = escapeEmailHtml(event?.name || 'Enter Wild Ones');
   const eyebrow = escapeEmailHtml(event?.copy?.eyebrow || '');
   const help = escapeEmailHtml(support || 'help@enterwildones.com');
@@ -119,12 +120,12 @@ img{-ms-interpolation-mode:bicubic}
 <table class="mail-shell" role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${palette.surface}" style="max-width:600px;width:100%;background:${palette.surface};border:1px solid ${palette.border};border-radius:14px">
 <tr><td style="padding:0;font-size:0;line-height:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse"><tr><td width="78%" height="3" bgcolor="${palette.accent}" style="height:3px;line-height:3px;font-size:1px;background:${palette.accent}">&nbsp;</td><td width="22%" height="3" bgcolor="${palette.secondary}" style="height:3px;line-height:3px;font-size:1px;background:${palette.secondary}">&nbsp;</td></tr></table></td></tr>
 <tr><td align="center" class="mail-inner" style="padding:15px 36px 13px">
-<p class="mail-wordmark" style="margin:0;color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;line-height:1.25;letter-spacing:2px">ENTER WILD ONES</p>
-<p style="margin:3px 0 0;color:${palette.label};font-size:10px;font-weight:700;line-height:1.3;letter-spacing:2.2px">THE FOUR REALMS</p>
+${realmArt ? `<p class="mail-wordmark" style="margin:0;color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;line-height:1.25;letter-spacing:2px">ENTER WILD ONES</p>
+<p style="margin:3px 0 0;color:${palette.label};font-size:10px;font-weight:700;line-height:1.3;letter-spacing:2.2px">THE FOUR REALMS</p>` : `<img class="mail-master-logo" src="${MASTER_ART}" alt="Enter Wild Ones — The Four Realms" width="252" height="70" style="display:block;margin:0 auto;width:252px;height:70px;max-width:100%;border:0;color:${palette.title};font-family:Georgia,serif;font-size:16px;line-height:1.3" />`}
 </td></tr>
 <tr><td class="mail-inner" style="padding:0 36px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="1" bgcolor="${palette.rule}" style="height:1px;line-height:1px;font-size:1px">&nbsp;</td></tr></table></td></tr>
 <tr><td align="center" class="mail-inner mail-hero" style="padding:20px 36px 20px">
-${realmArt ? `<img src="${realmArt}" alt="${brand}" width="104" height="104" style="display:block;margin:0 auto 8px;width:104px;height:104px;max-width:100%;border:0;color:${palette.link};font-size:16px;line-height:1.4" />` : ''}
+${realmArt ? `<img src="${realmArt}" alt="${brand}" width="144" height="144" style="display:block;margin:0 auto 7px;width:144px;height:144px;max-width:100%;border:0;color:${palette.link};font-size:16px;line-height:1.4" />` : ''}
 ${eyebrow ? `<p style="color:${palette.label};font-size:11px;line-height:1.6;letter-spacing:1.7px;font-weight:700;text-transform:uppercase;margin:0 0 7px">${eyebrow}</p>` : ''}
 <h1 class="mail-title" style="color:${palette.title};font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.12;font-weight:400;letter-spacing:-.6px;margin:0">${safeTitle}</h1>
 ${safeIntro ? `<p style="color:${palette.subtitle};font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.45;margin:7px 0 0">${safeIntro}</p>` : ''}
