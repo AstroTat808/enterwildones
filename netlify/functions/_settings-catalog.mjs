@@ -28,7 +28,9 @@ for (const [name,label,type] of [
   ['EMAIL_FROM','Resend sender, optionally Name <address>','sender'],
   ['APPLICATION_NOTIFY_TO','New application recipient','email'],
   ['EMAIL_ALERT_TO','Delivery alert recipient','email'],
-  ['EMAIL_AUTOMATION_ENABLED','Scheduled email delivery is protected and cannot be changed here','']
+  ['EMAIL_AUTOMATION_ENABLED','Scheduled email delivery is protected and cannot be changed here',''],
+  ['TRANSACTIONAL_PREVIEW_TEST_ENABLED','Protected owner-only preview test control; disabled unless separately approved',''],
+  ['TRANSACTIONAL_PREVIEW_TEST_RECIPIENT','Protected single independently verified owner preview recipient','']
 ]) add('Email','WILDONES_'+name,label,type,true);
 export const realms=['AUREVA_2026','HALORA_2027','SUNVEIL_2027','NOCTURNE_2027'];
 for (const realm of realms) {
@@ -74,7 +76,7 @@ for(const [name,label] of Object.entries({
   APPLE_PASS_TYPE_ID:'Apple pass identifier',APPLE_TEAM_ID:'Apple developer team',
   APPLE_PASS_KEY_PASSPHRASE:'Unlocks the pass signing key',
   GOOGLE_WALLET_ENABLED:'Enables Google Wallet issuance',
-  GOOGLE_WALLET_CLASSES:'Maps events to pass classes',GOOGLE_WALLET_ISSUER_ID:'Google Wallet issuer',
+  GOOGLE_WALLET_CLASSES:'Maps events to pass classes',GOOGLE_WALLET_DOCUMENT_CLASS:'Approved issuer-owned generic receipt and VIP reference class',GOOGLE_WALLET_ISSUER_ID:'Google Wallet issuer',
   GOOGLE_WALLET_PRIVATE_KEY:'Signs Google passes',GOOGLE_WALLET_SERVICE_EMAIL:'Identifies Google service account'
 })) add('Optional services','WILDONES_'+name,label,'',true);
 for(const format of ['PEM','BASE64']) for(const [key,label] of Object.entries({PASS_CERT:'Pass certificate',PASS_KEY:'Pass signing key',WWDR_CERT:'Apple intermediate certificate'}))
@@ -82,3 +84,4 @@ for(const format of ['PEM','BASE64']) for(const [key,label] of Object.entries({P
 for(const copy of ['PRIMARY','BACKUP']) for(const [key,label] of Object.entries({BUCKET:'Storage bucket',REGION:'Storage region',ACCOUNT_ID:'Expected owner',ACCESS_KEY_ID:'Credential identifier',SECRET_ACCESS_KEY:'Storage signing secret',SESSION_TOKEN:'Temporary credential token'}))
   add('Waiver archive','WILDONES_WORM_'+copy+'_'+key,copy+' • '+label,'',true);
 export const editable=key=>!!catalog.get(key)?.type && catalog.get(key).type!=='legacy';
+
