@@ -112,7 +112,7 @@ def audit(browser_type, options, output, engine):
                     expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
                     expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")
                     page.locator(".people-record summary").first.click()
-                    expect(page.get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
+                    expect(page.locator(".people-record[open]").get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
                     expect(page.get_by_text("QA-TICKET-1",exact=True)).to_be_visible()
                     page.locator("#peopleFilterStatus").select_option("pending")
                     expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
