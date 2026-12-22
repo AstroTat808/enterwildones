@@ -1,6 +1,6 @@
 import {SITE_ID,CANONICAL,findCandidate,netlifyReader,verifyTarget,validDeploy,validSha} from './_release-target.mjs';
 import {runtimeIdentity,runtimeConfigFingerprint,verifiedGrant,prepareGrant} from './_release-grant.mjs';
-import {anchorDigest,digest,confirmation,GRANT_WINDOW_MS,compatibilityAllowed} from './_release-grant-policy.mjs';
+import {anchorDigest,digest,confirmation,GRANT_WINDOW_MS,compatibilityAllowed,INITIAL_RELEASE_BASE} from './_release-grant-policy.mjs';
 import {salesAuthorization,runtimeSalesGates,deployedReleaseCertification} from './_sales-control.mjs';
 import {readLaunchHistoryRecord} from './_launch-history.mjs';
 import {verifiedLaunchReport} from './_final-launch-report.mjs';
@@ -18,7 +18,7 @@ async function incumbent(read,fetcher=fetch){
   const id=site?.published_deploy?.id;
   if(site?.id!==SITE_ID||!validDeploy(id))fail('INCUMBENT_ID_UNAVAILABLE');
   const d=await read('/deploys/'+id);
-  if(d.id!==id||d.site_id!==SITE_ID||d.context!=='production'||d.state!=='ready'||d.locked!==true||!validSha(d.commit_ref))fail('INCUMBENT_NOT_PINNED');
+  if(d.id!==id||d.site_id!==SITE_ID||d.context!=='production'||d.branch!=='main'||d.state!=='ready'||d.locked!==true||!validSha(d.commit_ref))fail('INCUMBENT_NOT_PINNED');
   const response=await fetcher(CANONICAL+'/api/events?eventId='+EVENT,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!response.ok||(await response.json())?.event?.ticketSalesOpen!==true)fail('INCUMBENT_NOT_VERIFIED_OPEN');
   return {deployId:id,sha:d.commit_ref};
@@ -40,7 +40,11 @@ export async function collectReleasePreflight(){
   const exact=await findCandidate(read,i.sha);
   if(exact.id!==i.deployId||(await verifyTarget(fetch,exact)).published!==false)fail('CANDIDATE_IDENTITY_CHANGED');
   const diffResponse=await fetch('https://api.github.com/repos/AstroTat808/enterwildones/compare/'+prior.sha+'...'+i.sha,{headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-release-preflight'},redirect:'error',signal:AbortSignal.timeout(10000)});
-  if(!diffResponse.ok||!compatibilityAllowed(await diffResponse.json(),prior.sha))fail('CHANGESET_COMPATIBILITY_NOT_QUALIFIED');
+  const reviewedTree=prior.sha===INITIAL_RELEASE_BASE?rawEnv('RELEASE_164_REVIEWED_TREE'):'';
+  if(prior.sha===INITIAL_RELEASE_BASE&&!validSha(reviewedTree))fail('BOOTSTRAP_INDEPENDENT_TREE_REVIEW_REQUIRED');
+  if(!diffResponse.ok||!compatibilityAllowed(await diffResponse.json(),prior.sha,{
+    deployId:prior.deployId,candidateSha:i.sha,reviewedTree
+  }))fail('CHANGESET_COMPATIBILITY_NOT_QUALIFIED');
   const auth=await salesAuthorization();
   if(!auth?.open||auth.eventId!==EVENT||auth.releaseVerified!==true)fail('LIVE_AUTHORIZATION_MISSING');
   if(prior.sha!==auth.buildSha){
@@ -64,15 +68,16 @@ export async function collectReleasePreflight(){
   // Recheck external and shared-store state after gathering evidence.
   const again=await incumbent(read);
   if(again.sha!==prior.sha||again.deployId!==prior.deployId||anchorDigest(await salesAuthorization())!==anchorDigest(auth)||runtimeConfigFingerprint()!==configDigest)fail('INCUMBENT_OR_CONFIG_CHANGED');
-  return {i,auth,prior,release,configDigest,report,watch};
+  if(reviewedTree&&rawEnv('RELEASE_164_REVIEWED_TREE')!==reviewedTree)fail('BOOTSTRAP_REVIEW_CHANGED');
+  return {i,auth,prior,release,configDigest,report,watch,reviewedTree};
 }
 export async function authorizePreparedRelease(input){
   const current=runtimeIdentity();
   if(!current||input!==confirmation(current))fail('EXACT_OWNER_CONFIRMATION_REQUIRED');
   const p=await collectReleasePreflight();
-  if(input!==confirmation(p.i))fail('CANDIDATE_IDENTITY_CHANGED');
+  if(input!==confirmation(p.i)||p.i.deployId!==current.deployId)fail('CANDIDATE_IDENTITY_CHANGED');
   const now=Date.now();
-  const grant={schema:1,eventId:EVENT,candidate:{sha:p.i.sha,deployId:p.i.deployId,configDigest:p.configDigest},incumbent:p.prior,anchor:{operationId:p.auth.operationId,buildSha:p.auth.buildSha,digest:anchorDigest(p.auth)},scope:p.auth.salesScope||'full',campaignAuthorizationInherited:false,certificateDigest:p.auth.certificateDigest,releaseEvidenceDigest:digest({release:p.release,reportGeneratedAt:p.report.generatedAt,inventory:p.report.inventory,watchStatus:p.watch?.status||null}),ownerConfirmation:input,grantedAt:new Date(now).toISOString(),publishBy:new Date(now+GRANT_WINDOW_MS).toISOString()};
+  const grant={schema:1,eventId:EVENT,candidate:{sha:p.i.sha,deployId:p.i.deployId,configDigest:p.configDigest},incumbent:p.prior,reviewedTree:p.reviewedTree||null,anchor:{operationId:p.auth.operationId,buildSha:p.auth.buildSha,digest:anchorDigest(p.auth)},scope:p.auth.salesScope||'full',campaignAuthorizationInherited:false,certificateDigest:p.auth.certificateDigest,releaseEvidenceDigest:digest({release:p.release,reportGeneratedAt:p.report.generatedAt,inventory:p.report.inventory,watchStatus:p.watch?.status||null}),ownerConfirmation:input,grantedAt:new Date(now).toISOString(),publishBy:new Date(now+GRANT_WINDOW_MS).toISOString()};
   await writeAudit({eventId:EVENT,action:'release.handoff_requested',actor:'admin',targetType:'deploy',targetId:p.i.deployId,detail:{sha:p.i.sha,incumbent:p.prior.deployId,anchor:p.auth.operationId,grantDigest:digest(grant)},strict:true});
   return prepareGrant(grant,p.auth,p.i);
 }

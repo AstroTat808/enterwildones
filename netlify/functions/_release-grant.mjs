@@ -3,7 +3,7 @@ import {blobStore} from './_blob-store.mjs';
 import {archiveEvidence,verifyEvidence} from './_worm-archive.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {identity} from './_release-target.mjs';
-import {anchorDigest,configFingerprint,digest,grantMatches,canActivate} from './_release-grant-policy.mjs';
+import {anchorDigest,configFingerprint,digest,grantMatches,canActivate,INITIAL_RELEASE_BASE} from './_release-grant-policy.mjs';
 const STORE='wildones-release-handoffs',AUTH='wildones-sales-authorization',KEY='aureva-2026/first-light';
 const store=()=>blobStore(STORE);
 const authNow=()=>blobStore(AUTH).get(KEY,{type:'json',consistency:'strong'});
@@ -27,6 +27,7 @@ export async function verifiedGrant(i){
 }
 export async function prepareGrant(grant,auth,i){
   if(i?.published!==false||!grantMatches(grant,{auth,i,config:runtimeConfigFingerprint()}))throw Error('CANDIDATE_GRANT_INVALID');
+  if(grant.incumbent?.sha===INITIAL_RELEASE_BASE&&grant.reviewedTree!==rawEnv('RELEASE_164_REVIEWED_TREE'))throw Error('BOOTSTRAP_REVIEW_CHANGED');
   const current=await authNow();
   if(anchorDigest(current)!==anchorDigest(auth))throw Error('LIVE_AUTHORIZATION_CHANGED');
   const receipt=await archiveEvidence(scope(i),grant);
@@ -57,6 +58,9 @@ export async function activeReleaseGrant(auth){
     if(!canActivate(i,grant,{auth,config,activation}))return false;
     if(anchorDigest(await authNow())!==anchorDigest(auth))return false;
     if(!activation){
+      // Review is required until first activation. Later retirement of the
+      // one-time pin must never close sales on an already activated release.
+      if(grant.incumbent?.sha===INITIAL_RELEASE_BASE&&grant.reviewedTree!==rawEnv('RELEASE_164_REVIEWED_TREE'))return false;
       const lease=await get(s,'lease/'+auth.operationId);
       if(lease?.deployId!==i.deployId||lease.grantDigest!==digest(grant)||lease.anchorDigest!==anchorDigest(auth)||Date.parse(lease.publishBy)<Date.now())return false;
       const marker={grantDigest:digest(grant),anchorDigest:anchorDigest(auth),activatedAt:new Date().toISOString()};

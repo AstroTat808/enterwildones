@@ -66,3 +66,108 @@ test('source boundaries retain shared anchor and watch, never publish or send',(
  assert.match(preflight,/EXACT_CANDIDATE_RELEASE_CERTIFICATION_PENDING/);
  assert.ok(!/\/restore|\/unlock|\/lock|sendEmail|persistSalesAuthorization\(/.test(preflight));
 });
+
+test('provider reader restricts URL and query shape before sending a credential',async()=>{
+ const site='/sites/'+SITE_ID, calls=[];
+ const read=netlifyReader('synthetic',async (url,o)=>{
+   calls.push(url);
+   assert.equal(o.cache,'no-store');
+   return Response.json(url.endsWith(site)?{id:SITE_ID,published_deploy:{id:deployId}}:row);
+ });
+ for(const path of ['/sites/another','/deploys/'+deployId,site+'/deploys?branch=dev',site+'/deploys?production=true&branch=main&state=ready&per_page=100&page=11'])
+   await assert.rejects(read(path),/INVALID_PROVIDER_PATH/);
+ assert.equal(calls.length,0);
+ await read(site);
+ await assert.rejects(read('/deploys/'+'4'.repeat(24)),/INVALID_PROVIDER_PATH/);
+ assert.equal((await read('/deploys/'+deployId)).id,deployId);
+ assert.equal(calls.length,2);
+ const other=netlifyReader('synthetic',async()=>Response.json([{...row,site_id:'foreign'}]));
+ await assert.rejects(findCandidate(other,sha),/PROVIDER_LIST_INVALID/);
+ assert.throws(()=>netlifyReader('  '),/TOKEN_MISSING/);
+});
+
+// Literal fixture kept independent of the policy digest. '+' added, '~' modified.
+const bootstrapPaths=`~.github/workflows/production-visual-qa.yml
++docs/zero-downtime-certification.md
+~netlify.toml
++netlify/edge-functions/release-candidate-isolation.ts
+~netlify/functions/_admin-navigation.mjs
+~netlify/functions/_aureva-invitation.mjs
++netlify/functions/_community-sales-status.mjs
++netlify/functions/_deployment-center.mjs
++netlify/functions/_deployment-safety.mjs
+~netlify/functions/_mail-templates.mjs
+~netlify/functions/_purchase-deferral.mjs
++netlify/functions/_release-grant-policy.mjs
++netlify/functions/_release-grant.mjs
++netlify/functions/_release-preflight.mjs
++netlify/functions/_release-target.mjs
+~netlify/functions/_sales-control.mjs
+~netlify/functions/_sales-exception.mjs
+~netlify/functions/admin-community-launch.mjs
+~netlify/functions/admin-community.mjs
++netlify/functions/admin-deployments.mjs
+~netlify/functions/admin-launch-history.mjs
++netlify/functions/admin-release-handoff.mjs
+~netlify/functions/aureva-first-order-watch.mjs
+~netlify/functions/create-addon-checkout.mjs
+~netlify/functions/create-checkout.mjs
++netlify/functions/release-identity.mjs
+~netlify/functions/stripe-webhook.mjs
+~package.json
++qualification/netlify-release-metadata/README.md
++qualification/netlify-release-metadata/extension.yaml
++qualification/netlify-release-metadata/src/endpoints/release-metadata.ts
++qualification/netlify-release-metadata/src/index.ts
++qualification/netlify-release-metadata/src/metadata.mjs
++qualification/netlify-release-metadata/test/metadata.test.mjs
+~scripts/audit_logo_integrity.py
++scripts/production-publication-guard.mjs
+~scripts/rehearse-aureva-email-journey.mjs
+~scripts/rehearse-vip-upgrades.mjs
++scripts/release-handoff-policy.mjs
++scripts/resolve-release-target.mjs
+~scripts/test-aureva-invitation.mjs
++scripts/test-community-sales-status.mjs
++scripts/test-deployment-center.mjs
++scripts/test-deployment-safety.mjs
+~scripts/test-luxury-mail.mjs
++scripts/test-production-publication-guard.mjs
++scripts/test-release-handoff-policy.mjs
++scripts/test-release-runtime-infrastructure.mjs
+~scripts/validate-branded-invites.mjs
+~scripts/validate-home-access.mjs
+~scripts/validate-launch-history.mjs
+~site/assets/css/home-regression-fixes.css
+~site/assets/css/home.css
++site/assets/images/realms/aureva-email.png
++site/assets/images/realms/halora-email.png
++site/assets/images/realms/nocturne-email.png
++site/assets/images/realms/sunveil-email.png
+~site/assets/js/admin-community.js
++site/assets/js/admin-deployments.js
+~site/assets/js/app.js`;
+test('only the exact reviewed tree on the pinned live deploy can qualify the #164 transition',()=>{
+ const base='677655901d0d2f09d6a2db72dbe0f6239b1b294b',tree='8'.repeat(40);
+ const proof={deployId:'6b292d3044752f9431586fc0',candidateSha:sha,reviewedTree:tree};
+ const diff={status:'ahead',base_commit:{sha:base},merge_base_commit:{sha:base},
+   ahead_by:1,behind_by:0,total_commits:1,commits:[{sha,commit:{tree:{sha:tree}}}],
+   files:bootstrapPaths.split('\n').map(line=>({filename:line.slice(1),status:line[0]==='+'?'added':'modified',sha:'1'.repeat(40)}))};
+ assert.equal(compatibilityAllowed(diff,base),false);
+ assert.equal(compatibilityAllowed(diff,base,proof),true);
+ for(const patch of [{deployId},{reviewedTree:''},{reviewedTree:original},{candidateSha:original}]){
+   assert.equal(compatibilityAllowed(diff,base,{...proof,...patch}),false);
+ }
+ for(const patch of [{behind_by:1},{total_commits:2},{merge_base_commit:{sha:original}},
+   {commits:[{sha,commit:{tree:{sha:original}}}]},{files:diff.files.slice(1)},
+   {files:[...diff.files,diff.files[0]]},{files:[null,...diff.files.slice(1)]}]){
+   assert.equal(compatibilityAllowed({...diff,...patch},base,proof),false);
+ }
+ for(const patch of [{filename:'netlify/functions/_payments.mjs'},{status:'removed'},{status:'added'},{previous_filename:'unexpected'}]){
+   const files=[{...diff.files[0],...patch},...diff.files.slice(1)];
+   assert.equal(compatibilityAllowed({...diff,files},base,proof),false);
+ }
+ const initial={...grant,incumbent:{sha:base,deployId:proof.deployId},reviewedTree:tree};
+ assert.equal(grantMatches(initial,observation),true);
+ assert.equal(grantMatches({...initial,reviewedTree:null},observation),false);
+});

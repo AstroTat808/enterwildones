@@ -17,12 +17,27 @@ export function selectCandidate(deploys,sha){
   return matches[0];
 }
 export function netlifyReader(token,fetcher=fetch){
-  if(!token)throw Error('NETLIFY_RELEASE_READ_TOKEN_MISSING');
+  if(typeof token!=='string'||!token.trim())throw Error('NETLIFY_RELEASE_READ_TOKEN_MISSING');
+  const site='/sites/'+SITE_ID;
+  const pages=new Set(Array.from({length:10},(_,i)=>site+'/deploys?production=true&branch=main&state=ready&per_page=100&page='+(i+1)));
+  pages.add(site+'/deploys?production=true&branch=main&per_page=20&page=1');
+  let published=null;
   return async path=>{
-    if(!/^\/(?:sites|deploys)\/[a-z0-9-]+(?:\/deploys\?[a-z0-9_=&]+)?$/.test(path))throw Error('INVALID_PROVIDER_PATH');
-    const r=await fetcher('https://api.netlify.com/api/v1'+path,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(10000)});
+    const detail=published!==null&&path==='/deploys/'+published;
+    if(path!==site&&!detail&&!pages.has(path))throw Error('INVALID_PROVIDER_PATH');
+    if(path===site)published=null;
+    const r=await fetcher('https://api.netlify.com/api/v1'+path,{method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('NETLIFY_READ_FAILED_'+r.status);
-    return r.json();
+    const data=await r.json();
+    if(path===site){
+      if(data?.id!==SITE_ID||typeof data.published_deploy?.id!=='string'||!validDeploy(data.published_deploy.id))throw Error('PROVIDER_POINTER_INVALID');
+      published=data.published_deploy.id;
+    }else if(detail){
+      if(data?.site_id!==SITE_ID||data.id!==published)throw Error('PROVIDER_DEPLOY_INVALID');
+    }else if(!Array.isArray(data)||data.some(d=>d?.site_id!==SITE_ID||d.branch!=='main'||d.context!=='production')){
+      throw Error('PROVIDER_LIST_INVALID');
+    }
+    return data;
   };
 }
 export async function findCandidate(read,sha){
