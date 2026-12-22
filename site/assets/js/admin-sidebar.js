@@ -9,6 +9,19 @@
     const count = directory.querySelector('[data-admin-nav-count]');
     const groups = Array.from(directory.querySelectorAll('[data-admin-nav-group]'));
     if (!trigger || !panel || !search || !close || !count || !groups.length) continue;
+    // A fixed child of the translucent masthead can be trapped by its
+    // containing block/stacking context (especially Safari). Native modal
+    // dialogs are painted in the browser top layer and make the page inert.
+    const dialog = document.createElement('dialog');
+    if (typeof dialog.showModal !== 'function') continue; // Native disclosure fallback.
+    dialog.className = 'admin-directory admin-sidebar-dialog sidebar-enhanced';
+    dialog.id = 'admin-sidebar-dialog-' + (document.querySelectorAll('.admin-sidebar-dialog').length + 1);
+    dialog.setAttribute('aria-label', 'Master Admin menu');
+    dialog.setAttribute('data-admin-sidebar-dialog', '');
+    document.body.append(dialog);
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', dialog.id);
+    trigger.setAttribute('aria-expanded', 'false');
     const initial = new Map(groups.map(group => [group, group.open]));
     let searching = false;
     const terms = value => String(value || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -42,31 +55,68 @@
       }
       count.textContent = matches ? matches + ' matching destinations' : 'No matching destinations. Try another search.';
     }
+    function restoreFocus() {
+      if (trigger.isConnected && trigger.getClientRects().length) trigger.focus({preventScroll:true});
+    }
     function dismiss() {
+      if (dialog.open) dialog.close();
+      directory.append(panel);
       directory.open = false;
+      trigger.setAttribute('aria-expanded', 'false');
+      document.documentElement.classList.remove('admin-drawer-open');
       search.value = '';
       reset();
-      trigger.focus();
+      restoreFocus();
+    }
+    function showDrawer() {
+      if (dialog.open) return;
+      directory.open = true;
+      dialog.append(panel);
+      try {
+        dialog.showModal();
+      } catch {
+        // Keep a usable native disclosure if modal setup fails.
+        directory.append(panel);
+        directory.classList.remove('sidebar-enhanced');
+        trigger.removeAttribute('aria-haspopup');
+        trigger.removeAttribute('aria-controls');
+        trigger.setAttribute('aria-expanded', 'true');
+        return;
+      }
+      trigger.setAttribute('aria-expanded', 'true');
+      document.documentElement.classList.add('admin-drawer-open');
+      panel.scrollTop = 0;
+      close.focus({preventScroll:true});
     }
     directory.classList.add('sidebar-enhanced');
     directory.querySelector('[data-admin-nav-enhancement]').hidden = false;
     close.hidden = false;
     search.addEventListener('input', filter);
     close.addEventListener('click', dismiss);
+    trigger.addEventListener('click', event => {
+      event.preventDefault();
+      if (dialog.open || directory.open) dismiss();
+      else showDrawer();
+    });
+    // Some assistive technology toggles the native disclosure directly.
     directory.addEventListener('toggle', () => {
-      if (!directory.open) { search.value = ''; reset(); }
+      if (directory.open && !dialog.open && directory.classList.contains('sidebar-enhanced')) showDrawer();
+      else if (!directory.open && dialog.open) dismiss();
     });
-    directory.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && directory.open) {
-        event.preventDefault();
-        dismiss();
-      }
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      dismiss();
     });
-    // Clicking outside the drawer closes it, without invoking an administrative action.
-    document.addEventListener('pointerdown', event => {
-      if (directory.open && !directory.contains(event.target)) {
-        directory.open = false; search.value = ''; reset();
-      }
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && directory.open) dismiss();
+    });
+    // Only a true backdrop hit dismisses. A click inside the panel may be
+    // a link, input, or scroll gesture and must not propagate to the page.
+    let backdropPress = false;
+    dialog.addEventListener('pointerdown', event => { backdropPress = event.target === dialog; });
+    dialog.addEventListener('click', event => {
+      if (backdropPress && event.target === dialog) dismiss();
+      backdropPress = false;
     });
   }
 })();

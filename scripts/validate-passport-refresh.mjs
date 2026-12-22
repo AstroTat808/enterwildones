@@ -23,7 +23,7 @@ purchased.realms[0].entitlements=[{addonType:'drink_package',status:'active'},{a
 // Run the actual browser entry point with a small DOM/clock adapter. Requests,
 // lifecycle events and returned account data drive the tests; no client state
 // or private functions are exported for the harness.
-function harness(initial=invited){
+function harness(initial=invited,search='?paid=true&session_id=untrusted-query'){
   let now=1_000_000,timerId=0,server=clone(initial),getOverride=null,deleteOverride=null,mutationOverride=null,reloads=0;
   const timers=new Map(),requests=[],storage=new Map(),nodes=new Map();
   const handlers=()=>({listeners:new Map(),addEventListener(type,callback){
@@ -55,6 +55,8 @@ function harness(initial=invited){
           control.textContent=action[3];control.disabled=/\bdisabled\b/.test(action[2]);
           const purchase=/data-purchase-event="([^"]+)"/.exec(action[2]);
           if(purchase)control.dataset.purchaseEvent=purchase[1];
+          const google=/data-google-document="([^"]+)"/.exec(action[2]);
+          if(google)control.dataset.googleDocument=google[1].replaceAll('&amp;','&');
           card.append(control);
         }
         const message=new Element('p');message.className='passport-purchase-message';card.append(message);
@@ -70,6 +72,7 @@ function harness(initial=invited){
         }
         if(term==='[data-event-slug]')return Boolean(this.dataset.eventSlug);
         if(term==='[data-purchase-event]')return Boolean(this.dataset.purchaseEvent);
+        if(term==='[data-google-document]')return Boolean(this.dataset.googleDocument);
         if(term==='button')return this.tagName==='BUTTON';
         return term.startsWith('.')&&this.classList.contains(term.slice(1));
       });
@@ -85,7 +88,7 @@ function harness(initial=invited){
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
@@ -93,7 +96,7 @@ function harness(initial=invited){
     body:new Element('body'),head:new Element('head')};
   document.activeElement=document.body;
   const navigations=[];
-  const location={search:'?paid=true&session_id=untrusted-query',assign(url){navigations.push(url);},reload(){reloads++;}};
+  const location={search,origin:'https://enterwildones.com',assign(url){navigations.push(url);},reload(){reloads++;}};
   const window={...handlers(),location,
     WildOnesBrand:{meta:()=>({roman:'I',sub:'LIGHT'}),asset:()=>'/test.svg',label:()=> 'Test realm',set(){}},
     turnstile:{render:()=>0,getResponse:()=> 'test-token',reset(){}}};
@@ -101,7 +104,7 @@ function harness(initial=invited){
   const fetch=async(url,options={})=>{
     requests.push({url,...options});
     if(url==='/api/passport/config')return response({turnstileSiteKey:'test-sitekey',passwordEnabled:server.passwordEnabled===true});
-    if(['/api/passport/change-email','/api/passport/password','/api/passport/request'].includes(url)){
+    if(['/api/passport/change-email','/api/passport/password','/api/passport/request','/api/passport/purchase-wallet'].includes(url)){
       assert.equal(options.method,'POST');assert.equal(options.credentials,'same-origin');
       return mutationOverride?mutationOverride(url,JSON.parse(options.body)):response({error:'Unconfigured test mutation'},503);
     }
@@ -123,7 +126,7 @@ function harness(initial=invited){
     }
     assert.fail('Client scheduled an unbounded timer loop.');
   };
-  runInNewContext(client,{window,document,location,fetch,AbortController,Promise,console,
+  runInNewContext(client,{window,document,location,fetch,AbortController,Promise,URL,console,
     Date:class extends Date{static now(){return now;}},
     localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
     sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
@@ -334,3 +337,100 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   n('passportSettingsBack').click();assert.equal(n('passportCredentialView').hidden,false);
   console.log('Passport settings verified: account view, email request/reset, email verification, matching password and secure enrollment.');
 }
+
+{
+  const fixture=clone(purchased);
+  fixture.adminVipPreviewAvailable=true;
+  fixture.cycle={completed:0,total:4,complete:false};
+  for(const [slug,realm,name] of [['sunveil','fire','SUNVEIL'],['nocturne','night','NOCTURNE']]){
+    fixture.realms.push({event:{slug,realm,name,copy:{tagline:'Sample realm'},routes:{event:'/events/'+slug}},ticket:null,entitlements:[],checkedIn:false});
+  }
+  const h=harness(fixture,'?vipPreview=1');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,false);
+  assert.equal(h.nodes.get('#vipDemoNotice').hidden,false);
+  assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
+  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp(realm+' VIP PASS'));
+  assert.doesNotMatch(h.cards.innerHTML,/signed-test-ticket|data-purchase-event|Open Digital Ticket/);
+  assert.equal(h.nodes.get('#cycleFraction').textContent,'0 / 4');
+  assert.equal(h.requests.some(r=>r.method),false);
+  h.nodes.get('#vipDemoToggle').click();
+  assert.equal(h.nodes.get('#vipDemoNotice').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.match(h.cards.innerHTML,/Open Digital Ticket/);
+  assert.match(h.cards.innerHTML,/signed-test-ticket/);
+  h.nodes.get('#vipDemoToggle').click();
+  assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
+  h.setServer({...fixture,adminVipPreviewAvailable:false});
+  await h.advance(1500);h.window.emit('focus');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+}
+{
+  const h=harness(invited,'?vipPreview=1');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|VIP TICKET · DEMO/);
+}
+console.log('Private VIP preview: all four cards, no credentials or mutations, real records restored, admin gate enforced.');
+
+// Keep legacy approved VIP artwork for current AUREVA holders, but never
+// expose a purchase PDF until the server supplies a verified document URL.
+{
+  const fixture=clone(purchased);
+  const realm=fixture.realms[0];realm.event.eventId='aureva-2026';
+  const h=harness(fixture);await h.settle();
+  assert.match(h.cards.innerHTML,/AUREVA VIP PASS/);
+  assert.match(h.cards.innerHTML,/data-pass-type="vip"/);
+  assert.doesNotMatch(h.cards.innerHTML,/Download gold VIP ticket|MY PURCHASE DOCUMENTS/);
+  realm.vipDocumentUrl='/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&kind=vip';
+  realm.receipts=[{kind:'admission',amount:'$155.00',state:'Paid',purchasedAt:'Dec 20, 2026',reference:'WO-AUR-TEST',url:'/api/passport/purchase-document?receipt=WO-AUR-TEST'}];
+  const withDocs=harness(fixture);await withDocs.settle();
+  assert.match(withDocs.cards.innerHTML,/Download gold VIP ticket/);
+  assert.match(withDocs.cards.innerHTML,/Download PDF/);
+  realm.entitlements[1].status='refunded';realm.vipDocumentUrl=null;
+  realm.receipts[0].state='Partially refunded';
+  const refunded=harness(fixture);await refunded.settle();
+  assert.doesNotMatch(refunded.cards.innerHTML,/AUREVA VIP PASS|Download gold VIP ticket/);
+  assert.match(refunded.cards.innerHTML,/Partially refunded/);
+  assert.match(refunded.cards.innerHTML,/Download PDF/);
+}
+console.log('Approved VIP presentation preserved; private document link eligibility remains independently enforced.');
+
+// Native document controls depend on authoritative links and advertised provider
+// readiness; the isolated admin demonstration cannot offer a real Wallet pass.
+{
+  const fixture=clone(purchased);
+  fixture.adminVipPreviewAvailable=true;
+  const realm=fixture.realms[0];realm.event.eventId='aureva-2026';
+  realm.nativeDocumentWallet={apple:true,google:true};
+  const withoutDocs=harness(fixture);await withoutDocs.settle();
+  assert.match(withoutDocs.cards.innerHTML,/AUREVA VIP PASS/);
+  assert.doesNotMatch(withoutDocs.cards.innerHTML,/Add to Apple Wallet|Add to Google Wallet|Download gold VIP ticket/);
+  realm.vipDocumentUrl='/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&kind=vip';
+  realm.receipts=[{kind:'admission',amount:'$155.00',state:'Paid',reference:'WO-AUR-TEST',url:'/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&receipt=WO-AUR-TEST'}];
+  const h=harness(fixture);await h.settle();
+  assert.equal((h.cards.innerHTML.match(/Add to Apple Wallet/g)||[]).length,2);
+  assert.equal((h.cards.innerHTML.match(/Add to Google Wallet/g)||[]).length,2);
+  const control=h.cards.querySelector('[data-google-document]');
+  h.setMutation((url,body)=>{
+    assert.equal(url,'/api/passport/purchase-wallet');
+    assert.deepEqual(body,{eventId:'aureva-2026',ticketId:'WLD-AUR-TEST',kind:'vip'});
+    return h.response({url:'https://pay.google.com/gp/v/save/synthetic'});
+  });
+  control.click();await h.settle();
+  assert.deepEqual(h.navigations,['https://pay.google.com/gp/v/save/synthetic']);
+  assert.equal(control.disabled,false);
+  h.setMutation(()=>h.response({url:'https://attacker.example.invalid/gp/v/save/synthetic'}));
+  control.click();await h.settle();
+  assert.equal(h.navigations.length,1,'Untrusted provider link must not navigate.');
+  h.nodes.get('#vipDemoToggle').click();
+  assert.doesNotMatch(h.cards.innerHTML,/Add to Apple Wallet|Add to Google Wallet|Download PDF|signed-test-ticket/);
+  realm.vipDocumentUrl=null;realm.entitlements[1].status='refunded';
+  const refunded=harness(fixture);await refunded.settle();
+  assert.equal((refunded.cards.innerHTML.match(/Add to Apple Wallet/g)||[]).length,1);
+  assert.doesNotMatch(refunded.cards.innerHTML,/Download gold VIP ticket/);
+  realm.nativeDocumentWallet={apple:false,google:false};
+  const fallback=harness(fixture);await fallback.settle();
+  assert.match(fallback.cards.innerHTML,/Download PDF/);
+  assert.doesNotMatch(fallback.cards.innerHTML,/Add to Apple Wallet|Add to Google Wallet/);
+}
+console.log('Native document Wallet controls preserve VIP link gating, demo isolation, refund state and safe PDF fallback.');
