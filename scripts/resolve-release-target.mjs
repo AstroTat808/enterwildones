@@ -1,15 +1,34 @@
 import {appendFile} from 'node:fs/promises';
 import {findCandidate,netlifyReader,verifyTarget} from '../netlify/functions/_release-target.mjs';
-const read=netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN);
-const until=Date.now()+8*60*1000;
-let result;
-do{
-  try{result=await verifyTarget(fetch,await findCandidate(read,process.env.GITHUB_SHA));break;}
-  catch(e){
-    if(!['EXACT_DEPLOY_NOT_READY','EXACT_RUNTIME_IDENTITY_UNAVAILABLE'].includes(e.message)||Date.now()>=until)throw e;
-    await new Promise(r=>setTimeout(r,15000));
-  }
-}while(Date.now()<until);
-if(!result)throw Error('EXACT_DEPLOY_NOT_READY');
-await appendFile(process.env.GITHUB_OUTPUT,'base_url='+result.base+'\ndeploy_id='+result.deployId+'\n');
-console.log('Verified exact production-context artifact',result.deployId,result.sha);
+if(process.argv[2]==='--observe'){
+  // Separate mode deliberately never sets the production resolver outputs.
+  const {nativeObservation}=await import('../netlify/functions/_deployment-center.mjs');
+  const result=await nativeObservation(process.env.REVISION,process.env.GH_TOKEN);
+  const summary=[
+    '## Enter Wild Ones · read-only deployment checks',
+    'Commit `'+result.sha+'`','',
+    '| Observation | Result |','| --- | --- |',
+    '| Netlify GitHub App rules | '+result.app.status+' |',
+    '| Linked deployment | '+(result.app.deployId||'unverified')+' |',
+    '| AUREVA public sales | '+result.sales+' |',
+    '| First Light $55 USD | '+(result.offer===true?'verified':result.offer===false?'mismatch':'unverified')+' |',
+    '',result.app.reason,'',
+    '**Publication remains on hold.** This report cannot verify the production lock, full deployment history, protected grant or owner approval.'
+  ].join('\n');
+  await appendFile(process.env.GITHUB_STEP_SUMMARY,summary+'\n');
+  console.log(summary);
+}else if(process.argv.length===2){
+  const read=netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN);
+  const until=Date.now()+8*60*1000;
+  let result;
+  do{
+    try{result=await verifyTarget(fetch,await findCandidate(read,process.env.GITHUB_SHA));break;}
+    catch(e){
+      if(!['EXACT_DEPLOY_NOT_READY','EXACT_RUNTIME_IDENTITY_UNAVAILABLE'].includes(e.message)||Date.now()>=until)throw e;
+      await new Promise(r=>setTimeout(r,15000));
+    }
+  }while(Date.now()<until);
+  if(!result)throw Error('EXACT_DEPLOY_NOT_READY');
+  await appendFile(process.env.GITHUB_OUTPUT,'base_url='+result.base+'\ndeploy_id='+result.deployId+'\n');
+  console.log('Verified exact production-context artifact',result.deployId,result.sha);
+}else throw Error('UNKNOWN_RESOLVER_MODE');

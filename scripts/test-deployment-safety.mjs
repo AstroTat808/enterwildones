@@ -43,3 +43,55 @@ test('same-SHA production rebuild after incumbent publication is separately obse
 test('closed sales do not remove release hold',()=>{
  const r=deploymentSafety({...ready,sales:'closed'});assert.equal(r.interruptionRisk,'not_active');assert.equal(r.decision,'hold');assert.equal(r.publicationAuthorized,false);
 });
+
+import {netlifyChecks,securityReadiness} from '../netlify/functions/_deployment-safety.mjs';
+import {nativeObservation} from '../netlify/functions/_deployment-center.mjs';
+const rules=['Header rules','Redirect rules'].map((name,i)=>({id:50+i,head_sha:sha,
+ name:name+' - enterwildones',app:{id:13473,slug:'netlify'},status:'completed',conclusion:'success',
+ details_url:'https://app.netlify.com/projects/enterwildones/deploys/'+candidateId}));
+test('trust both rule checks only from the exact app, commit, site and deployment',()=>{
+ assert.equal(netlifyChecks(rules,sha).status,'verified');
+ assert.equal(netlifyChecks([...rules,rules[0]],sha).status,'blocked');
+ assert.equal(netlifyChecks(null,sha).status,'unknown');
+ for(const patch of [{app:{id:1,slug:'netlify'}},{head_sha:other},{conclusion:'failure'},
+   {status:'in_progress'},{details_url:rules[0].details_url+'?token=redacted'},
+   {details_url:rules[0].details_url.replace(candidateId,id)},{details_url:rules[0].details_url.replace('enterwildones','unrelated')}]){
+   const check=netlifyChecks([{...rules[0],...patch},rules[1]],sha);
+   assert.notEqual(check.status,'verified');assert.equal(check.deployId,null);
+ }
+});
+test('job token stays on github.com and a passing observation never authorizes publication',async()=>{
+ const calls=[];
+ const result=await nativeObservation(sha,'synthetic',async(url,o)=>{
+   const host=new URL(url).hostname;calls.push(host);
+   assert.equal(o.method,'GET');assert.equal(o.redirect,'error');assert.equal(o.cache,'no-store');
+   if(host==='api.github.com'){
+     assert.equal(o.headers.Authorization,'Bearer synthetic');
+     assert.ok(url.includes('/commits/'+sha+'/check-runs?filter=latest'));
+     return Response.json({total_count:2,check_runs:rules});
+   }
+   assert.equal(host,'enterwildones.com');assert.equal(o.headers?.Authorization,undefined);
+   return Response.json({salesOpen:true,event:{eventId:'aureva-2026',ticketSalesOpen:true},currency:'usd',current:{phase:1,priceCents:5500}});
+ });
+ assert.equal(calls.length,2);assert.equal(result.app.status,'verified');
+ assert.equal(result.offer,true);assert.equal(result.sales,'open');
+ assert.equal(result.publicationAuthorized,false);assert.doesNotMatch(JSON.stringify(result),/synthetic/);
+ await assert.rejects(nativeObservation('main','',()=>assert.fail('invalid SHA')));
+});
+test('missing pages or network failure cannot become positive evidence',async()=>{
+ const r=await nativeObservation(sha,'',async url=>{
+   if(url.includes('github.com'))return Response.json({total_count:3,check_runs:rules});
+   throw Error('unavailable');
+ });
+ assert.equal(r.app.status,'unknown');assert.equal(r.sales,'unknown');assert.equal(r.offer,null);
+});
+test('readiness distinguishes unavailable locks, missing credentials and incomplete evidence',()=>{
+ const r=securityReadiness({provider:{available:false,reason:'NETLIFY_RELEASE_READ_TOKEN_MISSING'}});
+ assert.equal(r.total,11);assert.equal(r.verified,0);
+ assert.equal(r.checks.find(x=>x.key==='metadata').status,'blocked');
+ assert.equal(r.checks.find(x=>x.key==='lock').status,'unknown');
+ assert.equal(r.protectedSteps.length,5);
+ const full=securityReadiness({...ready,offer:true,treeReview:'verified',main:{...ready.main,available:true},live:{...ready.live,available:true}});
+ assert.equal(full.verified,full.total);
+ assert.equal(full.publicationAuthorized,undefined);
+});

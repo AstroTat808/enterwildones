@@ -3,7 +3,8 @@
 import {SITE_ID,CANONICAL,validDeploy,validSha,permalink,netlifyReader} from './_release-target.mjs';
 import {REQUIRED_WORKFLOWS,REQUIRED_RELEASE_JOBS,HOSTED_JOBS,releaseResult} from './_commissioning-policy.mjs';
 import {completeGithubListing} from './_commissioning-evidence.mjs';
-import {deploymentSafety} from './_deployment-safety.mjs';
+import {compatibilityAllowed,INITIAL_RELEASE_BASE} from './_release-grant-policy.mjs';
+import {deploymentSafety,securityReadiness,netlifyChecks} from './_deployment-safety.mjs';
 const REPO='AstroTat808/enterwildones';
 const state=x=>!x?'missing':x.status==='completed'?(x.conclusion==='success'?'passed':x.conclusion==='skipped'?'skipped':'failed'):['queued','in_progress','waiting','pending','requested'].includes(x.status)?'pending':'unverified';
 const latest=(rows,name)=>rows.filter(x=>x.name===name).sort((a,b)=>Number(b.run_number||b.id||0)-Number(a.run_number||a.id||0))[0];
@@ -11,7 +12,7 @@ const id=n=>Number.isSafeInteger(n)&&n>0?n:null;
 const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
 const code=x=>typeof x==='string'&&/^[a-z0-9_-]{1,40}$/i.test(x)?x:'unknown';
 export async function githubRead(path,fetcher=fetch){
-  if(!/^(?:actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5)$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
+  if(!/^(?:compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}|actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5)$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
   const r=await fetcher('https://api.github.com/repos/'+REPO+'/'+path,{method:'GET',headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-deployment-center'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!r.ok)throw Error('GITHUB_EVIDENCE_UNAVAILABLE');
   return r.json();
@@ -36,7 +37,7 @@ export async function certification(read,sha,{event='push',deployId=null}={}){
     const workflows=workflowRows(runs,sha,event);
     const approval=latest(runs,'Release Certification');
     const jobs=approval?await completeGithubListing(read,'actions/runs/'+id(approval.id)+'/jobs?filter=latest','jobs'):[];
-    const checks=event==='push'?await completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs'):[];
+    const checks=await completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs');
     const releaseJobs=REQUIRED_RELEASE_JOBS.map(name=>({name,status:state(latest(jobs,name)),jobId:id(latest(jobs,name)?.id),runId:id(approval?.id)}));
     const hosted=HOSTED_JOBS.map(name=>({name,status:state(latest(checks.filter(x=>x.head_sha===sha&&x.app?.slug==='github-actions'),name)),jobId:id(latest(checks.filter(x=>x.head_sha===sha&&x.app?.slug==='github-actions'),name)?.id)}));
     let attested=false;
@@ -49,7 +50,7 @@ export async function certification(read,sha,{event='push',deployId=null}={}){
       }
     }
     const result=event==='push'?releaseResult({sha,runs,jobs,checks}):null;
-    return {sha,event,available:true,ready:result?.ready===true,attested,workflows,releaseJobs,hosted:event==='push'?hosted:[]};
+    return {sha,event,available:true,ready:result?.ready===true,attested,netlify:netlifyChecks(checks,sha),workflows,releaseJobs,hosted:event==='push'?hosted:[]};
   }catch{return unavailable(sha,event);}
 }
 export async function readProvider(token,reader=netlifyReader){
@@ -73,11 +74,14 @@ async function readSales(fetcher){
     if(!response.ok)throw Error();
     const payload=await response.json(),event=payload?.event;
     if(event?.eventId!=='aureva-2026'||typeof event.ticketSalesOpen!=='boolean'||typeof payload.salesOpen!=='boolean'||payload.salesOpen!==event.ticketSalesOpen)throw Error();
-    return payload.salesOpen?'open':'closed';
-  }catch{return 'unknown';}
+    const price=payload.current;
+    const offer=typeof price?.phase==='number'&&typeof price.priceCents==='number'&&typeof payload.currency==='string'
+      ?price.phase===1&&price.priceCents===5500&&payload.currency==='usd':null;
+    return {sales:payload.salesOpen?'open':'closed',offer};
+  }catch{return {sales:'unknown',offer:null};}
 }
-export async function deploymentCenter({token='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
-  const [provider,mainResult,prResult,sales]=await Promise.all([
+export async function deploymentCenter({token='',reviewedTree='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
+  const [provider,mainResult,prResult,{sales,offer}]=await Promise.all([
     readProvider(token,providerReader),read('git/ref/heads/main').catch(()=>null),
     read('pulls?state=open&base=main&sort=updated&direction=desc&per_page=5').catch(()=>null),readSales(fetcher)
   ]);
@@ -96,6 +100,15 @@ export async function deploymentCenter({token='',runtime=null,read=githubRead,pr
     mainSha&&mainSha!==currentSha?certification(read,mainSha,{deployId:candidateAmbiguous?null:candidate?.id}):Promise.resolve(null),
     selected?certification(read,selected.sha,{event:'pull_request'}):Promise.resolve(null)
   ]);
+  let treeReview='unknown';
+  if(identityConfirmed&&current?.sha===INITIAL_RELEASE_BASE&&!validSha(reviewedTree))treeReview='blocked';
+  else if(identityConfirmed&&candidate&&!candidateAmbiguous){
+    try{
+      const comparison=await read('compare/'+current.sha+'...'+mainSha);
+      treeReview=compatibilityAllowed(comparison,current.sha,{deployId:current.id,candidateSha:mainSha,reviewedTree})?'verified':'blocked';
+    }catch{/* Missing comparisons remain unverified. */}
+  }
+  const readiness=securityReadiness({provider,identityConfirmed,live,main,mainSha,sales,offer,candidate,candidateAmbiguous,treeReview});
   const blockers=[];
   if(sales!=='open')blockers.push('Live AUREVA sales are not positively verified open.');
   if(!provider.available)blockers.push(provider.reason==='NETLIFY_RELEASE_READ_TOKEN_MISSING'?'Netlify deployment metadata credential is not configured.':'Netlify deployment metadata is unavailable.');
@@ -106,6 +119,25 @@ export async function deploymentCenter({token='',runtime=null,read=githubRead,pr
   if(main?.ready!==true||main?.attested!==true)blockers.push('Candidate exact-deploy production certification is not independently verified.');
   blockers.push('Candidate preflight, shared-storage continuity and separate exact release authorization must be verified before publication.');
   const safety=deploymentSafety({sales,provider,identityConfirmed,mainSha,candidate,candidateAmbiguous,live,main});
+  if(readiness.verified!==readiness.total){
+    safety.candidateReviewReady=false;safety.decision='hold';
+    if(offer!==true)blockers.push('The approved First Light price is unverified or mismatched.');
+    if(treeReview==='blocked')blockers.push('Independent change review is missing or mismatched.');
+  }
   // The projection is the shared operational release decision, not a grant.
-  return {observedAt:new Date().toISOString(),sales,provider,runtime:runtime&&validSha(runtime.sha)&&validDeploy(runtime.deployId)?{sha:runtime.sha,deployId:runtime.deployId,published:runtime.published===true}:null,identityConfirmed,mainSha,candidate:candidate&&!candidateAmbiguous?candidate:null,pulls,selected,live,main,pr,blockers,safety};
+  return {observedAt:new Date().toISOString(),sales,provider,runtime:runtime&&validSha(runtime.sha)&&validDeploy(runtime.deployId)?{sha:runtime.sha,deployId:runtime.deployId,published:runtime.published===true}:null,identityConfirmed,mainSha,candidate:candidate&&!candidateAmbiguous?candidate:null,pulls,selected,live,main,pr,blockers,safety,readiness};
+}
+
+// Only checks:read from the current GitHub job is needed. The report has no
+// production authority, mutable deploy URL output or provider API access.
+export async function nativeObservation(sha,jobToken='',fetcher=fetch){
+  if(typeof sha!=='string'||!validSha(sha))throw Error('INVALID_COMMIT');
+  const read=path=>githubRead(path,(url,options)=>fetcher(url,{
+    ...options,headers:{...options.headers,...(jobToken?{Authorization:'Bearer '+jobToken}:{})}
+  }));
+  const [rows,{sales,offer}]=await Promise.all([
+    completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs').catch(()=>null),
+    readSales(fetcher)
+  ]);
+  return {sha,app:netlifyChecks(rows,sha),sales,offer,publicationAuthorized:false};
 }

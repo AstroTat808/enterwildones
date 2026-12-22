@@ -56,17 +56,25 @@ test('dashboard never infers publish authority, even when observed checks pass',
  const read=async path=>{
    if(path==='git/ref/heads/main')return {object:{sha:candidateSha}};
    if(path.startsWith('pulls?'))return [{number:164,state:'open',base:{ref:'main'},head:{sha:candidateSha},draft:true}];
+   if(path==='compare/'+liveSha+'...'+candidateSha)return {status:'ahead',merge_base_commit:{sha:liveSha},files:[{filename:'site/apply.html',status:'modified'}]};
    // Distinguish each exact SHA for workflow and check listings.
    if(path.includes('head_sha='+liveSha)||path.includes('/'+liveSha+'/'))return readFixture({sha:liveSha,attest:liveId})(path);
    if(path.includes('event=pull_request'))return readFixture({event:'pull_request'})(path);
    return readFixture()(path);
  };
- const fetcher=async(url,options)=>{assert.equal(url,'https://enterwildones.com/api/public/pricing?event=aureva');assert.equal(options.method,'GET');return Response.json({salesOpen:true,event:{eventId:'aureva-2026',ticketSalesOpen:true}});};
+ const fetcher=async(url,options)=>{assert.equal(url,'https://enterwildones.com/api/public/pricing?event=aureva');assert.equal(options.method,'GET');return Response.json({currency:'usd',current:{phase:1,priceCents:5500},salesOpen:true,event:{eventId:'aureva-2026',ticketSalesOpen:true}});};
  const result=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read,providerReader,fetcher});
  assert.equal(result.sales,'open');assert.equal(result.identityConfirmed,true);assert.equal(result.candidate.id,candidateId);assert.equal(result.main.ready,true);assert.equal(result.main.attested,true);assert.equal(result.pr.ready,false);
  assert.ok(result.blockers.some(x=>x.includes('separate exact release authorization')));
  assert.equal('publishAuthorized' in result,false);
  assert.equal(result.safety.publicationAuthorized,false);assert.equal(result.safety.candidateReviewReady,true);
+ assert.equal(result.readiness.verified,11);
+ const wrongOffer=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read,providerReader,fetcher:async()=>Response.json({salesOpen:true,event:{eventId:'aureva-2026',ticketSalesOpen:true},currency:'usd',current:{phase:1,priceCents:6500}})});
+ assert.equal(wrongOffer.safety.decision,'hold');
+ assert.equal(wrongOffer.readiness.checks.find(x=>x.key==='offer').status,'blocked');
+ const noPin=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read:path=>path.startsWith('compare/')?Promise.reject(Error('unavailable')):read(path),providerReader,fetcher});
+ assert.equal(noPin.safety.decision,'hold');
+ assert.equal(noPin.readiness.checks.find(x=>x.key==='review').status,'unknown');
  const conflicting=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:liveId,sha:liveSha},read,providerReader,fetcher:async()=>Response.json({salesOpen:false,event:{eventId:'aureva-2026',ticketSalesOpen:true}})});
  assert.equal(conflicting.sales,'unknown');assert.equal(conflicting.safety.interruptionRisk,'critical');assert.equal(conflicting.safety.candidateReviewReady,false);
  const unrelated=await deploymentCenter({token:'fixture',runtime:{published:true,deployId:candidateId,sha:candidateSha},read,providerReader,fetcher});
@@ -111,4 +119,36 @@ test('release handoff navigation fixes original 403/401 build failure without al
  const page=await handoff(new Request(url,{headers:{cookie}}));assert.equal(page.status,200);
  const html=await page.text();assert.match(html,/href="\/admin\/release-handoff" aria-current="page"/);assert.match(html,/cannot prepare or publish/);
  assert.equal((await handoff(new Request(url,{method:'POST',headers:{cookie,origin:'https://enterwildones.com'},body:'confirmation=x'}))).status,403);
+});
+
+test('readiness view renders each state, removes stale links and never treats partial evidence as a pass',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const client=await readFile(new URL('../site/assets/js/admin-deployments.js',import.meta.url),'utf8');
+ const nodes=new Map();
+ const make=()=>({children:[],append(...children){this.children.push(...children);},
+   replaceChildren(...children){this.children=children;},removeAttribute(name){delete this[name];}});
+ const document={createElement:make,getElementById(id){
+   if(id==='dc-refresh')return null;
+   if(!nodes.has(id))nodes.set(id,make());
+   return nodes.get(id);
+ }};
+ const context={document};runInNewContext(client,context);
+ const checks=Array.from({length:11},(_,i)=>({key:'r'+i,label:'Gate '+i,status:'verified',action:'Inspect'}));
+ const data={safety:{candidateReviewReady:true,decision:'review_handoff',publicationAuthorized:false},
+   candidate:{id:candidateId,sha:candidateSha},readiness:{checks,total:11,protectedSteps:['Review']}};
+ context.render(data);
+ assert.equal(nodes.get('dc-count').textContent,'11 / 11 verified');
+ assert.equal(nodes.get('dc-candidate-link').hidden,false);
+ assert.equal(nodes.get('dc-verified').children.length,11);
+ for(const status of ['blocked','pending','unknown']){
+   checks[3].status=status;context.render(data);
+   assert.equal(nodes.get('dc-count').textContent,'10 / 11 verified');
+   assert.equal(nodes.get('dc-unresolved').children.length,1);
+   assert.equal(nodes.get('dc-decision').textContent,'HOLD');
+   assert.equal(nodes.get('dc-candidate-link').href,undefined);
+ }
+ context.render({});
+ assert.equal(nodes.get('dc-count').textContent,'Unverified');
+ assert.equal(nodes.get('dc-rail').children.length,0);
+ assert.equal(nodes.get('dc-candidate-link').hidden,true);
 });

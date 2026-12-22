@@ -45,3 +45,58 @@ export function deploymentSafety({sales,provider,identityConfirmed,mainSha,candi
   findings
  };
 }
+
+// GitHub's app identity and the check's exact revision matter. Names alone
+// can be copied. A provider check never proves a production lock or grant.
+export function netlifyChecks(rows,sha){
+ const evidence=(status,reason,id=null)=>({status,reason,deployId:id});
+ if(!validSha(sha)||!Array.isArray(rows))return evidence('unknown','GitHub check evidence is unavailable.');
+ const matching=rows.filter(r=>r?.head_sha===sha&&r.app?.id===13473&&r.app.slug==='netlify');
+ const rules=['Header rules - enterwildones','Redirect rules - enterwildones'];
+ const groups=rules.map(name=>matching.filter(r=>r.name===name));
+ if(groups.some(g=>g.length>1))return evidence('blocked','More than one check matches this revision. Reconcile the build attempts.');
+ const found=groups.flat();
+ if(found.some(r=>r.status==='completed'&&r.conclusion!=='success'))return evidence('blocked','A Netlify header or redirect rule check did not pass.');
+ if(found.length!==rules.length||found.some(r=>r.status!=='completed'))return evidence('pending','Waiting for both Netlify rule checks on this commit.');
+ const ids=found.map(r=>/^https:\/\/app\.netlify\.com\/projects\/enterwildones\/deploys\/([a-f0-9]{24})$/.exec(r.details_url)?.[1]);
+ if(!validId(ids[0])||ids[0]!==ids[1])return evidence('blocked','The project or deployment IDs on the two checks disagree.');
+ return evidence('verified','Both rule checks passed for one deployment. Its publication state requires separate verification.',ids[0]);
+}
+
+export function securityReadiness({provider,identityConfirmed,live,main,mainSha,sales,offer,candidate,candidateAmbiguous,treeReview}){
+ const checks=[];
+ const add=(key,label,status,action)=>checks.push({key,label,status,action});
+ const current=provider?.current;
+ const observed=provider?.available===true&&validId(current?.id)&&validSha(current?.sha);
+ const flag=x=>x===true?'verified':x===false?'blocked':'unknown';
+ const build=(label,key,result,sha)=>{
+   const status=result?.available&&validSha(sha)&&result.sha===sha&&result.event==='push'
+     ?result.ready===true?'verified':[...(result.workflows||[]),...(result.releaseJobs||[]),...(result.hosted||[])].some(x=>x.status==='failed')?'blocked':'pending':'unknown';
+   add(key,label,status,'Inspect the workflow, job and browser results below for the exact commit.');
+ };
+ add('main','GitHub main revision',validSha(mainSha)?'verified':'unknown','Refresh the GitHub reference before reviewing a build.');
+ add('sales','First Light checkout',sales==='open'?'verified':sales==='closed'?'blocked':'unknown','Confirm both public sales flags agree and are open.');
+ add('offer','First Light at $55 USD',flag(offer),'Verify the live AUREVA phase and price before continuing.');
+ add('metadata','Netlify production metadata',observed?'verified':provider?.reason==='NETLIFY_RELEASE_READ_TOKEN_MISSING'?'blocked':'unknown',
+   provider?.reason==='NETLIFY_RELEASE_READ_TOKEN_MISSING'?'Restricted read access is missing. Keep publication locked.':'Verify provider access and the current production pointer.');
+ add('identity','Serving build matches Netlify',observed?flag(identityConfirmed):'unknown','Match the published runtime, deployment ID and commit.');
+ add('lock','Automatic publishing locked',observed?flag(current.locked):'unknown','Verify the lock on the serving deployment. Leave queued builds unpublished.');
+ build('Live release certification','live',live,current?.sha);
+ const exact=observed&&validSha(mainSha)&&mainSha!==current.sha&&validId(candidate?.id)&&candidate.id!==current.id&&
+    candidate.sha===mainSha&&candidate.state==='ready'&&candidate.current===false&&!candidate.publishedAt&&!candidateAmbiguous;
+ add('candidate','Unpublished candidate in recent history',candidateAmbiguous?'blocked':exact?'verified':!observed?'unknown':candidate?'blocked':'pending',
+   'Identify a single ready main build. Protected preflight must also check the full deployment history.');
+ add('review','Independent change review',treeReview||'unknown','Compare the reviewed tree with the actual candidate. Never approve from this display.');
+ build('Candidate release certification','ci',main,exact?mainSha:null);
+ add('attest','Hosted tests match the deployment',exact&&main?.available&&main.sha===mainSha&&main.event==='push'?flag(main.attested):'unknown',
+    'Verify the production browser workflow attested this exact deployment ID.');
+ // The published site cannot inspect the separate candidate session or authorize a cutover.
+ const protectedSteps=[
+   'Verify publication isolation, before and after build lock checks, and exclusive operator control.',
+   'Check runtime settings, shared storage, inventory and in-flight payment fulfillment.',
+   'Revalidate the original sales authorization, purchase watch and launch certificate.',
+   'Confirm the exact candidate in Master Admin and verify the five-minute grant and lease.',
+   'Obtain separate owner approval for that deployment before forward publication.'
+ ];
+ return {checks,protectedSteps,verified:checks.filter(c=>c.status==='verified').length,total:checks.length};
+}

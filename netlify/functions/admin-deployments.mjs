@@ -18,6 +18,19 @@ function page(content,status=200,active=false){
 .dc-pr{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.dc-pr a{min-height:44px;display:inline-flex;align-items:center}
 @media(max-width:720px){.dc-two{grid-template-columns:1fr}}
 @media(max-width:560px){.dc-table{min-width:0}.dc-table thead{display:none}.dc-table tr,.dc-table tbody,.dc-table td{display:block}.dc-table tr{padding:12px;border-bottom:1px solid #514533}.dc-table td{padding:4px 0;border:0}.dc-header button{width:100%}.dc-grid{grid-template-columns:minmax(0,1fr)}}
+
+.dc-readiness{margin-block:22px;padding:clamp(16px,3vw,28px);border:1px solid #665336;border-radius:16px;background:linear-gradient(125deg,#211b12,#121210 60%);overflow-wrap:anywhere}
+.dc-readiness h2,.dc-readiness h3{margin:0 0 8px}.dc-overline{margin:0 0 10px;letter-spacing:.14em;text-transform:uppercase;font-size:12px;color:#e3c287}
+.dc-readiness-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.dc-number{font:26px Georgia,serif;color:#f6dda9}
+.dc-rail{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin:14px 0}.dc-rail span{height:8px;background:#665f56;border-radius:3px}
+.dc-rail .verified{background:#8ccfa8}.dc-rail .blocked{background:#ef997d}.dc-rail .pending{background:#e4bd74}
+.dc-line{display:flex;align-items:start;justify-content:space-between;gap:10px;border-top:1px solid #423729;padding:14px 0}
+.dc-line p{line-height:1.5;font-size:14px;margin:5px 0 0;color:#d1c5b4}.dc-tag{flex:none;font-weight:650;font-size:12px;border:1px solid currentColor;padding:4px 9px;border-radius:16px}
+.dc-readiness summary{cursor:pointer;min-height:44px;line-height:1.5;padding:10px 0;color:#ead1a5}.dc-readiness li{line-height:1.55}
+.dc-evidence{border-left:3px solid #bc985d;padding:6px 14px;margin:14px 0;line-height:1.5}
+.dc-evidence a{display:inline-flex;align-items:center;min-height:44px}
+#dc-candidate-link[hidden]{display:none!important}
+@media(max-width:420px){.dc-line{flex-direction:column-reverse;gap:6px}.dc-readiness{padding:14px}.dc-tag{font-size:12px}}
 </style></head><body><main>`+(active?adminDirectory(PATH):'')+content+'</main>'+(active?'<script type="module" src="/assets/js/admin-deployments.js"></script>':'')+'</body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 export function deploymentCenterHandler({read=deploymentCenter}={}){
@@ -29,7 +42,7 @@ export function deploymentCenterHandler({read=deploymentCenter}={}){
     if(url.searchParams.get('format')==='json'){
       try{
         const runtime=identity(context,PUBLISHED_BUILD_SHA)||(validSha(PUBLISHED_BUILD_SHA)?{sha:PUBLISHED_BUILD_SHA,deployId:validDeploy(context?.deploy?.id)?context.deploy.id:null,published:null}:null);
-        const data=await read({token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime});
+        const data=await read({reviewedTree:rawEnv('RELEASE_164_REVIEWED_TREE'),token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime});
         return Response.json(data,{headers});
       }catch{return Response.json({error:'Deployment evidence is unavailable.'},{status:503,headers});}
     }
@@ -40,6 +53,17 @@ export function deploymentCenterHandler({read=deploymentCenter}={}){
 <article class="dc-metric"><span>Published deployment</span><strong id="dc-serving">Unverified</strong><small id="dc-serving-sha">Provider identity pending</small></article>
 <article class="dc-metric"><span>Auto-publish protection</span><strong id="dc-lock">Unverified</strong><small>Incumbent lock</small></article>
 <article class="dc-metric"><span>Live release certification</span><strong id="dc-certified">Unverified</strong><small>Exact SHA evidence</small></article></div>
+<section class="dc-readiness" aria-labelledby="dc-check-title">
+<p class="dc-overline">Release security</p>
+<div class="dc-readiness-head"><h2 id="dc-check-title">Deployment readiness</h2><strong class="dc-number" id="dc-count">Unverified</strong></div>
+<div class="dc-rail" id="dc-rail" aria-hidden="true"></div>
+<p id="dc-totals" class="dc-sub" role="status">Waiting for evidence</p>
+<div id="dc-unresolved"></div>
+<details id="dc-complete" hidden><summary id="dc-complete-title">Verified checks</summary><div id="dc-verified"></div></details>
+<div class="dc-evidence" id="dc-native"></div>
+<h3>Protected handoff</h3><p class="dc-sub">Confirm these steps separately on the exact candidate. They are outside the progress count.</p>
+<ol id="dc-protected" class="dc-list"><li>Protected review required.</li></ol>
+</section>
 <section><h2>Production release decision</h2><p class="dc-sub">All planned production releases must pass this center and the protected exact-candidate handoff. No dashboard observation grants publication permission.</p><div class="dc-grid"><article class="dc-metric"><span>Release decision</span><strong id="dc-decision">HOLD</strong><small id="dc-decision-detail">Evidence not loaded</small></article><article class="dc-metric"><span>Sales interruption risk</span><strong id="dc-risk">Unverified</strong><small id="dc-attempt">No production attempt evidence</small></article></div><ul id="dc-risk-findings" class="dc-list"><li>Evidence not loaded.</li></ul></section>
 <section><h2>Publication readiness</h2><p class="dc-sub">A deployment can be technically ready without permission to replace live production.</p><ul class="dc-list" id="dc-blockers"><li>Evidence not loaded.</li></ul><div class="actions"><a href="/admin/release-handoff">Release handoff instructions</a><a id="dc-candidate-link" hidden target="_blank" rel="noopener noreferrer">Open exact candidate handoff</a><a href="/admin/launch-history">Launch authorization history</a></div></section>
 <div class="dc-two"><section><h2>Live release checks</h2><p id="dc-live-sha" class="dc-code">SHA not verified.</p><progress class="dc-progress" id="dc-live-progress" value="0" max="1" aria-label="Live release check progress"></progress><p id="dc-live-count" class="dc-sub">No evidence.</p><div id="dc-live-checks"></div></section>

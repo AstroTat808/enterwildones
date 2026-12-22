@@ -35,6 +35,10 @@ env:
 
 jobs:
   source-audit:
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     name: Source + build audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,6 +71,12 @@ jobs:
         env:
           VISUAL_RESULTS: visual-results
         run: python scripts/production_visual_qa.py --mode source
+      - name: Observe Netlify GitHub App and First Light without Netlify credentials
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/resolve-release-target.mjs --observe
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
