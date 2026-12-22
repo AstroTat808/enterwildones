@@ -387,6 +387,20 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
 }
 console.log('Private VIP preview: four realm cards, explicitly spaced VIP seals, completed Master Cycle mock, four Wallet mockups, no credentials or mutations, real records restored, admin gate enforced.');
 
+// The genuine purchased AUREVA must retain the existing compact seal layout,
+// explicitly spaced realm/tier copy, entry link and genuine eligibility.
+{
+  const fixture=clone(purchased);
+  fixture.realms[0].event.eventId='aureva-2026';
+  const h=harness(fixture);await h.settle();
+  assert.match(h.cards.innerHTML,/data-pass-type="vip"/);
+  assert.match(h.cards.innerHTML,/vip-credential-seal--compact tx-meta-label"><span aria-hidden="true">✦<\/span><span><span class="vip-seal-realm">AUREVA<\/span> <span class="vip-seal-tier">VIP PASS<\/span><\/span>/);
+  assert.match(h.cards.innerHTML,/Open Digital Ticket/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master/);
+  fixture.realms[0].entitlements.pop();
+  const nonVip=harness(fixture);await nonVip.settle();
+  assert.doesNotMatch(nonVip.cards.innerHTML,/vip-credential-seal|data-pass-type="vip"/);
+}
 
 // Genuine Signature display can only be derived from a paid eligible AUREVA ticket
 // and active add-ons. Zero credits are shown, not replaced with a fabricated balance.

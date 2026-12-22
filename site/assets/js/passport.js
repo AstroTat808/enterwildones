@@ -276,8 +276,12 @@
   }
 
   // Separate the realm and tier into real flex items: no incidental word spacing.
-  function vipSeal(name){
-    return '<p class="vip-credential-seal tx-meta-label"><span class="vip-seal-star" aria-hidden="true">✦</span><span class="vip-seal-realm">'+esc(name)+'</span> <span class="vip-seal-tier">VIP PASS</span></p>';
+  function vipSeal(name,compact=false){
+    const label='<span class="vip-seal-realm">'+esc(name)+'</span> <span class="vip-seal-tier">VIP PASS</span>';
+    // The genuine AUREVA card already has an approved purchase layout. Keep
+    // its original seal box and inline copy; only previews use the larger seal.
+    if(compact)return '<p class="vip-credential-seal vip-credential-seal--compact tx-meta-label"><span aria-hidden="true">✦</span><span>'+label+'</span></p>';
+    return '<p class="vip-credential-seal tx-meta-label"><span class="vip-seal-star" aria-hidden="true">✦</span>'+label+'</p>';
   }
 
   // Signature controls carry display-only fields already authorized by this Passport.
@@ -351,7 +355,7 @@
       const invitationMeta=x.invitation&&x.invitation.status==='redeemed'&&!x.ticket?'<div class="passport-access-note"><span class="tx-meta-label">ACCESS</span><strong>Invitation redeemed'+(x.commissioningAccess?' · Commissioning access':'')+'</strong></div>':'';
       const activeEntitlements=(Array.isArray(x.entitlements)?x.entitlements:[]).filter(a=>a.status==='active');
       const vip=active&&e.eventId==='aureva-2026'&&['drink_package','late_stay'].every(type=>activeEntitlements.some(a=>a.addonType===type));
-      const vipLabel=vip?vipSeal(e.name):'';
+      const vipLabel=vip?vipSeal(e.name,e.realm==='light'):'';
       const entitlementBlock=activeEntitlements.length?'<div class="passport-entitlements"><span class="tx-meta-label">ADD-ONS</span><div class="passport-entitlement-list">'+activeEntitlements.map(a=>'<em class="tx-meta-label">'+esc(String(a.addonType).replaceAll('_',' '))+'</em>').join('')+'</div></div>':'';
       const actions=credentialActions(x,link);
       return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'" data-pass-type="'+(vip?'vip':'standard')+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+vipLabel+ticketMeta+invitationMeta+entitlementBlock+actions+(vip?signatureControl(e,vipDemoGuest,false,activeEntitlements,x.lateWaiverSigned===true):'')+'</article>';
