@@ -75,6 +75,7 @@ for(const [name,label] of Object.entries({
   WORM_RETENTION_DAYS:'Retention period in days',
   APPLE_PASS_TYPE_ID:'Apple pass identifier',APPLE_TEAM_ID:'Apple developer team',
   APPLE_PASS_KEY_PASSPHRASE:'Unlocks the pass signing key',
+  PURCHASE_WALLET_REFRESH_ENABLED:'Protected receipt and VIP Wallet update service; separately approved published production only',
   GOOGLE_WALLET_ENABLED:'Enables Google Wallet issuance',
   GOOGLE_WALLET_CLASSES:'Maps events to pass classes',GOOGLE_WALLET_DOCUMENT_CLASS:'Approved issuer-owned generic receipt and VIP reference class',GOOGLE_WALLET_ISSUER_ID:'Google Wallet issuer',
   GOOGLE_WALLET_PRIVATE_KEY:'Signs Google passes',GOOGLE_WALLET_SERVICE_EMAIL:'Identifies Google service account'
