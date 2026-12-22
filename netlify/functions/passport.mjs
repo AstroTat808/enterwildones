@@ -19,6 +19,8 @@ import { checkoutAllowed } from './_checkout-access.mjs';
 import { clearPassportCookie,readVerifiedPassportSession } from './_passport-auth.mjs';
 import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
+import { verifyAdminSession } from './_admin-auth.mjs';
+import { parseCookies } from './_security.mjs';
 import { communityEnabled,legacyFor } from './_community.mjs';
 import { membership,validAttendance } from './_community-policy.mjs';
 
@@ -97,7 +99,7 @@ export default async(req)=>{
   await recordVerifiedPassportLoad(user,session);
   const passwordEnabled=passwordsEnabled();
   const passwordSet=passwordEnabled?await credentialState(user.userId).then(state=>state.passwordSet).catch(()=>null):null;
-  return json({authenticated:true,emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
+  return json({authenticated:true,adminVipPreviewAvailable:verifyAdminSession(parseCookies(req).wildones_admin||''),emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
 

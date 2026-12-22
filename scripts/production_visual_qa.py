@@ -19,7 +19,7 @@ REALMS=[
  {"slug":"nocturne","eventId":"nocturne-2027","name":"NOCTURNE","realm":"night","year":2027,"accessMode":"invitation","minimumAge":18,"ticketSalesOpen":True,"copy":{"eyebrow":"REALM IV · NIGHT","tagline":"The realm that begins after dark."},"routes":{"event":"/events/nocturne"}}
 ]
 
-PASSPORT={"authenticated":True,"user":{"userId":"qa-user","preferredName":"Christopher","fullName":"Christopher Sibel"},"cycle":{"completed":2,"total":4},"realms":[
+PASSPORT={"authenticated":True,"user":{"userId":"qa-user","preferredName":"Test Visitor","fullName":"Synthetic Test Guest"},"cycle":{"completed":2,"total":4},"realms":[
  {"event":REALMS[0],"checkedIn":True,"ticket":{"status":"checked_in","ticketId":"WLD-AUR-QA-1","ticketUrl":"/ticket?token=qa-aureva"},"waiverSigned":True,"entitlements":[{"status":"active","addonType":"drink_package"}],"purchaseAvailable":False},
  {"event":REALMS[1],"checkedIn":False,"ticket":{"status":"paid","ticketId":"WLD-HAL-QA-2","ticketUrl":"/ticket?token=qa-halora"},"waiverSigned":True,"entitlements":[{"status":"active","addonType":"late_stay"}],"purchaseAvailable":False},
  {"event":REALMS[2],"checkedIn":False,"application":{"status":"approved"},"waiverSigned":False,"entitlements":[],"purchaseAvailable":False},
@@ -68,14 +68,14 @@ PASSPORT_COMPLETE={
 }
 
 APPS=[
- {"applicationId":"qa-app-1","status":"pending","fullName":"Rehearsal Guest","preferredName":"Rehearsal","email":"qa@example.com","phone":"8085550101","location":"Hawaii Island","instagram":"@wildonesqa","referral":"Wild Ones","community":"Music and arts","whyAttend":"Validate the guest journey.","groupNames":"QA Crew","conductAck":True,"selectionAck":True,"privacyAck":True,"createdAt":"2026-09-17T12:00:00-10:00"},
- {"applicationId":"qa-app-2","status":"approved","fullName":"Approved Guest","preferredName":"Approved","email":"approved@example.com","phone":"8085550102","location":"Hilo","instagram":"@approvedguest","createdAt":"2026-09-16T12:00:00-10:00","invitationId":"qa-invite-2","invitationEmailSentAt":"2026-09-16T13:00:00-10:00"}
+ {"applicationId":"qa-app-1","status":"pending","fullName":"Rehearsal Guest","preferredName":"Rehearsal","email":"qa@example.invalid","phone":"0000000001","location":"Test Region A","instagram":"QA-SAMPLE-A","referral":"Wild Ones","community":"Music and arts","whyAttend":"Validate the guest journey.","groupNames":"QA Crew","conductAck":True,"selectionAck":True,"privacyAck":True,"createdAt":"2026-09-17T12:00:00-10:00"},
+ {"applicationId":"qa-app-2","status":"approved","fullName":"Approved Guest","preferredName":"Approved","email":"approved@example.invalid","phone":"0000000002","location":"QA B","instagram":"QA-SAMPLE-B","createdAt":"2026-09-16T12:00:00-10:00","invitationId":"qa-invite-2","invitationEmailSentAt":"2026-09-16T13:00:00-10:00"}
 ]
 ADMIN_APPS={"event":REALMS[0],"events":REALMS,"applications":APPS}
 OVERVIEW={"totals":{"applications":145,"approved":97,"tickets":82,"checkedIn":31,"admissionRevenueCents":287500,"addonRevenueCents":84200,"drinkCreditsRedeemed":47},"events":[{"event":e,"applications":40+i,"tickets":20+i,"checkedIn":10+i,"admissionRevenueCents":70000+i*2500,"addonRevenueCents":18000+i*1000,"drinkPackages":12+i,"lateStayPasses":7+i} for i,e in enumerate(REALMS)],"generatedAt":"2026-09-17T22:00:00Z"}
 OVERVIEW["vip"]={"vipTicketSales":12,"vipUpgradeOrders":4,"activeVipGuests":14,"activeUpgradedVipGuests":3,"vipTicketNetRevenueCents":183500,"vipUpgradeNetRevenueCents":27500,"vipNetRevenueCents":211000,"vipReviewPayments":1,"vipGuestReconciliationCount":0}
 PACKAGES={"event":REALMS[0],"summary":{"drinkPackages":21,"drinkCreditsPurchased":126,"drinkCreditsRedeemed":47,"drinkCreditsRemaining":79,"wristbandsActivated":18,"lateStayPasses":8,"addonRevenueCents":63800,"refundedOrDisputed":2},"entitlements":[{"ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","creditsPurchased":6,"creditsRedeemed":2,"creditsRemaining":4,"wristbandCode":"A042"},{"ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active"}]}
-OPS={"event":REALMS[0],"events":REALMS,"stats":{"applications":88,"ticketsActive":47,"checkedIn":31,"invitationsActive":9,"comps":3,"refunded":2,"admissionRevenueCents":164500,"addonRevenueCents":63800,"approved":62,"invitationsRedeemed":54,"invitationsFulfilled":47,"activeAddons":29,"checkins":31,"pending":14},"tickets":[{"ticketId":"WLD-AUR-001","guestName":"Rehearsal Guest","email":"qa@example.com","status":"paid","ticketSource":"stripe","amountTotal":3500,"issuedAt":"2026-09-17T12:00:00Z"},{"ticketId":"WLD-AUR-002","guestName":"Checked In Guest","email":"checked@example.com","status":"checked_in","ticketSource":"comp","amountTotal":0,"issuedAt":"2026-09-17T11:00:00Z","checkedInAt":"2026-09-17T19:00:00Z"}],"invitations":[{"invitationId":"qa-invite-1","guestName":"Invited Guest","email":"invite@example.com","status":"redeemed","createdAt":"2026-09-16T12:00:00Z","expiresAt":"2026-10-01T12:00:00Z","purchaseCount":0}],"entitlements":[{"entitlementId":"qa-ent-1","ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","priceCents":6000,"purchasedAt":"2026-09-17T12:30:00Z","creditsRedeemed":2,"creditsRemaining":4},{"entitlementId":"qa-ent-2","ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active","priceCents":2000,"purchasedAt":"2026-09-17T12:40:00Z","departureTime":"10:00 AM"}]}
+OPS={"event":REALMS[0],"events":REALMS,"stats":{"applications":88,"ticketsActive":47,"checkedIn":31,"invitationsActive":9,"comps":3,"refunded":2,"admissionRevenueCents":164500,"addonRevenueCents":63800,"approved":62,"invitationsRedeemed":54,"invitationsFulfilled":47,"activeAddons":29,"checkins":31,"pending":14},"tickets":[{"ticketId":"WLD-AUR-001","guestName":"Rehearsal Guest","email":"qa@example.invalid","status":"paid","ticketSource":"stripe","amountTotal":3500,"issuedAt":"2026-09-17T12:00:00Z"},{"ticketId":"WLD-AUR-002","guestName":"Checked In Guest","email":"checked@example.invalid","status":"checked_in","ticketSource":"comp","amountTotal":0,"issuedAt":"2026-09-17T11:00:00Z","checkedInAt":"2026-09-17T19:00:00Z"}],"invitations":[{"invitationId":"qa-invite-1","guestName":"Invited Guest","email":"invite@example.invalid","status":"redeemed","createdAt":"2026-09-16T12:00:00Z","expiresAt":"2026-10-01T12:00:00Z","purchaseCount":0}],"entitlements":[{"entitlementId":"qa-ent-1","ticketId":"WLD-AUR-001","addonType":"drink_package","status":"active","priceCents":6000,"purchasedAt":"2026-09-17T12:30:00Z","creditsRedeemed":2,"creditsRemaining":4},{"entitlementId":"qa-ent-2","ticketId":"WLD-AUR-002","addonType":"late_stay","status":"active","priceCents":2000,"purchasedAt":"2026-09-17T12:40:00Z","departureTime":"10:00 AM"}]}
 ADDONS={"event":REALMS[0],"ticketId":"WLD-AUR-QA","addons":[
  {"addonType":"drink_package","name":"Drink Package","priceCents":7500,"description":"Prepaid festival drink credits.","credits":6,"status":"available","purchased":True,"entitlement":{"status":"active","creditsRemaining":4}},
  {"addonType":"late_stay","name":"Late Checkout / Car Camping","priceCents":2500,"description":"Remain onsite after the festival.","departureTime":"10:00 AM","status":"available","purchased":False},
@@ -686,12 +686,45 @@ def state_checks(page,case,width=None,browser_name="chromium"):
   if unloaded:f.append("Passport realm images must be fully decoded before audit")
  return f
 
-def touch_menu_summary(page):
+_startup_retry_used = False
+
+def launch_browser(browser_type, **options):
+ """Retry one confirmed pre-session SIGSEGV per QA process, never a test."""
+ global _startup_retry_used
+ try:
+  return browser_type.launch(**options)
+ except Exception as error:
+  details=str(error)
+  if (_startup_retry_used or type(error).__name__ != "TargetClosedError"
+      or not details.startswith("BrowserType.launch:")
+      or "<process did exit: exitCode=null, signal=SIGSEGV>" not in details):
+   raise
+  _startup_retry_used=True
+  print(f"::warning::Browser startup SIGSEGV ({browser_type.name}). Retrying launch once before any page is created.",flush=True)
+  time.sleep(1)
+  return browser_type.launch(**options)
+
+
+def scroll_menu_control(control):
+ # WebKit may never report compositor stability on an animated masthead.
+ # Scroll synchronously, then require a real unobstructed hit in the panel.
+ return control.evaluate("""el=>{
+   el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   const panel=el.closest('dialog:modal .admin-sidebar-panel');
+   if (!panel) return false;
+   const r=el.getBoundingClientRect(), b=panel.getBoundingClientRect();
+   const x=r.left+r.width/2, y=r.top+r.height/2;
+   return r.width>0 && r.height>0 && r.top>=b.top-1 && r.bottom<=b.bottom+1 &&
+          x>=0 && x<innerWidth && y>=0 && y<innerHeight &&
+          el.contains(document.elementFromPoint(x,y));
+ }""",timeout=4000)
+
+
+def touch_menu_control(page,target):
  # Mobile WebKit can keep the topbar animating, preventing Locator.tap()
  # from achieving Playwright's "stable" actionability condition. A real
  # coordinate-based touchscreen tap must still hit a visible, unobstructed
  # summary; never fire synthetic click/DOM events or force an element open.
- target=page.locator("details.mobile-menu summary").first
  hit=target.evaluate("""el=>{
   const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
   const front=document.elementFromPoint(x,y);
@@ -700,7 +733,7 @@ def touch_menu_summary(page):
     front:front?.tagName||null};
  }""")
  if not hit["visible"] or not (0<=hit["x"]<hit["viewportW"] and 0<=hit["y"]<hit["viewportH"]):
-  raise AssertionError("Mobile menu summary is hidden, obscured, or outside the viewport: "+json.dumps(hit))
+  raise AssertionError("Mobile menu control is hidden, obscured, or outside the viewport: "+json.dumps(hit))
  print("WEBKIT_MENU_TOUCH_TARGET "+json.dumps(hit),flush=True)
  page.touchscreen.tap(hit["x"],hit["y"])
 
@@ -710,9 +743,43 @@ def mobile_menu(page,width,browser_name="chromium"):
  def activate():
   # Exercise a real touch gesture while preserving the visible/hit-target
   # assertion, instead of waiting forever for a CSS-animated stable element.
-  if browser_name=="webkit" and width<900:touch_menu_summary(page)
+  if browser_name=="webkit" and width<900:touch_menu_control(page,s)
   else:s.click(timeout=10000)
- activate();page.wait_for_timeout(120)
+ directory=page.locator("details.mobile-menu").first
+ admin=directory.get_attribute("data-admin-directory") is not None
+ activate()
+ if admin and page.evaluate("typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function'"):
+  # The admin panel is reparented to the top layer. The original trigger
+  # is inert until dismissal, so a second tap must target the modal itself.
+  dialog=page.locator("dialog[data-admin-sidebar-dialog][open]")
+  dialog.wait_for(state="visible",timeout=4000)
+  if not s.evaluate("""trigger=>{
+   const modal=document.getElementById(trigger.getAttribute('aria-controls'));
+   if (!trigger.parentElement.open || trigger.getAttribute('aria-expanded')!=='true' ||
+       !modal?.matches('dialog[data-admin-sidebar-dialog]:modal') ||
+       !document.documentElement.classList.contains('admin-drawer-open')) return false;
+   const panel=modal.querySelector('.admin-sidebar-panel');
+   if (!panel || !panel.contains(document.activeElement)) return false;
+   const r=panel.getBoundingClientRect();
+   return Math.abs(r.top)<=2 && Math.abs(r.bottom-innerHeight)<=2 &&
+      r.left>=-2 && r.right<=innerWidth+2 && r.width>0 &&
+      panel.contains(document.elementFromPoint(r.left+r.width/2,r.bottom-12));
+  }"""):return False
+  link=dialog.locator('nav[aria-label="Master admin pages"] a:visible').first
+  link.wait_for(state="visible",timeout=4000)
+  if not scroll_menu_control(link):return False
+  close=dialog.locator("[data-admin-nav-close]")
+  if not scroll_menu_control(close):return False
+  if browser_name=="webkit":touch_menu_control(page,close)
+  else:close.click(timeout=4000)
+  dialog.wait_for(state="detached",timeout=4000)
+  return s.evaluate("""trigger=>!trigger.parentElement.open &&
+    trigger.getAttribute('aria-expanded')==='false' && trigger===document.activeElement &&
+    !document.documentElement.classList.contains('admin-drawer-open') &&
+    !!trigger.parentElement.querySelector('.admin-sidebar-panel')""")
+ # Public navigation and browsers without native dialog support retain
+ # the original disclosure contract.
+ page.wait_for_timeout(120)
  ok=page.locator("details.mobile-menu").first.get_attribute("open") is not None and page.locator("details.mobile-menu[open] nav a:visible").count()>0
  if ok:activate()
  return ok
@@ -755,7 +822,7 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
  root=OUT/(suite+"-"+browser_name+suffix);root.mkdir(parents=True,exist_ok=True);results=[]
  progress=root/"progress.jsonl"
  with sync_playwright() as p:
-  browser=getattr(p,browser_name).launch()
+  browser=launch_browser(getattr(p,browser_name))
   for vp,w,h,dpr in groups:
    ctx=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=dpr,is_mobile=w<900,has_touch=w<900,color_scheme="dark")
    for case in cases:
@@ -841,7 +908,7 @@ def browser_mode(suite,browser_name,viewport_group="all",case_name=None,viewport
    guarded_browser_cleanup(ctx.close,root,f"context:{vp}",browser_name)
   guarded_browser_cleanup(browser.close,root,"browser",browser_name)
  with sync_playwright() as p:
-  b=getattr(p,browser_name).launch();c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
+  b=launch_browser(getattr(p,browser_name));c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,reduced_motion="reduce");page=c.new_page();case=SUITES[suite][0];fixtures(page,case.state)
   motion={"suite":suite,"browser":browser_name,"case":case.name,"reducedMotion":True}
   try:
    r=page.goto(BASE+case.path,wait_until="domcontentloaded",timeout=45000)
