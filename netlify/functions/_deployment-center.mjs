@@ -130,14 +130,22 @@ export async function deploymentCenter({token='',reviewedTree='',runtime=null,re
 
 // Only checks:read from the current GitHub job is needed. The report has no
 // production authority, mutable deploy URL output or provider API access.
-export async function nativeObservation(sha,jobToken='',fetcher=fetch){
+export async function nativeObservation(sha,jobToken='',fetcher=fetch,waitForPreview=false,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
   if(typeof sha!=='string'||!validSha(sha))throw Error('INVALID_COMMIT');
   const read=path=>githubRead(path,(url,options)=>fetcher(url,{
     ...options,headers:{...options.headers,...(jobToken?{Authorization:'Bearer '+jobToken}:{})}
   }));
-  const [rows,{sales,offer}]=await Promise.all([
-    completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs').catch(()=>null),
-    readSales(fetcher)
-  ]);
-  return {sha,app:netlifyChecks(rows,sha),sales,offer,publicationAuthorized:false};
+  const observe=async()=>{
+    const rows=await completeGithubListing(read,'commits/'+sha+'/check-runs?filter=latest','check_runs').catch(()=>null);
+    return netlifyChecks(rows,sha);
+  };
+  let app=await observe();
+  // The native preview and source audit start concurrently. Only wait for
+  // pending PR checks. A refusal, mismatch or failure is never retried.
+  for(let n=0;waitForPreview&&app.status==='pending'&&n<4;n++){
+    await pause(5000);
+    app=await observe();
+  }
+  const {sales,offer}=await readSales(fetcher);
+  return {sha,app,sales,offer,publicationAuthorized:false};
 }

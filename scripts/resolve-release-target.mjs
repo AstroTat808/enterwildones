@@ -3,7 +3,7 @@ import {findCandidate,netlifyReader,verifyTarget} from '../netlify/functions/_re
 if(process.argv[2]==='--observe'){
   // Separate mode deliberately never sets the production resolver outputs.
   const {nativeObservation}=await import('../netlify/functions/_deployment-center.mjs');
-  const result=await nativeObservation(process.env.REVISION,process.env.GH_TOKEN);
+  const result=await nativeObservation(process.env.REVISION,process.env.GH_TOKEN,fetch,process.env.GITHUB_EVENT_NAME==='pull_request');
   const summary=[
     '## Enter Wild Ones · read-only deployment checks',
     'Commit `'+result.sha+'`','',

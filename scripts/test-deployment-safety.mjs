@@ -95,3 +95,17 @@ test('readiness distinguishes unavailable locks, missing credentials and incompl
  assert.equal(full.verified,full.total);
  assert.equal(full.publicationAuthorized,undefined);
 });
+test('only pending PR evidence is polled, with a strict limit and a single sales read',async()=>{
+ for(const [mode,expected,tries] of [['completes','verified',2],['pending','pending',5],['failure','blocked',1],['missing','unknown',1]]){
+  let calls=0,pauses=0,sales=0;
+  const result=await nativeObservation(sha,'',async url=>{
+    if(url.includes('enterwildones.com')){sales++;return Response.json({});}
+    calls++;
+    if(mode==='missing')throw Error('no evidence');
+    const check_runs=mode==='failure'?[rules[0],{...rules[1],conclusion:'failure'}]:
+      mode==='completes'&&calls>1?rules:[rules[0]];
+    return Response.json({total_count:check_runs.length,check_runs});
+  },true,async ms=>{assert.equal(ms,5000);pauses++;});
+  assert.equal(result.app.status,expected);assert.equal(calls,tries);assert.equal(pauses,tries-1);assert.equal(sales,1);
+ }
+});
