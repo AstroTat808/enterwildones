@@ -5,7 +5,7 @@ import { validTicketId } from './_purchase-documents.mjs';
 import { purchaseState } from './_purchase-records.mjs';
 import { purchaseWalletModel } from './_purchase-wallet.mjs';
 import { sameOrigin } from './_security.mjs';
-export function createPurchaseWalletHandler({sessionFor,read,capabilities,apple,google,stateFor=purchaseState}){
+export function createPurchaseWalletHandler({sessionFor,read,capabilities,apple,google,track=null,stateFor=purchaseState}){
  return async req=>{
   if(!['GET','POST'].includes(req.method))return json({error:'Method not allowed.'},405,{Allow:'GET, POST'});
   if(req.method==='POST'&&(!sameOrigin(req)||![new URL(req.url).origin,'https://enterwildones.com'].includes(req.headers.get('origin'))))return json({error:'Origin not allowed.'},403);
@@ -29,11 +29,16 @@ export function createPurchaseWalletHandler({sessionFor,read,capabilities,apple,
    const supported=capabilities();
    if(req.method==='GET'){
     if(!supported.apple)return json({error:'Apple Wallet not configured. Download the PDF instead.'},503);
-    const bytes=await apple(model);
+    const update=track?await track('apple',{eventId,ticketId,userId:session.userId,kind,reference:receipt??null},model):null;
+    const bytes=await apple(model,update?.token||null);
     return new Response(bytes,{headers:{'Content-Type':'application/vnd.apple.pkpass','Content-Disposition':'attachment; filename="'+model.id+'.pkpass"','Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});
    }
    if(!supported.google)return json({error:'Google Wallet not configured. Download the PDF instead.'},503);
-   return json({url:await google(model)});
+   const identity={eventId,ticketId,userId:session.userId,kind,reference:receipt??null};
+   if(track)await track('google',identity,model);
+   const url=await google(model);
+   if(track)await track('google',identity,model);
+   return json({url});
   }catch{return json({error:'Wallet pass temporarily unavailable. Download the PDF instead.'},503);}
  };
 }

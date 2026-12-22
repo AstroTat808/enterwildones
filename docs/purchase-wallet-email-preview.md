@@ -12,8 +12,42 @@ The PDF in an authenticated guest's Passport is the authoritative itemized
 receipt or gold VIP document. These features use native generic passes, not a
 PDF import. Both Wallet cards are reference snapshots, never an admission QR.
 The existing admission credential and waiver requirements remain unchanged.
-No update service is added: after a refund or entitlement change the Wallet
-snapshot can be stale. The back/details link opens the current private PDF.
+Wallet refresh is optional; after the exact release is certified on published
+production, verify existing Apple/Google provider access, signing, private
+object behavior, and no-cost function/provider headroom before separately
+authorizing WILDONES_PURCHASE_WALLET_REFRESH_ENABLED=true. Leave it unset
+until this review. No new paid service or credential is commissioned.
+Guests must add/re-add the pass after the update service is enabled. Existing
+downloaded snapshots without registration cannot be automatically located.
+
+The update service:
+- Stores a private snapshot manifest for an explicitly requested pass only,
+  with stable reference ID and a per-pass random Apple authentication token.
+- Registers/unregisters Apple Wallet devices using the per-pass authorization,
+  hashes device-library identifiers at rest, and sends empty APNs update
+  notifications only to registered devices when a newer verified snapshot
+  is pending. The signed pass download uses the same serial and token.
+- Patches existing Google Generic objects only; no creation or retry of a
+  customer sale in the scheduler. The issuer/class binding is preserved.
+- Reconciles current receipt state, known net amount and verified VIP benefits
+  against ticket, payment, entitlement and active account records; unknown
+  amounts are not estimated. Invalidated VIP or identity becomes inactive,
+  with no benefits or purchase details and a sign-in fallback.
+- Runs a bounded rotating sweep every 15 minutes (up to four registered
+  device records and four Google references per run). Delivery is eventual,
+  not guaranteed within 15 minutes; latency depends on volume and provider/
+  device availability. Apple push acceptance is not proof of device refresh.
+  Failed reads do not assert a refund, and failed provider calls are retried
+  on a later sweep. The current authenticated Passport is authoritative.
+- Never creates admission credentials, invokes checkout, modifies payment
+  or entitlement records, sends email, or authorizes First Light invitations.
+
+Commissioning requires an independently approved release and real-device
+evidence for signed Apple registration, APNs, Google PATCH, updated benefits,
+refund and disputed status, revocation/restore, and account isolation using
+already-authorized no-charge synthetic fixtures. Do not configure or exercise
+live provider resources for certification without separate approval. Existing
+PDFs remain available where verified.
 
 Apple uses the project's already approved Pass Type ID, Team ID, signing
 certificate, private key and WWDR certificate. Verify the signing chain and

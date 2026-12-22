@@ -247,3 +247,6 @@
 
 [functions."passport-purchase-wallet"]
   included_files = ["netlify/functions/wallet-assets/**"]
+
+[functions."purchase-wallet-updates"]
+  included_files = ["netlify/functions/wallet-assets/**"]
