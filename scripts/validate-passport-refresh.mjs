@@ -23,7 +23,7 @@ purchased.realms[0].entitlements=[{addonType:'drink_package',status:'active'},{a
 // Run the actual browser entry point with a small DOM/clock adapter. Requests,
 // lifecycle events and returned account data drive the tests; no client state
 // or private functions are exported for the harness.
-function harness(initial=invited){
+function harness(initial=invited,search='?paid=true&session_id=untrusted-query'){
   let now=1_000_000,timerId=0,server=clone(initial),getOverride=null,deleteOverride=null,mutationOverride=null,reloads=0;
   const timers=new Map(),requests=[],storage=new Map(),nodes=new Map();
   const handlers=()=>({listeners:new Map(),addEventListener(type,callback){
@@ -85,7 +85,7 @@ function harness(initial=invited){
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','legacyRecognition','legacyRecognitionDate'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice','legacyRecognition','legacyRecognitionDate'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
@@ -93,7 +93,7 @@ function harness(initial=invited){
     body:new Element('body'),head:new Element('head')};
   document.activeElement=document.body;
   const navigations=[];
-  const location={search:'?paid=true&session_id=untrusted-query',assign(url){navigations.push(url);},reload(){reloads++;}};
+  const location={search,assign(url){navigations.push(url);},reload(){reloads++;}};
   const window={...handlers(),location,
     WildOnesBrand:{meta:()=>({roman:'I',sub:'LIGHT'}),asset:()=>'/test.svg',label:()=> 'Test realm',set(){}},
     turnstile:{render:()=>0,getResponse:()=> 'test-token',reset(){}}};
@@ -334,6 +334,40 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   n('passportSettingsBack').click();assert.equal(n('passportCredentialView').hidden,false);
   console.log('Passport settings verified: account view, email request/reset, email verification, matching password and secure enrollment.');
 }
+
+{
+  const fixture=clone(purchased);
+  fixture.adminVipPreviewAvailable=true;
+  fixture.cycle={completed:0,total:4,complete:false};
+  for(const [slug,realm,name] of [['sunveil','fire','SUNVEIL'],['nocturne','night','NOCTURNE']]){
+    fixture.realms.push({event:{slug,realm,name,copy:{tagline:'Sample realm'},routes:{event:'/events/'+slug}},ticket:null,entitlements:[],checkedIn:false});
+  }
+  const h=harness(fixture,'?vipPreview=1');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,false);
+  assert.equal(h.nodes.get('#vipDemoNotice').hidden,false);
+  assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
+  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp(realm+' VIP PASS'));
+  assert.doesNotMatch(h.cards.innerHTML,/signed-test-ticket|data-purchase-event|Open Digital Ticket/);
+  assert.equal(h.nodes.get('#cycleFraction').textContent,'0 / 4');
+  assert.equal(h.requests.some(r=>r.method),false);
+  h.nodes.get('#vipDemoToggle').click();
+  assert.equal(h.nodes.get('#vipDemoNotice').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.match(h.cards.innerHTML,/Open Digital Ticket/);
+  assert.match(h.cards.innerHTML,/signed-test-ticket/);
+  h.nodes.get('#vipDemoToggle').click();
+  assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
+  h.setServer({...fixture,adminVipPreviewAvailable:false});
+  await h.advance(1500);h.window.emit('focus');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+}
+{
+  const h=harness(invited,'?vipPreview=1');await h.settle();
+  assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|VIP TICKET · DEMO/);
+}
+console.log('Private VIP preview: all four cards, no credentials or mutations, real records restored, admin gate enforced.');
 
 {
   const recognized={...clone(invited),membership:null,legacyRecognition:{founding:true,eventId:'nocturne-2026-09-06',checkedInAt:'2026-09-07T02:00:00Z'}};

@@ -263,3 +263,10 @@ body.passport-page #realms.passport-grid > article.passport-card .passport-purch
 .passport-page #realms.passport-grid>.passport-card[data-pass-type="vip"]{border-color:#e8c471;background:linear-gradient(145deg,#352512,#110c06 58%,#211807);box-shadow:0 0 28px rgba(231,190,87,.22)}
 .vip-credential-seal{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.5rem 1rem;border:1px solid #e8c471;border-radius:999px;background:#3b2a13;color:#ffe4a0;letter-spacing:.13em;text-align:center;font-weight:800;max-width:100%}
 .passport-vip-upgrade{border-color:#e8c471!important;color:#ffe4a0!important}
+
+/* Private admin-only, non-admission VIP presentation. */
+.passport-vip-demo-controls{display:grid;gap:.75rem;margin:0 0 1rem}
+.passport-vip-demo-controls[hidden],.passport-vip-demo-notice[hidden]{display:none!important}
+.passport-vip-demo-controls>.button{justify-self:start;border-color:#e8c471;color:#ffe4a0;max-width:100%;white-space:normal;text-align:center}
+.passport-vip-demo-notice{margin:0;border:1px solid #e8c471;border-radius:10px;background:#30220f;color:#ffe4a0;padding:12px 16px;overflow-wrap:anywhere}
+.passport-card[data-demo-ticket="true"] .passport-card-actions>.button:disabled{opacity:1;color:#ffe4a0;border-color:#8c6e37;background:#24190c;cursor:not-allowed;white-space:normal}
