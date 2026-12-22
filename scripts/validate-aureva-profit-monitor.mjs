@@ -34,7 +34,7 @@ assert.equal(profitScenarios({...f,currentNetCents:23500,remaining:191},100,budg
 assert.equal(profitScenarios({...f,currentNetCents:23500,remaining:191},100,budget)[0].breakEven.quantity,87);
 assert.equal(monitorFields({...snapshot,command:{...snapshot.command,checkedIn:'PRIVATE'}})[0][1],null);
 console.log('PASS: exact cents, staffing, fees, GA/VIP contribution, integer break-even, capacity and fee validation, nonmonotonic scenarios, aggregate privacy and monitor freshness.');
-import {currentSnapshot} from '../site/assets/js/aureva-monitor.mjs';
+import {currentSnapshot,salesPulse,salesMomentum} from '../site/assets/js/aureva-monitor.mjs';
 const wall=Date.UTC(2026,11,20);
 const stamped={...snapshot,generatedAt:new Date(wall).toISOString()};
 assert.equal(currentSnapshot(stamped,100,101,wall+75000),true);
@@ -42,3 +42,44 @@ assert.equal(currentSnapshot(stamped,100,101,wall+75001),false);
 assert.equal(currentSnapshot(stamped,100,101,wall-30001),false);
 assert.equal(currentSnapshot(stamped,100,75101,wall),false);
 assert.equal(currentSnapshot(snapshot,100,101,wall),false);
+
+const eventTiming={startsAt:new Date(wall+90061000).toISOString(),endsAt:new Date(wall+118861000).toISOString(),timezone:'Pacific/Honolulu'};
+const live={...stamped,eventId:'aureva-2026',eventTiming,salesOpen:false,capacity:{ready:true,capacity:200,databaseCapacity:200,issued:7,held:2,remaining:191,occupiedTicketRecords:7,complimentaryOccupied:1,sandboxOccupied:0},tiers:{rows:[{activeAdmissions:2},{activeAdmissions:0}],unmatchedAdmissionOrders:0}};
+const pulse=(x=live,t=wall)=>salesPulse({...x,generatedAt:new Date(t).toISOString()},100,101,t);
+const fresh=pulse();
+assert.deepEqual(fresh.timing.parts,[1,1,1,1]);assert.equal(fresh.timing.state,'before');
+assert.equal(fresh.salesOpen,false);assert.equal(fresh.inventory.remaining,191);
+assert.deepEqual(fresh.paid,{count:2,capacity:200,complimentary:1,sandbox:0,other:4});
+assert.equal(pulse({...live,salesOpen:true}).salesOpen,true);
+assert.equal(pulse(live,wall+90061000).timing.state,'live');
+assert.deepEqual(pulse(live,wall+90061000).timing.parts,[0,8,0,0]);
+assert.equal(pulse(live,wall+118861000).timing.state,'ended');
+assert.deepEqual(pulse(live,wall+118861000).timing.parts,[0,0,0,0]);
+assert.equal(pulse({...live,eventTiming:{...eventTiming,timezone:'UTC'}}).timing,null);
+assert.equal(pulse({...live,eventTiming:{...eventTiming,endsAt:eventTiming.startsAt}}).timing,null);
+assert.equal(salesPulse(live,100,75101,wall).fresh,false);
+assert.equal(salesPulse(live,100,101,wall+75001).paid,null);
+assert.equal(pulse({...live,eventId:'other'}).fresh,false);
+for(const capacity of [{ready:false},{remaining:192},{databaseCapacity:199},{occupiedTicketRecords:6},{held:-1},{sandboxOccupied:8}]){
+  assert.equal(pulse({...live,capacity:{...live.capacity,...capacity}}).inventory,null);
+}
+assert.equal(pulse({...live,tiers:{...live.tiers,unmatchedAdmissionOrders:1}}).paid,null);
+assert.equal(pulse({...live,tiers:{rows:[{activeAdmissions:7}],unmatchedAdmissionOrders:0}}).paid,null);
+assert.equal(pulse({...live,tiers:{rows:[{activeAdmissions:null}],unmatchedAdmissionOrders:0}}).paid,null);
+assert.equal(pulse({...live,tiers:{rows:[{activeAdmissions:0}],unmatchedAdmissionOrders:0}}).paid.count,0);
+console.log('PASS: event countdown boundaries, HST timing, fresh reconciled availability, verified paid progress, unavailable and inconsistent records.');
+
+const momentumSnapshot={...live,salesOpen:true,eventTiming:{...eventTiming,startsAt:new Date(wall+40*86400000).toISOString(),endsAt:new Date(wall+41*86400000).toISOString()},capacity:{...live.capacity,issued:100,occupiedTicketRecords:100,held:0,remaining:100,complimentaryOccupied:0},tiers:{rows:[{activeAdmissions:100}],unmatchedAdmissionOrders:0},velocity:{available:true,total:100,last24h:5,last7d:35,observed24h:true,observed7d:true},revenue:{currency:'usd',grossCents:550000,admissionRevenueCents:510000,addonRevenueCents:35000,totalNetRevenueCents:545000,reviewPayments:1,unknownRefunds:0}};
+const calc=x=>salesMomentum(x,pulse(x));
+const moment=calc(momentumSnapshot);
+assert.equal(moment.revenue.net,545000);assert.equal(moment.velocity.last7d,35);
+assert.equal(moment.projections.recent.at,new Date(wall+20*86400000).toISOString());assert.deepEqual(moment.projections.recent,moment.projections.baseline);
+assert.equal(calc({...momentumSnapshot,salesOpen:false}).projections,null);
+assert.equal(calc({...momentumSnapshot,velocity:{...momentumSnapshot.velocity,last24h:1}}).projections.recent.state,'insufficient');
+assert.equal(calc({...momentumSnapshot,velocity:{...momentumSnapshot.velocity,last7d:5}}).projections.baseline.state,'beyond');
+assert.equal(calc({...momentumSnapshot,velocity:{...momentumSnapshot.velocity,observed24h:false,observed7d:false}}).projections.recent.state,'insufficient');
+assert.equal(calc({...momentumSnapshot,velocity:{...momentumSnapshot.velocity,last24h:40}}).velocity,null);
+assert.equal(calc({...momentumSnapshot,velocity:{...momentumSnapshot.velocity,total:101}}).velocity,null);
+assert.equal(calc({...momentumSnapshot,revenue:{...momentumSnapshot.revenue,totalNetRevenueCents:1}}).revenue,null);
+assert.equal(salesMomentum(momentumSnapshot,salesPulse(momentumSnapshot,100,75101,wall)).revenue,null);
+console.log('PASS: recorded net receipts, observed sales pace, two projected sellout dates, insufficient history and stale/locked data.');

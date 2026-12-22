@@ -22,7 +22,7 @@ Object.assign(process.env,{WILDONES_AUREVA_2026_DRINK_PACKAGE_PRICE_CENTS:'7500'
 const {csvCell,financeCsv,financeRows,forecastView,commandView}=await import('../netlify/functions/_aureva-command.mjs');
 const {projectSellout}=await import('../site/assets/js/aureva-forecast.mjs');
 globalThis.fetch=async()=>{throw Error('No live provider requests permitted in reporting rehearsal');};
-const {buildAurevaInsights,capacityView}=await import('../netlify/functions/_aureva-insights.mjs');
+const {buildAurevaInsights,capacityView,salesVelocityView}=await import('../netlify/functions/_aureva-insights.mjs');
 const {STORES,eventKey}=await import('../netlify/functions/_stores.mjs');
 const {createAdminSession}=await import('../netlify/functions/_admin-auth.mjs');
 const handler=(await import('../netlify/functions/admin-aureva-insights.mjs')).default;
@@ -54,7 +54,7 @@ assert.equal((await handler(new Request(url))).status,401);assert.equal(queries.
 assert.equal((await handler(new Request(url,{method:'POST',headers:{cookie}}))).status,405);
 const get=()=>handler(new Request(url,{headers:{cookie}}));
 let response=await get();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
-let d=await response.json();assert.equal(d.capacity.remaining,193);assert.equal(d.capacity.sandboxOccupied,1);assert.equal(d.capacity.complimentaryOccupied,1);assert.equal(d.capacity.held,2);
+let d=await response.json();assert.equal(d.capacity.remaining,193);assert.equal(d.capacity.sandboxOccupied,1);assert.equal(d.capacity.complimentaryOccupied,1);assert.equal(d.capacity.held,2);assert.equal(d.velocity.available,false);assert.equal(d.eventTiming.timezone,'Pacific/Honolulu');
 assert.equal(d.roster.length,3);assert.equal(d.rosterSummary.active,2);assert.equal(d.rosterSummary.inactive,1);
 assert.equal(d.roster.find(x=>x.ticketId==='t1').drink.creditsRemaining,4);assert.equal(d.roster.find(x=>x.ticketId==='t1').lateStay.departureTime,'10:00 AM');
 const refunded=d.roster.find(x=>x.ticketId==='t3').payments[0];assert.equal(refunded.refundItems.length,1);assert.equal(refunded.settledRefundCents,7500);
@@ -173,3 +173,22 @@ const html=await readFile(new URL('../site/admin-aureva-insights.html',import.me
 for(const id of ['vip-search','vip-filter','capacity-metrics','refresh-insights','roster-list','auto-refresh','export-vip','export-finance','forecast-vip-share','command-metrics']){assert.ok(html.includes('id="'+id+'"'));assert.ok(ui.includes("'"+id+"'"));}
 assert.ok(ui.includes('30000'));assert.ok(!ui.includes('.innerHTML'));
 console.log('PASS: AUREVA insights admin auth, paginated read-only source records, exact tier snapshots, live-only net revenue, Neon ledger, refund history, capacity reconciliation and safe unavailable-state reporting.');
+
+const velocityNow=Date.parse('2026-12-20T19:00:00-10:00'),dayMs=86400000;
+const velocityTickets=[],velocityPayments=[];
+for(const [i,age] of [0.1,0.5,0.9,1.2,2,4,6,7,8].entries()){
+  const ticket={eventId:E,ticketId:'velocity'+i,userId:'velocityUser'+i,status:'paid',ticketSource:'stripe',paymentId:'cs_live_velocity'+i};
+  velocityTickets.push(ticket);
+  velocityPayments.push({eventId:E,ticketId:ticket.ticketId,userId:ticket.userId,paymentId:ticket.paymentId,stripePaymentIntentId:'pi_velocity'+i,currency:'usd',purchaseType:'admission',status:'paid',amountTotal:5500,admissionPriceCents:5500,paidAt:new Date(velocityNow-age*dayMs).toISOString()});
+}
+const velocityArgs={tickets:velocityTickets,payments:velocityPayments,tiers:{unmatchedAdmissionOrders:0,rows:[{activeAdmissions:9}]},capacity:{ready:true,issued:9,complimentaryOccupied:0,sandboxOccupied:0},now:velocityNow};
+assert.deepEqual(salesVelocityView(velocityArgs),{available:true,reason:null,total:9,last24h:3,last7d:7,observed24h:true,observed7d:true});
+assert.equal(salesVelocityView({...velocityArgs,payments:[{...velocityPayments[0],paidAt:null},...velocityPayments.slice(1)]}).available,false);
+assert.equal(salesVelocityView({...velocityArgs,payments:[{...velocityPayments[0],paidAt:new Date(velocityNow+1000).toISOString()},...velocityPayments.slice(1)]}).available,false);
+assert.equal(salesVelocityView({...velocityArgs,payments:[{...velocityPayments[0],status:'refunded'},...velocityPayments.slice(1)]}).available,false);
+assert.equal(salesVelocityView({...velocityArgs,tiers:{...velocityArgs.tiers,unmatchedAdmissionOrders:1}}).available,false);
+assert.equal(salesVelocityView({...velocityArgs,capacity:{...velocityArgs.capacity,ready:false}}).available,false);
+assert.equal(salesVelocityView({...velocityArgs,payments:[...velocityPayments,{...velocityPayments[0],paymentId:'cs_live_velocity_addon',stripePaymentIntentId:'pi_velocity_addon',purchaseType:'addon'}]}).total,9);
+assert.equal(salesVelocityView({...velocityArgs,payments:[...velocityPayments,{...velocityPayments[0],paymentId:'cs_test_velocity',stripePaymentIntentId:'pi_velocity_test'}]}).total,9);
+assert.deepEqual(salesVelocityView({tickets:[],payments:[],capacity:{ready:true,issued:0,complimentaryOccupied:0,sandboxOccupied:0},tiers:{rows:[{activeAdmissions:0}],unmatchedAdmissionOrders:0},now:velocityNow}),{available:true,reason:null,total:0,last24h:0,last7d:0,observed24h:false,observed7d:false});
+console.log('PASS: read-only canonical active paid velocity, exact rolling windows, timestamp gaps, unmatched and excluded records.');

@@ -470,10 +470,43 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  logo-layout:
+    name: Rendered logo layout · ${{ matrix.browser }} · shard ${{ matrix.group }}
+    needs: source-audit
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.55.0-noble
+      options: --ipc=host
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+        group: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/prepare-admin-navigation.mjs
+      - run: python -m pip install playwright==1.55.0
+      - run: python -m playwright install ${{ matrix.browser }}
+      - name: Audit visible logo pixels across static templates and synthetic routes
+        run: python scripts/audit_button_geometry.py --logo-layout --browser ${{ matrix.browser }} --viewport-group ${{ matrix.group }} --output visual-results/logo-layout/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logo-layout-${{ matrix.browser }}-${{ matrix.group }}-${{ github.run_id }}
+          path: visual-results/logo-layout/
+          retention-days: 30
+          if-no-files-found: error
+
   production-qa-gate:
     name: Production QA Gate
     if: always()
-    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa, logo-integrity]
+    needs: [source-audit, visual-regression, lighthouse-ci, masthead-browser-qa, webkit-mobile-contract, turnstile-form-qa, logo-integrity, logo-layout]
     runs-on: ubuntu-latest
     steps:
       - name: Enforce pre-merge critical gates
@@ -484,6 +517,7 @@ jobs:
           MASTHEAD_BROWSER_RESULT: ${{ needs.masthead-browser-qa.result }}
           WEBKIT_MOBILE_RESULT: ${{ needs.webkit-mobile-contract.result }}
           LOGO_RESULT: ${{ needs.logo-integrity.result }}
+          LOGO_LAYOUT_RESULT: ${{ needs.logo-layout.result }}
           TURNSTILE_FORMS_RESULT: ${{ needs.turnstile-form-qa.result }}
           IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -497,6 +531,8 @@ jobs:
           test "$MASTHEAD_BROWSER_RESULT" = "success"
           echo "Logo integrity: $LOGO_RESULT"
           test "$LOGO_RESULT" = "success"
+          echo "Rendered logo layout: $LOGO_LAYOUT_RESULT"
+          test "$LOGO_LAYOUT_RESULT" = "success"
           if [ "$IS_PULL_REQUEST" = "true" ]; then
             test "$WEBKIT_MOBILE_RESULT" = "success"
             test "$TURNSTILE_FORMS_RESULT" = "success"

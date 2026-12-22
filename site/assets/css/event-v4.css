@@ -143,6 +143,7 @@
 
 .cinematic-event .event-heading-copy{
   position:relative;
+  min-width:0;
   max-width:610px;
   padding:clamp(10px,2vw,28px) 0;
 }
@@ -240,9 +241,11 @@ body[data-realm=night].cinematic-event .event-heading-copy:before{content:"REALM
 .cinematic-event .footer-brand img,.cinematic-event .footer-brand .web-lockup-art{mix-blend-mode:normal;filter:drop-shadow(0 12px 34px color-mix(in srgb,var(--accent) 8%,transparent))}
 
 @media(max-width:1050px){
-  .cinematic-event .event-heading{grid-template-columns:1fr;gap:14px;min-height:0;text-align:center;padding-top:18px}
+  /* The mobile one-column track must not expand to a headline or badge's
+     min-content width. Keep the entire official lockup within the viewport. */
+  .cinematic-event .event-heading{grid-template-columns:minmax(0,1fr);gap:14px;min-height:0;text-align:center;padding-top:18px}
   .cinematic-event .event-stage .page-brand{width:min(100%,560px)}
-  .cinematic-event .event-heading-copy{justify-self:center;max-width:760px}
+  .cinematic-event .event-heading-copy{justify-self:center;min-width:0;width:100%;max-width:760px}
   .cinematic-event .event-heading-copy:before{margin-top:4px}
   .cinematic-event .event-heading-copy .intro{margin-left:auto;margin-right:auto}
   .cinematic-event .event-mini{justify-content:center}

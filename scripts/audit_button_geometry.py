@@ -62,7 +62,15 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--browser",choices=["chromium","webkit"],required=True)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--logo-layout",action="store_true",help="Audit registered logo artwork instead of buttons")
+    parser.add_argument("--viewport-group",type=int,choices=range(4),help="One of four logo viewport shards")
     args=parser.parse_args()
+    if args.viewport_group is not None and not args.logo_layout:
+        parser.error("--viewport-group requires --logo-layout")
+    viewports=VIEWPORTS
+    if args.logo_layout:
+        import logo_layout_audit as logo
+        viewports=[v for i,v in enumerate(logo.VIEWPORTS) if args.viewport_group is None or i%4==args.viewport_group]
     cases,routes=inventory()
     local.ROUTES.update(routes)
     server=ThreadingHTTPServer(("127.0.0.1",0),local.Handler)
@@ -72,9 +80,13 @@ def main():
     try:
         with sync_playwright() as p:
             browser=getattr(p,args.browser).launch()
-            detector_self_test(browser)
-            for width,height in VIEWPORTS:
-                context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<900,has_touch=width<900,reduced_motion="reduce",service_workers="block")
+            if args.logo_layout:logo.self_test(browser)
+            else:detector_self_test(browser)
+            for width,height in viewports:
+                options={"viewport":{"width":width,"height":height},"is_mobile":width<900,"has_touch":width<900,
+                         "reduced_motion":"reduce","service_workers":"block"}
+                if args.logo_layout:options["device_scale_factor"]=3 if width in (430,440) else 2 if width<900 else 1
+                context=browser.new_context(**options)
                 for case in cases:
                     page=context.new_page()
                     unmatched=set()
@@ -106,6 +118,7 @@ def main():
                             x["event"].update(startsAt="2027-01-23T19:00:00-10:00",timezone="Pacific/Honolulu")
                         page.route("**/api/passport",lambda r:qa.fulfill(r,wallet))
                     row={"case":case.name,"path":case.path,"width":width,"browser":args.browser}
+                    if args.logo_layout:row["height"]=height
                     try:
                         response=page.goto(base+case.path,wait_until="domcontentloaded",timeout=20000)
                         row["status"]=response.status if response else 0
@@ -123,7 +136,12 @@ def main():
                             except Exception:row["coverageNote"]="Expected fixture state did not render; only visible controls were inspected."
                         page.wait_for_timeout(250)
                         page.evaluate("Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,1500))])")
-                        row.update(page.evaluate(DETECTOR))
+                        if args.logo_layout:
+                            proof=args.output.parent/"screenshots"/f"{width}x{height}-{len(rows)}.png"
+                            row.update(logo.scan(page,proof))
+                            if abs(row["viewport"]["width"]-width)>2:
+                                row["scanError"]="CSS viewport does not match requested width"
+                        else:row.update(page.evaluate(DETECTOR))
                         if unmatched:row["unmatchedFixtureEndpoints"]=sorted(unmatched)
                         if case.name.startswith("template:"):
                             row["coverageNote"]="Static template initial state only; authenticated/generated states require their own fixtures."
@@ -135,12 +153,27 @@ def main():
             browser.close()
     finally:
         server.shutdown();server.server_close()
-    expected=len(cases)*len(VIEWPORTS)
+    expected=len(cases)*len(viewports)
     report={"browser":args.browser,"expectedCases":expected,"cases":rows,
             "staticTemplates":sorted(set(routes.values())),
             "limitations":"Server-generated pages and unexercised interactive states are not claimed as covered. Two-line labels and compact controls require review; geometry findings are diagnostic until reviewed."}
+    if args.logo_layout:
+        report["limitations"]="Registered rendered image logos on static templates and synthetic fixture states; unexercised interactive states, CSS backgrounds, email clients and native Wallet surfaces are outside this layout scan."
+        report["viewports"]=viewports
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(report,indent=2),encoding="utf-8")
+    if args.logo_layout:
+        findings=[(r["path"],r["width"],r["height"],f) for r in rows for f in r.get("findings",[])]
+        errors=[r for r in rows if r.get("scanError") or r.get("status",0)>=400]
+        scanned=sum(r.get("scanned",0) for r in rows)
+        summary=f"{args.browser}: {len(rows)}/{expected} route/state/viewport scans; {scanned} logo instances; {len(findings)} clipping/distortion or unverifiable geometry findings; {len(errors)} scan errors."
+        print(summary)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as stream:
+                stream.write("## Rendered logo layout audit\n\n"+summary+"\n\nSee JSON findings and failure screenshots.\n")
+        if findings:print(json.dumps(findings[:15],indent=2))
+        if errors:print(json.dumps(errors[:6],indent=2))
+        return int(len(rows)!=expected or not scanned or bool(findings) or bool(errors))
     counts={k:sum(1 for row in rows for f in row.get("findings",[]) if f["severity"]==k) for k in ("high","review")}
     errors=[r for r in rows if r.get("scanError") or r.get("status",0)>=400]
     incomplete=[r for r in rows if r.get("coverageNote") or r.get("unmatchedFixtureEndpoints")]
@@ -154,3 +187,4 @@ def main():
     return int(len(rows)!=expected or bool(errors))
 
 if __name__=="__main__":raise SystemExit(main())
+
