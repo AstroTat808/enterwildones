@@ -22,11 +22,7 @@ await writeFile(new URL('assets/css/admin-navigation.css',site),'/* Generated fr
 .topbar > .desktop-nav { margin-left:auto }
 .topbar > .admin-directory { display:block; position:static; flex:0 0 auto; margin:0; padding:0; background:none; border:0 }
 .topbar > .admin-directory>summary { justify-content:center; min-height:44px; border:1px solid #524734; border-radius:999px; padding:8px 14px; font:600 12px/1.25 system-ui,sans-serif; color:#f2d49c; text-transform:none }
-.topbar > .admin-directory.sidebar-enhanced .admin-sidebar-panel { inset:0 auto 0 0; top:0; }
-.topbar > .admin-directory:not(.sidebar-enhanced) .admin-sidebar-panel { position:absolute; inset:100% 0 auto auto; width:min(390px,100vw); max-height:calc(100dvh - var(--bar-height)); }
+.topbar > .admin-directory:not(.sidebar-enhanced) .admin-sidebar-panel { position:absolute; inset:100% 0 auto auto; width:min(390px,100vw); max-height:calc(100vh - var(--bar-height)); max-height:calc(100dvh - var(--bar-height)); }
 .topbar > .admin-directory .admin-sidebar-panel nav a { min-height:44px; text-align:left }
-.topbar > .admin-directory[open] .admin-sidebar-panel { padding-top:76px }
-.topbar > .admin-directory[open]>summary { position:fixed; z-index:1102; top:max(14px,env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right)); bottom:auto; left:auto; transform:none; max-width:calc(100vw - 112px) }
-.topbar > .admin-directory[open] .admin-sidebar-close { position:fixed; z-index:1103; top:max(14px,env(safe-area-inset-top)); left:max(14px,env(safe-area-inset-left)); right:auto }
 @media(max-width:600px){.topbar>.admin-directory>summary{padding-inline:10px}}
 `);
