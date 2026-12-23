@@ -70,3 +70,14 @@ export function compatibilityAllowed(comparison,incumbentSha,proof={}){
     incumbentSha===BOOTSTRAP_SHA&&bootstrapFiles.has(f.filename)));
 }
 
+
+// A review link is a navigation aid. It never confers Netlify permissions.
+export function canOpenDeployment({i,prior,auth,configDigest,reviewedTree,release},grant,lease,now=Date.now()){
+  if(!i||i.published!==false||!prior||!validSha(prior.sha)||!validDeploy(prior.deployId)||
+     prior.sha===i.sha||prior.deployId===i.deployId||grant?.incumbent?.sha!==prior.sha||
+     grant.incumbent.deployId!==prior.deployId||grant.reviewedTree!==(reviewedTree||null)||
+     !grantMatches(grant,{auth,i,config:configDigest,now})||Date.parse(grant.publishBy)<=now)return false;
+  return Boolean(release?.ready===true&&release.sha===i.sha&&release.deployId===i.deployId&&
+    grant.certificationDigest===digest(release)&&lease?.deployId===i.deployId&&
+    lease.grantDigest===digest(grant)&&lease.anchorDigest===anchorDigest(auth)&&lease.publishBy===grant.publishBy);
+}

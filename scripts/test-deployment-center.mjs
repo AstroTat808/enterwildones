@@ -125,7 +125,7 @@ test('readiness view renders each state, removes stale links and never treats pa
  const {runInNewContext}=await import('node:vm');
  const client=await readFile(new URL('../site/assets/js/admin-deployments.js',import.meta.url),'utf8');
  const nodes=new Map();
- const make=()=>({children:[],append(...children){this.children.push(...children);},
+ const make=()=>({children:[],setAttribute(name,value){this[name]=value;},append(...children){this.children.push(...children);},
    replaceChildren(...children){this.children=children;},removeAttribute(name){delete this[name];}});
  const document={createElement:make,getElementById(id){
    if(id==='dc-refresh')return null;
@@ -133,6 +133,14 @@ test('readiness view renders each state, removes stale links and never treats pa
    return nodes.get(id);
  }};
  const context={document};runInNewContext(client,context);
+ const pulls=Array.from({length:13},(_,n)=>({number:164+n,title:'Example',role:n?'source':'bootstrap',order:n,
+   base:'main',dependencies:n?[164]:[],sha:candidateSha,workflows:[{name:'Build Check',status:'passed'}],passed:1}));
+ context.renderQueue({pulls,combined:null,bootstrapOpen:true});
+ assert.equal(nodes.get('dc-prs').children.length,13);
+ assert.match(nodes.get('dc-order').textContent,/13 open/);
+ assert.match(nodes.get('dc-combined').textContent,/Awaiting/);
+ context.renderQueue(null);
+ assert.equal(nodes.get('dc-prs').children.length,0);
  const checks=Array.from({length:11},(_,i)=>({key:'r'+i,label:'Gate '+i,status:'verified',action:'Inspect'}));
  const data={safety:{candidateReviewReady:true,decision:'review_handoff',publicationAuthorized:false},
    candidate:{id:candidateId,sha:candidateSha},readiness:{checks,total:11,protectedSteps:['Review']}};
@@ -151,4 +159,76 @@ test('readiness view renders each state, removes stale links and never treats pa
  assert.equal(nodes.get('dc-count').textContent,'Unverified');
  assert.equal(nodes.get('dc-rail').children.length,0);
  assert.equal(nodes.get('dc-candidate-link').hidden,true);
+});
+
+import {releaseQueue} from '../netlify/functions/_deployment-center.mjs';
+test('all 13 PRs, including stacks, use exact-head progress and one combined release',async()=>{
+ const ids=[177,176,175,174,173,172,170,169,168,167,166,165,164];
+ const pulls=ids.map(number=>({number,title:'PR '+number,state:'open',head:{ref:'feature/'+number,repo:{full_name:'AstroTat808/enterwildones'},sha:number.toString(16).padStart(40,'0')},base:{ref:number===177?'feature/176':'main'},draft:number!==165}));
+ const read=async path=>{
+   if(path.startsWith('pulls?')){assert.doesNotMatch(path,/base=main/);return pulls;}
+   const sha=new URL('https://example.invalid/'+path).searchParams.get('head_sha');
+   const number=Number.parseInt(sha,16);
+   if(number===175)throw Error('unverified');
+   const runs=workflowFixtures(sha,'pull_request');
+   return listing('workflow_runs',number===177?[runs[0],{...runs[1],head_sha:liveSha}]:runs);
+ };
+ const q=await releaseQueue(read);
+ assert.equal(q.pulls.length,13);assert.equal(q.pulls[0].number,164);
+ assert.equal(q.pulls.filter(p=>p.role==='source').length,12);
+ assert.equal(q.combined,null);assert.deepEqual(q.missingSources,[]);
+ for(const [n,parent] of [[167,166],[170,169],[173,170],[175,173],[174,172],[176,168],[177,176]]){
+   const row=q.pulls.find(p=>p.number===n);
+   assert.deepEqual(row.dependencies,[parent]);assert.ok(row.order>q.pulls.find(p=>p.number===parent).order);
+ }
+ assert.equal(q.pulls.find(p=>p.number===177).passed,1);
+ assert.equal(q.pulls.find(p=>p.number===175).passed,null);
+ const combined={...pulls[1],number:180,head:{...pulls[1].head,ref:'integration/master-platform-release-dec22'}};
+ pulls.push(combined);const full=await releaseQueue(read);
+ assert.equal(full.combined,180);assert.equal(full.pulls.at(-1).role,'combined');
+ assert.equal(full.pulls.at(-1).dependencies.length,13);
+ await assert.rejects(releaseQueue(async()=>[combined,combined]),/PR_LIST_INCOMPLETE/);
+});
+test('queue endpoint is a signed, published, canonical GET only',async()=>{
+ const cookie='wildones_admin='+createAdminSession();
+ const url='https://enterwildones.com/admin/deployments?format=queue';
+ let calls=0;
+ const handler=deploymentCenterHandler({queue:async()=>{calls++;return {pulls:[]}}});
+ globalThis.Netlify={context:{deploy:{context:'production',published:true}}};
+ assert.equal((await handler(new Request(url))).status,401);
+ assert.equal((await handler(new Request(url,{method:'POST',headers:{cookie}}))).status,405);
+ const ok=await handler(new Request(url,{headers:{cookie}}));
+ assert.equal(ok.status,200);assert.match(ok.headers.get('cache-control'),/no-store/);
+ globalThis.Netlify.context.deploy.published=false;
+ assert.equal((await handler(new Request(url,{headers:{cookie}}))).status,403);
+ assert.equal(calls,1);
+});
+test('exact candidate handoff rechecks on use and redirects only to the project in Netlify',async()=>{
+ const {handoffHandler}=await import('../netlify/functions/admin-release-handoff.mjs');
+ const {digest}=await import('../netlify/functions/_release-grant-policy.mjs');
+ const i={sha:candidateSha,deployId:candidateId,published:false};
+ const grant={candidate:i,publishBy:new Date(Date.now()+300000).toISOString()};
+ const service={collectReleasePreflight:async()=>({i,prior:{deployId:liveId}}),preparedForReview:async()=>grant,
+   reviewPreparedDeployment:async value=>{if(value!==digest(grant))throw Error('GRANT_CHANGED');return i;}};
+ const handler=handoffHandler({service,identify:()=>i});
+ const origin='https://'+candidateId+'--enterwildones.netlify.app';
+ const url=origin+'/admin/release-handoff',cookie='wildones_admin='+createAdminSession();
+ const review=digest(grant);
+ const post=(fields,extra={})=>handler(new Request(url,{method:'POST',body:new URLSearchParams(fields),headers:{cookie,origin,'sec-fetch-site':'same-origin',...extra}}));
+ assert.equal((await post({review},{cookie:''})).status,401);
+ assert.equal((await post({review},{origin:'https://wrong.invalid'})).status,403);
+ assert.equal((await post({review},{'sec-fetch-site':'cross-site'})).status,403);
+ assert.equal((await post({review,target:'other'})).status,400);
+ assert.equal((await post({review:'b'.repeat(64)})).status,409);
+ const page=await handler(new Request(url,{headers:{cookie}}));
+ assert.match(await page.text(),/Recheck and open in Netlify/);
+ const ok=await post({review});assert.equal(ok.status,303);
+ assert.equal(ok.headers.get('location'),'https://app.netlify.com/projects/enterwildones/deploys/'+candidateId);
+ service.reviewPreparedDeployment=async()=>({...i,deployId:liveId});
+ assert.equal((await post({review})).status,409);
+ service.reviewPreparedDeployment=async()=>{throw Error('EXPIRED_LEASE');};
+ assert.equal((await post({review})).status,409);
+ service.preparedForReview=async()=>null;
+ const without=await handler(new Request(url,{headers:{cookie}}));
+ assert.doesNotMatch(await without.text(),/Recheck and open in Netlify/);
 });

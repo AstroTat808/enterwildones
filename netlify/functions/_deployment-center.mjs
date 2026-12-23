@@ -12,7 +12,7 @@ const id=n=>Number.isSafeInteger(n)&&n>0?n:null;
 const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
 const code=x=>typeof x==='string'&&/^[a-z0-9_-]{1,40}$/i.test(x)?x:'unknown';
 export async function githubRead(path,fetcher=fetch){
-  if(!/^(?:compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}|actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5)$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
+  if(!/^(?:compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}|actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5|pulls\?state=open&sort=created&direction=asc&per_page=100&page=[1-5])$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
   const r=await fetcher('https://api.github.com/repos/'+REPO+'/'+path,{method:'GET',headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-deployment-center'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!r.ok)throw Error('GITHUB_EVIDENCE_UNAVAILABLE');
   return r.json();
@@ -148,4 +148,72 @@ export async function nativeObservation(sha,jobToken='',fetcher=fetch,waitForPre
   }
   const {sales,offer}=await readSales(fetcher);
   return {sha,app,sales,offer,publicationAuthorized:false};
+}
+
+// Source PRs are collected into one feature release. Integration sequence
+// never conveys permission to merge or publish the individual source PRs.
+const integrationRef='integration/master-platform-release-dec22';
+const sources=[166,167,169,170,173,175,168,176,177,172,174,165];
+const dependency=new Map([[167,166],[170,169],[173,170],[175,173],[176,168],[177,176],[174,172]]);
+const workflowCache=new Map();
+async function sourceRuns(read,sha){
+  const cached=read===githubRead&&workflowCache.get(sha);
+  if(cached&&Date.now()-cached.at<90000)return cached;
+  const all=await completeGithubListing(read,'actions/runs?event=pull_request&head_sha='+sha,'workflow_runs');
+  const runs=all.filter(x=>x.head_sha===sha&&x.event==='pull_request');
+  const rows=workflowRows(runs,sha,'pull_request');
+  for(const name of ['Operations Build','Button geometry audit']){
+    const r=latest(runs,name);
+    if(r)rows.push({name,status:state(r),runId:id(r.id)});
+  }
+  const result={rows,at:Date.now()};
+  if(read===githubRead){
+    if(workflowCache.size>=100)workflowCache.delete(workflowCache.keys().next().value);
+    workflowCache.set(sha,result);
+  }
+  return result;
+}
+export async function releaseQueue(read=githubRead){
+  const open=[],seen=new Set();
+  for(let page=1;page<=5;page++){
+    const list=await read('pulls?state=open&sort=created&direction=asc&per_page=100&page='+page);
+    if(!Array.isArray(list)||list.length>100)throw Error('PR_LIST_INVALID');
+    for(const p of list){
+      if(!id(p?.number)||seen.has(p.number)||p.state!=='open'||!validSha(p.head?.sha)||!p.base?.ref)
+        throw Error('PR_LIST_INCOMPLETE');
+      seen.add(p.number);open.push(p);
+    }
+    if(list.length<100)break;
+    if(page===5)throw Error('PR_LIST_TRUNCATED');
+  }
+  const branch=p=>p.head.repo?.full_name===REPO?p.head.ref:null;
+  const combined=open.find(p=>branch(p)===integrationRef&&p.base.ref==='main');
+  const pulls=open.map(p=>{
+    const index=sources.indexOf(p.number);
+    const role=p.number===164?'bootstrap':index>=0?'source':p===combined?'combined':'unplanned';
+    const parent=open.find(x=>branch(x)===p.base.ref&&x.number!==p.number);
+    const dependencies=new Set();
+    if(dependency.has(p.number))dependencies.add(dependency.get(p.number));
+    if(parent)dependencies.add(parent.number);
+    if(role==='combined')for(const n of [164,...sources])dependencies.add(n);
+    return {number:p.number,title:String(p.title||'Pull request').slice(0,180),sha:p.head.sha,
+      role,base:p.base.ref,draft:p.draft===true,order:role==='bootstrap'?0:role==='source'?index+1:role==='combined'?sources.length+1:999,
+      dependencies:[...dependencies]};
+  }).sort((a,b)=>a.order-b.order||a.number-b.number);
+  // Bounded concurrency and a short per-commit display cache. These are
+  // advisory workflow results and are never used for authorization.
+  let next=0;
+  async function worker(){
+    while(next<pulls.length){
+      const p=pulls[next++];
+      try{
+        const {rows,at}=await sourceRuns(read,p.sha);
+        p.workflows=rows;p.checkedAt=new Date(at).toISOString();
+        p.passed=rows.filter(x=>x.status==='passed').length;
+      }catch{p.workflows=null;p.checkedAt=null;p.passed=null;}
+    }
+  }
+  await Promise.all(Array.from({length:4},worker));
+  return {observedAt:new Date().toISOString(),pulls,combined:combined?.number||null,
+    missingSources:sources.filter(n=>!seen.has(n)),bootstrapOpen:seen.has(164)};
 }

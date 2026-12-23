@@ -71,3 +71,8 @@ export async function activeReleaseGrant(auth){
     return Boolean(activation&&canActivate(i,grant,{auth,config,activation})&&anchorDigest(await authNow())===anchorDigest(auth));
   }catch{return false;}
 }
+
+export async function currentPreparationLease(auth){
+  if(!auth?.operationId||anchorDigest(await authNow())!==anchorDigest(auth))throw Error('LIVE_AUTHORIZATION_CHANGED');
+  return get(store(),'lease/'+auth.operationId);
+}

@@ -171,3 +171,22 @@ test('only the exact reviewed tree on the pinned live deploy can qualify the #16
  assert.equal(grantMatches(initial,observation),true);
  assert.equal(grantMatches({...initial,reviewedTree:null},observation),false);
 });
+
+import {canOpenDeployment} from '../netlify/functions/_release-grant-policy.mjs';
+test('owner review requires matching live deployment, exact archived grant, attestation and active lease',()=>{
+ const prior={sha:original,deployId:'9'.repeat(24)};
+ const release={ready:true,sha,deployId,qaRunId:7};
+ const p={i,prior,auth,configDigest:config,release};
+ const prepared={...grant,incumbent:prior,certificationDigest:digest(release),reviewedTree:null};
+ const lease={deployId,grantDigest:digest(prepared),anchorDigest:anchorDigest(auth),publishBy:prepared.publishBy};
+ assert.equal(canOpenDeployment(p,prepared,lease,now),true);
+ for(const change of [{i:{...i,published:true}},{prior:{...prior,sha}},{prior:{...prior,deployId}},
+   {auth:{...auth,open:false}},{configDigest:'f'.repeat(64)},{reviewedTree:sha},
+   {release:{...release,qaRunId:8}},{release:{...release,ready:false}}]){
+   assert.equal(canOpenDeployment({...p,...change},prepared,lease,now),false);
+ }
+ for(const change of [null,{...lease,deployId:prior.deployId},{...lease,grantDigest:'stale'},{...lease,publishBy:'invalid'}])
+   assert.equal(canOpenDeployment(p,prepared,change,now),false);
+ assert.equal(canOpenDeployment(p,prepared,lease,Date.parse(grant.publishBy)),false);
+ assert.equal(canOpenDeployment(p,null,lease,now),false);
+});

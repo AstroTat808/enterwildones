@@ -4,7 +4,7 @@ import {adminDirectory,adminDirectoryStyles} from './_admin-navigation.mjs';
 import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {identity,validSha,validDeploy,CANONICAL} from './_release-target.mjs';
 import {rawEnv} from './_env.mjs';
-import {deploymentCenter} from './_deployment-center.mjs';
+import {deploymentCenter,releaseQueue} from './_deployment-center.mjs';
 const PATH='/admin/deployments';
 const headers={'Cache-Control':'no-store, private, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 function page(content,status=200,active=false){
@@ -31,14 +31,29 @@ function page(content,status=200,active=false){
 .dc-evidence a{display:inline-flex;align-items:center;min-height:44px}
 #dc-candidate-link[hidden]{display:none!important}
 @media(max-width:420px){.dc-line{flex-direction:column-reverse;gap:6px}.dc-readiness{padding:14px}.dc-tag{font-size:12px}}
+
+.dc-plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-block:16px}
+.dc-plan div{padding:14px 16px;border:1px solid #5e4b32;border-radius:12px;background:#211c14}
+.dc-plan span{display:block;color:#dbb978;text-transform:uppercase;font-size:12px;letter-spacing:.13em;margin-bottom:6px}
+.dc-queue-row{border-top:1px solid #514533;padding-block:9px;overflow-wrap:anywhere}
+.dc-queue-row summary{cursor:pointer;min-height:48px;padding:10px 0;color:#f8eacf}
+.dc-queue-row small{display:block;font-size:13px;line-height:1.6;color:#cdbda5}
+.dc-queue-row progress{max-width:160px;vertical-align:middle;margin-right:10px}
+.dc-queue-row a{display:inline-flex;align-items:center;min-height:44px}
+#dc-order{color:#d8be93;font-size:14px}
 </style></head><body><main>`+(active?adminDirectory(PATH):'')+content+'</main>'+(active?'<script type="module" src="/assets/js/admin-deployments.js"></script>':'')+'</body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
-export function deploymentCenterHandler({read=deploymentCenter}={}){
+export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueue}={}){
   return async req=>{
     if(!verifyAdminSession(parseCookies(req).wildones_admin||''))return page('<h1>Master Admin sign-in required</h1><p><a href="/admin">Sign in</a></p>',401);
     if(req.method!=='GET')return page('<h1>Read-only deployment monitoring</h1>',405);
     const url=new URL(req.url),context=globalThis.Netlify?.context;
     if(url.origin!==CANONICAL||context?.deploy?.context!=='production'||context?.deploy?.published===false)return page('<h1>Published production required</h1>',403);
+    if(url.searchParams.get('format')==='queue'){
+      if(context.deploy.published!==true)return page('<h1>Published production required</h1>',403);
+      try{return Response.json(await queue(),{headers});}
+      catch{return Response.json({error:'Release queue unavailable.'},{status:503,headers});}
+    }
     if(url.searchParams.get('format')==='json'){
       try{
         const runtime=identity(context,PUBLISHED_BUILD_SHA)||(validSha(PUBLISHED_BUILD_SHA)?{sha:PUBLISHED_BUILD_SHA,deployId:validDeploy(context?.deploy?.id)?context.deploy.id:null,published:null}:null);
@@ -66,9 +81,15 @@ export function deploymentCenterHandler({read=deploymentCenter}={}){
 </section>
 <section><h2>Production release decision</h2><p class="dc-sub">All planned production releases must pass this center and the protected exact-candidate handoff. No dashboard observation grants publication permission.</p><div class="dc-grid"><article class="dc-metric"><span>Release decision</span><strong id="dc-decision">HOLD</strong><small id="dc-decision-detail">Evidence not loaded</small></article><article class="dc-metric"><span>Sales interruption risk</span><strong id="dc-risk">Unverified</strong><small id="dc-attempt">No production attempt evidence</small></article></div><ul id="dc-risk-findings" class="dc-list"><li>Evidence not loaded.</li></ul></section>
 <section><h2>Publication readiness</h2><p class="dc-sub">A deployment can be technically ready without permission to replace live production.</p><ul class="dc-list" id="dc-blockers"><li>Evidence not loaded.</li></ul><div class="actions"><a href="/admin/release-handoff">Release handoff instructions</a><a id="dc-candidate-link" hidden target="_blank" rel="noopener noreferrer">Open exact candidate handoff</a><a href="/admin/launch-history">Launch authorization history</a></div></section>
+<section aria-labelledby="dc-queue-title">
+<p class="dc-overline">Release order</p><h2 id="dc-queue-title">Release queue</h2>
+<div class="dc-plan"><div><span>01 · Deployment protection</span><strong id="dc-first">Verify #164 first</strong></div>
+<div><span>02 · Master Platform Release</span><strong id="dc-combined">Combined release pending</strong></div></div>
+<p class="dc-sub">Source PRs are integrated together. Their sequence shows dependency order only. Each progress bar covers the four core PR workflows and additional tracked runs. Production certification is separate.</p>
+<p id="dc-order" role="status">Loading all open pull requests…</p><div id="dc-prs"></div><div id="dc-pr-checks"></div></section>
 <div class="dc-two"><section><h2>Live release checks</h2><p id="dc-live-sha" class="dc-code">SHA not verified.</p><progress class="dc-progress" id="dc-live-progress" value="0" max="1" aria-label="Live release check progress"></progress><p id="dc-live-count" class="dc-sub">No evidence.</p><div id="dc-live-checks"></div></section>
 <section><h2>Current main candidate</h2><p id="dc-main-sha" class="dc-code">SHA not verified.</p><progress class="dc-progress" id="dc-main-progress" value="0" max="1" aria-label="Candidate release check progress"></progress><p id="dc-main-count" class="dc-sub">No candidate evidence.</p><div id="dc-main-checks"></div></section></div>
-<section><h2>Open pull requests</h2><p class="dc-sub">Pull request CI is development evidence only, not production certification.</p><div id="dc-prs"><p class="dc-empty">Evidence not loaded.</p></div><div id="dc-pr-checks"></div></section>
+
 <section><h2>Production deployment history</h2><p class="dc-sub">Most recent 20 provider deployments for main. A ready build is not necessarily published.</p><div class="table"><table class="dc-table"><thead><tr><th scope="col">Deployment</th><th scope="col">Build</th><th scope="col">State</th><th scope="col">Created (HST)</th><th scope="col">Published (HST)</th></tr></thead><tbody id="dc-history"><tr><td colspan="5">History not verified.</td></tr></tbody></table></div></section>
 `,200,true);
   };

@@ -97,13 +97,7 @@ function render(data){
     candidate.href='https://'+data.candidate.id+'--enterwildones.netlify.app/admin/release-handoff';candidate.hidden=false;
   }
   certification('live',data.live);certification('main',data.main);
-  const prs=by('dc-prs');prs.replaceChildren();const checks=by('dc-pr-checks');checks.replaceChildren();
-  if(!Array.isArray(data.pulls))prs.append(el('p','Pull request evidence unavailable.'));
-  else if(!data.pulls.length)prs.append(el('p','No open pull requests targeting main.'));
-  else for(const p of data.pulls){
-    if(!validId(p.number)||!SHA.test(p.sha))continue;
-    const row=el('div');row.className='dc-pr';row.append(link('PR #'+p.number+(p.draft?' · Draft':''),repo+'/pull/'+p.number),el('code',p.sha.slice(0,12)));prs.append(row);
-  }
+  const checks=by('dc-pr-checks');checks.replaceChildren();
   if(data.pr&&data.selected&&validId(data.selected.number))checkGroup(checks,'Latest open PR #'+data.selected.number+' · exact head workflows',data.pr.workflows,'workflow');
   const history=by('dc-history');history.replaceChildren();
   for(const d of data.provider?.history||[]){
@@ -115,10 +109,53 @@ function render(data){
   if(!history.children.length){const r=el('tr'),c=el('td',data.provider?.available?'No recent production history returned.':'Provider history unavailable.');c.colSpan=5;r.append(c);history.append(r);}
   text('dc-status','Observed '+timestamp(data.observedAt)+' HST · read-only; no publication is authorized by this view.');
 }
-let sequence=0,controller,expiry;
+function renderQueue(data,message='Current evidence unavailable. Refresh the queue.'){
+  const list=by('dc-prs');list.replaceChildren();
+  text('dc-first','Verify #164 first');text('dc-combined','Combined release unverified');
+  if(!Array.isArray(data?.pulls)){text('dc-order',message);return;}
+  text('dc-first',data.bootstrapOpen?'#164 · Open · first in sequence':'#164 absent · verify production history');
+  text('dc-combined',validId(data.combined)?'PR #'+data.combined+' · after #164':'Awaiting a combined PR targeting main');
+  const missing=data.missingSources?.length?' · Not open: '+data.missingSources.map(n=>'#'+n).join(', '):'';
+  text('dc-order',data.pulls.length+' open · '+data.pulls.filter(x=>x.draft).length+' drafts · '+timestamp(data.observedAt)+' HST'+missing);
+  for(const p of data.pulls){
+    if(!validId(p.number)||!SHA.test(p.sha))continue;
+    const card=el('details');card.className='dc-queue-row';
+    const label=({bootstrap:'Release 1',combined:'Release 2',source:'Source '+p.order,unplanned:'Unscheduled'})[p.role]||'Unscheduled';
+    const summary=el('summary',label+' · #'+p.number+(p.draft?' · Draft':'')+' — '+p.title);
+    const deps=p.dependencies.map(n=>'#'+n).join(', ');
+    summary.append(el('small',(deps?'Depends on '+deps+' · ':'')+'Base '+p.base+' · '+p.sha.slice(0,10)));
+    const rows=p.workflows;
+    if(Array.isArray(rows)&&rows.length){
+      const count=el('small'),bar=el('progress');bar.className='dc-progress';bar.max=rows.length;bar.value=p.passed;
+      bar.setAttribute('aria-label','PR '+p.number+' workflow checks passed');
+      const failed=rows.filter(x=>x.status==='failed').length;
+      const missingRuns=rows.filter(x=>x.status==='missing').length;
+      count.append(bar,el('span',p.passed+' / '+rows.length+' passed'+(failed?' · '+failed+' failed':'')+(missingRuns?' · '+missingRuns+' missing':'')));
+      summary.append(count);card.open=failed>0;
+    }else summary.append(el('small','Workflow evidence unavailable'));
+    card.append(summary,link('View PR #'+p.number,repo+'/pull/'+p.number));
+    if(p.checkedAt)card.append(el('small','Checked '+timestamp(p.checkedAt)+' HST'));
+    checkGroup(card,'Workflow details',rows,'workflow');
+    list.append(card);
+  }
+}
+let sequence=0,controller,expiry,queueExpiry;
+async function refreshQueue(request,signal){
+  clearTimeout(queueExpiry);renderQueue(null,'Checking all open branches…');
+  try{
+    const response=await fetch('/admin/deployments?format=queue',{method:'GET',credentials:'same-origin',cache:'no-store',signal});
+    if(!response.ok)throw Error('unavailable');
+    const data=await response.json();if(request!==sequence)return;
+    const age=Date.now()-Date.parse(data.observedAt);
+    if(!Number.isFinite(age)||age>300000||age< -60000)throw Error('stale');
+    renderQueue(data);
+    queueExpiry=setTimeout(()=>{if(request===sequence)renderQueue(null,'Queue evidence expired. Refresh to check the current heads.');},300000-Math.max(age,0));
+  }catch{if(request===sequence)renderQueue(null);}
+}
 async function refresh(){
   clearTimeout(expiry);controller?.abort();controller=new AbortController();const request=++sequence;
   const button=by('dc-refresh');button.disabled=true;
+  void refreshQueue(request,controller.signal);
   render({blockers:['Refreshing evidence. Publication remains unverified.']});
   text('dc-status','Checking GitHub, Netlify and the canonical sales status…');
   try{
@@ -138,3 +175,17 @@ async function refresh(){
 }
 by('dc-refresh')?.addEventListener('click',refresh);
 if(by('dc-refresh'))refresh();
+
+// Optional client countdown. Every POST repeats the server checks.
+const reviewButton=by('dc-netlify-review');
+if(reviewButton?.dataset?.until){
+  const expire=()=>{
+    const remaining=Date.parse(reviewButton.dataset.until)-Date.now();
+    if(!(remaining>0)){
+      reviewButton.disabled=true;
+      reviewButton.textContent='Grant expired · review required';
+    }else setTimeout(expire,Math.min(remaining,300000));
+  };
+  expire();
+  window.addEventListener('pageshow',expire);
+}
