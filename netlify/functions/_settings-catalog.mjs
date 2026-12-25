@@ -61,6 +61,7 @@ for(const [name,label] of Object.entries({
   CRM_CHECKOUT:'Protected expired checkout email control',
   CRM_INVITATION:'Protected invitation email control',
   COMMUNITY_CERTIFIED_SHA:'Commit approved for community launch',
+  FOUNDING_NUMBERING_ENABLED:'Enables permanent Founding Wild One numbers after the numbering migration is verified',
   COMMUNITY_ENABLED:'Enables community membership',
   LEGACY_IMPORT_ENABLED:'Permits legacy guest import in production',
   LEGACY_MIGRATION_SECRET:'Signs migration reviews and community launch approvals',

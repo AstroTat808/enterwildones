@@ -47,6 +47,8 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
 
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
+assert.ok(expected.has('/admin/people'));
+assert.match(pages.get('/admin/people'), /Unified directory/);
 assert.ok(expected.has('/admin/launch-history'));
 assert.ok(expected.has('/admin/commissioning'));
 assert.ok(expected.has('/admin/settings'));

@@ -21,6 +21,7 @@ def inventory():
     cases.append(qa.Case("cycle-finance-auth","/admin/financials","plain","#realm-comparison .realm-finance"))
     cases.append(qa.Case("aureva-insights-auth","/admin/aureva-insights","plain","#roster-list .vip-guest"))
     cases.append(qa.Case("wallet-auth","/wallet/","passport","#tickets article"))
+    cases.append(qa.Case("passport-vip-preview","/passport?vipPreview=1","plain","[data-demo-master]"))
     cases += [qa.Case("passport-"+state, "/passport", "passport-"+state, "#account:not([hidden])")
               for state in ("redeemed-locked","redeemed-eligible","purchased")]
     routes = {}
@@ -112,6 +113,12 @@ def main():
                         page.route("**/api/admin/accounting*",lambda r:r.fulfill(status=503,content_type="application/json",body='{"locked":true,"error":"Accounting is locked."}'))
                     if case.name=="aureva-insights-auth":
                         page.route("**/api/admin/aureva-insights",lambda r:qa.fulfill(r,insights_fixture()))
+                    if case.name=="passport-vip-preview":
+                        preview=qa.passport_purchase_fixture("purchased")
+                        preview["adminVipPreviewAvailable"]=True
+                        for entry in preview["realms"]:
+                            entry["event"].update(startsAt="2027-01-23T19:00:00-10:00",timezone="Pacific/Honolulu")
+                        page.route("**/api/passport",lambda r:qa.fulfill(r,preview))
                     if case.name=="wallet-auth":
                         wallet=json.loads(json.dumps(qa.PASSPORT))
                         for x in wallet["realms"]:
@@ -131,6 +138,66 @@ def main():
                             if urlparse(page.url).path!=case.path or page.locator(".realm-finance").count()!=4:
                                 raise AssertionError("Missing Four Realms finance fixture")
                             page.locator(".realm-budget").evaluate_all("items=>items.forEach(d=>d.open=true)")
+                        if case.name=="passport-vip-preview":
+                            page.wait_for_selector(case.wait,state="visible",timeout=4000)
+                            page.wait_for_selector("[data-demo-wallet-pass]",state="visible",timeout=4000)
+                            page.evaluate("document.fonts.ready")
+                            geometry=page.evaluate("""() => {
+                              const seals=[...document.querySelectorAll(\'[data-demo-ticket] .vip-credential-seal,[data-demo-wallet-pass] .vip-credential-seal\')];
+                              const gaps=seals.map(seal=>{const r=seal.querySelector(\'.vip-seal-realm\').getBoundingClientRect();const t=seal.querySelector(\'.vip-seal-tier\').getBoundingClientRect();const s=seal.getBoundingClientRect();const parent=seal.closest(\'article\').getBoundingClientRect();return {gap:t.left-r.right,verticalOverlap:Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top),clipped:t.right>s.right+1||r.left<s.left-1||s.left<parent.left-1||s.right>parent.right+1}});
+                              return {gaps,realms:document.querySelectorAll(\'[data-demo-ticket]\').length,wallets:document.querySelectorAll(\'[data-demo-wallet-pass]\').length,scenes:[...new Set([...document.querySelectorAll(\'[data-demo-ticket]\')].map(e=>getComputedStyle(e).backgroundImage))].length,actualProgress:document.querySelector(\'#cycleFraction\').textContent,actualLinks:document.querySelectorAll(\'[data-demo-wallet-pass] a,[data-demo-wallet-pass] button,[data-demo-ticket] a[href*=token]\').length};
+                            }""")
+                            row["vipPreviewGeometry"]=geometry
+                            if geometry["realms"]!=4 or geometry["wallets"]!=4 or geometry["scenes"]!=4 or len(geometry["gaps"])!=8 or geometry["actualProgress"]!="0 / 4" or geometry["actualLinks"] or any(v["gap"]<6 or v["verticalOverlap"]<=0 or v["clipped"] for v in geometry["gaps"]):
+                                raise AssertionError("VIP seal spacing, clipping, realm palette or non-issued mockup invariant failed: "+str(geometry))
+                            # Every demo can open and flip the display-only credential.
+                            # No QR/token, native Wallet action or real benefit can enter this dialog.
+                            signature_results=[]
+                            for control in page.locator("[data-demo-ticket] [data-vip-signature-open]").all():
+                                control.click()
+                                dialog=page.locator("dialog.vip-signature-dialog[open]")
+                                dialog.wait_for(state="visible",timeout=4000)
+                                assert dialog.locator(".vip-signature-front").get_attribute("aria-hidden")=="false"
+                                assert "VIP PASS · DEMO" in dialog.inner_text()
+                                flip=dialog.locator(".vip-signature-flip")
+                                flip.click()
+                                assert flip.get_attribute("aria-pressed")=="true"
+                                assert dialog.locator(".vip-signature-back").get_attribute("aria-hidden")=="false"
+                                assert dialog.locator(".vip-signature-front").get_attribute("aria-hidden")=="true"
+                                assert "Sample drink package" in dialog.inner_text() and "Sample Late Checkout" in dialog.inner_text()
+                                assert dialog.locator("a,form,input,.qr,[src*=token],[href*=token]").count()==0
+                                bounds=dialog.bounding_box()
+                                assert bounds and bounds["width"]<=width and bounds["x"]>=0
+                                assert flip.bounding_box()["height"]>=44
+                                assert dialog.locator(".vip-signature-rotor").evaluate("e=>getComputedStyle(e).transform")=="none"
+                                flip.click()
+                                assert flip.get_attribute("aria-pressed")=="false"
+                                page.keyboard.press("Escape")
+                                assert dialog.count()==0
+                                assert control.evaluate("e=>document.activeElement===e")
+                                signature_results.append(True)
+                            assert len(signature_results)==4
+                            assert page.locator("#cycleFraction").inner_text()=="0 / 4"
+                            assert page.locator("[data-demo-wallet-pass] [data-vip-signature-open]").count()==0
+                            # Also exercise the motion-enabled variant. Verify the foil
+                            # is animated and the rotor actually turns, not just its text.
+                            page.emulate_media(reduced_motion="no-preference")
+                            try:
+                                page.locator("[data-demo-ticket] [data-vip-signature-open]").first.click()
+                                dialog=page.locator("dialog.vip-signature-dialog[open]")
+                                dialog.wait_for(state="visible",timeout=4000)
+                                foil=dialog.locator(".vip-signature-front .vip-ticket-foil")
+                                assert foil.evaluate("e=>getComputedStyle(e,'::before').animationName")=="vip-foil-reveal"
+                                dialog.locator(".vip-signature-flip").click()
+                                page.wait_for_timeout(700)
+                                assert dialog.locator(".vip-signature-rotor").evaluate("e=>getComputedStyle(e).transform")!="none"
+                                assert dialog.locator(".vip-signature-back").get_attribute("aria-hidden")=="false"
+                                dialog.locator(".vip-signature-close").click()
+                                assert dialog.count()==0
+                            finally:
+                                page.emulate_media(reduced_motion="reduce")
+                            row["vipSignatureFlip"]={"tested":len(signature_results),"reducedMotion":True,"animatedFoilAndRotation":True,"actualProgressUnchanged":True}
+
                         if case.wait:
                             try:page.wait_for_selector(case.wait,state="visible",timeout=4000)
                             except Exception:row["coverageNote"]="Expected fixture state did not render; only visible controls were inspected."

@@ -22,7 +22,7 @@ import { json } from './_response.mjs';
 import { STORES } from './_stores.mjs';
 import { verifyAdminSession } from './_admin-auth.mjs';
 import { parseCookies } from './_security.mjs';
-import { communityEnabled,legacyFor } from './_community.mjs';
+import { communityEnabled,legacyFor,legacyRecognitionFor } from './_community.mjs';
 import { membership,validAttendance } from './_community-policy.mjs';
 
 async function userRecords(storeName,eventId,userId){const store=blobStore(storeName),listed=await store.list({prefix:`${eventId}/`}),out=[];for(const {key} of listed.blobs||[]){const value=await store.get(key,{type:'json'}).catch(()=>null);if(value?.eventId===eventId&&value?.userId===userId)out.push(value);}return out;}
@@ -81,7 +81,10 @@ export default async(req)=>{
     });
   }
   const enabled=communityEnabled();
-  const member=enabled?membership(realms,await legacyFor(user.userId)):null;
+  // Recognition is independently read-only; disabled community access stays disabled.
+  const legacy=enabled?await legacyFor(user.userId):await legacyFor(user.userId).catch(()=>null);
+  const recognition=await legacyRecognitionFor(user,legacy).catch(()=>null);
+  const member=enabled?membership(realms,legacy):null;
   if(member){for(const realm of realms){realm.cycleCompleted=member.realms.includes(realm.event.realm);realm.grandfathered=realm.event.realm==='night'&&member.grandfatheredNight&&!realm.verifiedAttendance;const endorsed=member.trusted?false:Boolean(await claimedEndorsement(user,realm.event));realm.memberAccess=(member.trusted||endorsed)&&!realm.ticket&&!realm.invitation&&realm.event.ticketSalesOpen&&Date.now()<Date.parse(realm.event.startsAt);if(realm.memberAccess)realm.purchaseAvailable=true;}}
   const benefits=await wallet(blobStore(rewardStore),user.userId,listEvents({includeHidden:true})).catch(()=>null);
   const policy=await currentRules().catch(()=>null);
@@ -102,7 +105,7 @@ export default async(req)=>{
   await recordVerifiedPassportLoad(user,session);
   const passwordEnabled=passwordsEnabled();
   const passwordSet=passwordEnabled?await credentialState(user.userId).then(state=>state.passwordSet).catch(()=>null):null;
-  return json({authenticated:true,adminVipPreviewAvailable:verifyAdminSession(parseCookies(req).wildones_admin||''),emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
+  return json({authenticated:true,adminVipPreviewAvailable:verifyAdminSession(parseCookies(req).wildones_admin||''),emailSettings:true,passwordEnabled,passwordSet,passwordEnrollmentAvailable:passwordEnabled&&session.amr==='email'&&Boolean(session.enrollmentTokenId)&&Date.now()/1000-session.iat<=900,user:{userId:user.userId,email:(await loginAddress(user.userId))?.email||user.email,fullName:user.fullName,preferredName:user.preferredName},membership:member,legacyRecognition:recognition,benefits,awards,loyalty:reward?.score??null,cycle:{cycleId:realms[0]?.event?.cycleId||null,completed,total:realms.length,complete:member?member.complete:completed===realms.length},realms});
 };
 export const config={path:'/api/passport'};
 

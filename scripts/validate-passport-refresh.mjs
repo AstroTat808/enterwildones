@@ -88,7 +88,7 @@ function harness(initial=invited,search='?paid=true&session_id=untrusted-query')
     click(){this.onclick?.();this.emit('click');}
   }
   for(const id of ['login','account','status','realms','realmFilter','progress','welcome','cycleFraction',
-    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice'])
+    'cycleFill','cycleTrack','cycleNodes','passportLoginForm','logout','send','email','passport-turnstile-widget','passwordLoginControls','passportPassword','passwordSignIn','passwordEnroll','newPassportPassword','confirmPassportPassword','passwordEnrollStatus','endorsementForm','endorsementEvent','endorsementEmail','endorsementPermission','endorsementStatus','passportSettings','passportCredentialView','passportSettingsOpen','passportSettingsBack','passportSettingsTitle','emailSettingsCard','settingsCurrentEmail','settingsNewEmail','settingsEmailCodes','settingsSendCodes','settingsConfirmEmail','settingsResetEmail','settingsCurrentCode','settingsNewCode','settingsEmailStatus','changeLoginEmail','settingsPasswordState','settingsPasswordHelp','passwordVerifyForm','passwordVerifyWidget','passwordVerifySend','settingsVerifyPassword','settingsSavePassword','vipDemoControls','vipDemoToggle','vipDemoNotice','vipDemoWalletPanel','vipDemoWalletGrid','legacyRecognition','legacyRecognitionDate'])
     nodes.set('#'+id,new Element(id==='logout'?'button':'div',id));
   nodes.get('#settingsEmailCodes').disabled=true;
   const document={...handlers(),visibilityState:'visible',documentElement:{clientWidth:390},
@@ -349,13 +349,28 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   assert.equal(h.nodes.get('#vipDemoControls').hidden,false);
   assert.equal(h.nodes.get('#vipDemoNotice').hidden,false);
   assert.equal((h.cards.innerHTML.match(/data-demo-ticket="true"/g)||[]).length,4);
-  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp(realm+' VIP PASS'));
+  assert.equal((h.cards.innerHTML.match(/data-vip-signature-open/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-preview="true"/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-drinks="Sample drink package"/g)||[]).length,4);
+  assert.equal((h.cards.innerHTML.match(/data-vip-late="Sample Late Checkout"/g)||[]).length,4);
+
+  for(const realm of ['AUREVA','HALORA','SUNVEIL','NOCTURNE'])assert.match(h.cards.innerHTML,new RegExp('vip-seal-realm">'+realm+'</span> <span class="vip-seal-tier">VIP PASS'));
+  assert.match(h.cards.innerHTML,/data-demo-master="true"/);
+  assert.match(h.cards.innerHTML,/MASTER CYCLE UNLOCKED · DEMO/);
+  assert.equal((h.cards.innerHTML.match(/data-complete="true"/g)||[]).length,4);
+  const wallet=h.nodes.get('#vipDemoWalletGrid'),walletPanel=h.nodes.get('#vipDemoWalletPanel');
+  assert.equal(walletPanel.hidden,false);
+  assert.equal((wallet.innerHTML.match(/data-demo-wallet-pass="true"/g)||[]).length,4);
+  assert.equal((wallet.innerHTML.match(/NOT SCANNABLE/g)||[]).length,4);
+  assert.doesNotMatch(wallet.innerHTML,/signed-test-ticket|<a |<button|ticketId|\/api\/wallet|\/ticket\//);
+  assert.match(wallet.innerHTML,/Test Guest/);
   assert.doesNotMatch(h.cards.innerHTML,/signed-test-ticket|data-purchase-event|Open Digital Ticket/);
   assert.equal(h.nodes.get('#cycleFraction').textContent,'0 / 4');
   assert.equal(h.requests.some(r=>r.method),false);
   h.nodes.get('#vipDemoToggle').click();
   assert.equal(h.nodes.get('#vipDemoNotice').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.equal(walletPanel.hidden,true);assert.equal(wallet.innerHTML,'');
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master|MASTER CYCLE UNLOCKED · DEMO/);
   assert.match(h.cards.innerHTML,/Open Digital Ticket/);
   assert.match(h.cards.innerHTML,/signed-test-ticket/);
   h.nodes.get('#vipDemoToggle').click();
@@ -363,14 +378,54 @@ console.log('Passport refresh: verified payment transition, delayed issuance, fi
   h.setServer({...fixture,adminVipPreviewAvailable:false});
   await h.advance(1500);h.window.emit('focus');await h.settle();
   assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket/);
+  assert.equal(walletPanel.hidden,true);assert.equal(wallet.innerHTML,'');
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master/);
 }
 {
   const h=harness(invited,'?vipPreview=1');await h.settle();
   assert.equal(h.nodes.get('#vipDemoControls').hidden,true);
-  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|VIP TICKET · DEMO/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master|VIP TICKET · DEMO/);
+  assert.equal(h.nodes.get('#vipDemoWalletPanel').hidden,true);
+  assert.equal(h.nodes.get('#vipDemoWalletGrid').innerHTML,'');
 }
-console.log('Private VIP preview: all four cards, no credentials or mutations, real records restored, admin gate enforced.');
+console.log('Private VIP preview: four realm cards, explicitly spaced VIP seals, completed Master Cycle mock, four Wallet mockups, no credentials or mutations, real records restored, admin gate enforced.');
+
+// The genuine purchased AUREVA must retain the existing compact seal layout,
+// explicitly spaced realm/tier copy, entry link and genuine eligibility.
+{
+  const fixture=clone(purchased);
+  fixture.realms[0].event.eventId='aureva-2026';
+  const h=harness(fixture);await h.settle();
+  assert.match(h.cards.innerHTML,/data-pass-type="vip"/);
+  assert.match(h.cards.innerHTML,/vip-credential-seal--compact tx-meta-label"><span aria-hidden="true">✦<\/span><span><span class="vip-seal-realm">AUREVA<\/span> <span class="vip-seal-tier">VIP PASS<\/span><\/span>/);
+  assert.match(h.cards.innerHTML,/Open Digital Ticket/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-demo-ticket|data-demo-master/);
+  fixture.realms[0].entitlements.pop();
+  const nonVip=harness(fixture);await nonVip.settle();
+  assert.doesNotMatch(nonVip.cards.innerHTML,/vip-credential-seal|data-pass-type="vip"/);
+}
+
+// Genuine Signature display can only be derived from a paid eligible AUREVA ticket
+// and active add-ons. Zero credits are shown, not replaced with a fabricated balance.
+{
+  const fixture=clone(purchased);
+  fixture.realms[0].event.eventId='aureva-2026';
+  fixture.realms[0].entitlements[0].creditsPurchased=6;
+  fixture.realms[0].entitlements[0].creditsRemaining=0;
+  fixture.realms[0].entitlements[1].departureTime='10:00 AM HST';
+  fixture.realms[0].lateWaiverSigned=false;
+  const h=harness(fixture,'');await h.settle();
+  assert.equal((h.cards.innerHTML.match(/data-vip-signature-open/g)||[]).length,1);
+  assert.match(h.cards.innerHTML,/data-vip-preview="false"/);
+  assert.match(h.cards.innerHTML,/data-vip-drinks="0 of 6 credits remaining"/);
+  assert.match(h.cards.innerHTML,/data-vip-late="Included · agreement required"/);
+  assert.doesNotMatch(h.cards.innerHTML,/data-vip-late="[^"]*10:00/);
+  assert.equal(h.requests.some(r=>r.method),false);
+  fixture.realms[0].entitlements[0].status='refunded';
+  h.setServer(fixture);await h.advance(1500);h.window.emit('focus');await h.settle();
+  assert.doesNotMatch(h.cards.innerHTML,/data-vip-signature-open/);
+  console.log('VIP Signature eligibility, zero-credit display, waiver protection and refund removal verified.');
+}
 
 // Keep legacy approved VIP artwork for current AUREVA holders, but never
 // expose a purchase PDF until the server supplies a verified document URL.
@@ -378,18 +433,20 @@ console.log('Private VIP preview: all four cards, no credentials or mutations, r
   const fixture=clone(purchased);
   const realm=fixture.realms[0];realm.event.eventId='aureva-2026';
   const h=harness(fixture);await h.settle();
-  assert.match(h.cards.innerHTML,/AUREVA VIP PASS/);
+  assert.match(h.cards.innerHTML,/vip-seal-realm">AUREVA<\/span> <span class="vip-seal-tier">VIP PASS/);
   assert.match(h.cards.innerHTML,/data-pass-type="vip"/);
   assert.doesNotMatch(h.cards.innerHTML,/Download gold VIP ticket|MY PURCHASE DOCUMENTS/);
   realm.vipDocumentUrl='/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&kind=vip';
   realm.receipts=[{kind:'admission',amount:'$155.00',state:'Paid',purchasedAt:'Dec 20, 2026',reference:'WO-AUR-TEST',url:'/api/passport/purchase-document?receipt=WO-AUR-TEST'}];
   const withDocs=harness(fixture);await withDocs.settle();
   assert.match(withDocs.cards.innerHTML,/Download gold VIP ticket/);
+  assert.match(withDocs.cards.innerHTML,/data-vip-signature-open/);
   assert.match(withDocs.cards.innerHTML,/Download PDF/);
   realm.entitlements[1].status='refunded';realm.vipDocumentUrl=null;
   realm.receipts[0].state='Partially refunded';
   const refunded=harness(fixture);await refunded.settle();
-  assert.doesNotMatch(refunded.cards.innerHTML,/AUREVA VIP PASS|Download gold VIP ticket/);
+  assert.doesNotMatch(refunded.cards.innerHTML,/vip-seal-realm">AUREVA<\/span> <span class="vip-seal-tier">VIP PASS|Download gold VIP ticket/);
+  assert.doesNotMatch(refunded.cards.innerHTML,/data-vip-signature-open/);
   assert.match(refunded.cards.innerHTML,/Partially refunded/);
   assert.match(refunded.cards.innerHTML,/Download PDF/);
 }
@@ -403,7 +460,7 @@ console.log('Approved VIP presentation preserved; private document link eligibil
   const realm=fixture.realms[0];realm.event.eventId='aureva-2026';
   realm.nativeDocumentWallet={apple:true,google:true};
   const withoutDocs=harness(fixture);await withoutDocs.settle();
-  assert.match(withoutDocs.cards.innerHTML,/AUREVA VIP PASS/);
+  assert.match(withoutDocs.cards.innerHTML,/vip-seal-realm">AUREVA<\/span> <span class="vip-seal-tier">VIP PASS/);
   assert.doesNotMatch(withoutDocs.cards.innerHTML,/Add to Apple Wallet|Add to Google Wallet|Download gold VIP ticket/);
   realm.vipDocumentUrl='/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&kind=vip';
   realm.receipts=[{kind:'admission',amount:'$155.00',state:'Paid',reference:'WO-AUR-TEST',url:'/api/passport/purchase-document?eventId=aureva-2026&ticketId=WLD-AUR-TEST&receipt=WO-AUR-TEST'}];
@@ -434,3 +491,20 @@ console.log('Approved VIP presentation preserved; private document link eligibil
   assert.doesNotMatch(fallback.cards.innerHTML,/Add to Apple Wallet|Add to Google Wallet/);
 }
 console.log('Native document Wallet controls preserve VIP link gating, demo isolation, refund state and safe PDF fallback.');
+
+{
+  const recognized={...clone(invited),membership:null,legacyRecognition:{founding:true,eventId:'nocturne-2026-09-06',checkedInAt:'2026-09-07T02:00:00Z'}};
+  const h=harness(recognized);await h.settle();
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,false,'Historical recognition must remain visible with community access disabled.');
+  assert.match(h.nodes.get('#legacyRecognitionDate').textContent,/September 6, 2026/);
+  assert.match(h.nodes.get('#legacyRecognitionDate').textContent,/HST/);
+  const revoked={...recognized,legacyRecognition:null};
+  h.setServer(revoked);await h.advance(5000);
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,true,'A refreshed response must remove revoked recognition.');
+  assert.equal(h.nodes.get('#legacyRecognitionDate').textContent,'');
+  h.setServer(recognized);await h.advance(5000);
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,false);
+  h.nodes.get('#logout').click();await h.settle();
+  assert.equal(h.nodes.get('#legacyRecognition').hidden,true,'Sign-out must clear recognition.');
+  console.log('Founding recognition verified independently of access gates; revocation and sign-out clear display.');
+}
