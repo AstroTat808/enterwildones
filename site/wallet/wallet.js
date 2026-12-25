@@ -11,7 +11,27 @@ function write(a){localStorage.setItem(KEY,JSON.stringify(a))}
 function clearSaved(){try{localStorage.removeItem(KEY)}catch{}renderSaved()}
 function button(label,fn){const b=node('button',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await fn()}catch(e){status(e.message||'Action unavailable.')}finally{b.disabled=false}});return b}
 function link(label,url){const a=node('a',label);a.href=url;return a}
-function art(realm){const img=document.createElement('img');img.src='/assets/images/realms/'+(artwork[realm]||artwork.cycle)+'-1200.webp';img.className='realm-art';img.alt='';img.width=116;img.height=116;return img}
+function art(realm){
+  const img=document.createElement('img');
+  img.className='realm-art';img.alt='';img.width=116;img.height=116;
+  // Set decoding hints before assigning the source, including for offscreen cards.
+  img.loading='eager';img.decoding='sync';
+  img.src='/assets/images/realms/'+(artwork[realm]||artwork.cycle)+'-1200.webp';
+  return img;
+}
+async function prepareRealmArt(){
+  // Start decoding every mark together while the reconciled panels are hidden.
+  // A slow or unavailable decorative asset must never hold up access to a ticket.
+  const work=[];
+  for(const img of document.querySelectorAll('#tickets img.realm-art, #realms img.realm-art')){
+    if(typeof img.decode==='function')work.push(Promise.resolve().then(()=>img.decode()));
+  }
+  if(!work.length)return;
+  let deadline;
+  try{
+    await Promise.race([Promise.allSettled(work),new Promise(resolve=>{deadline=setTimeout(resolve,150)})]);
+  }finally{clearTimeout(deadline)}
+}
 function card(realm){const c=node('article');c.dataset.realm=realm;return c}
 function renderSaved(){q('saved').replaceChildren();const items=offlineView?saved():account?saved().filter(x=>x.owner===account):[];if(!items.length)q('saved').append(node('p','No offline tickets available.'));for(const x of items){const c=card(x.realm);c.append(node('p','OFFLINE CREDENTIAL','ticket-label'),node('h3',x.eventName),node('p','Saved '+new Date(x.savedAt).toLocaleString()+' · status may have changed'),node('p',x.ticketId));const img=document.createElement('img');img.src=x.qr;img.className='qr';img.alt='Admission QR code';c.append(img,node('p','Present with matching photo ID. Staff must verify online.'),button('Remove saved ticket',()=>{write(saved().filter(t=>t.ticketId!==x.ticketId));renderSaved()}));q('saved').append(c)}}
 async function request(x,action){const owner=account,version=sequence;if(!owner)throw Error('Sign in first.');const r=await fetch('/api/wallet/credential',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:x.event.eventId,ticketId:x.ticket.ticketId,action})});const d=await r.json();if(!r.ok)throw Error(d.error||'Credential unavailable.');if(owner!==account||version!==sequence)throw Error('Account changed. Refresh and try again.');return d}
@@ -132,7 +152,10 @@ async function refresh(){
     const allowed=new Set(d.realms.filter(x=>x.waiverSigned&&['paid','checked_in'].includes(x.ticket?.status)).map(x=>x.ticket.ticketId));
     try{write(saved().filter(x=>x.owner===account&&allowed.has(x.ticketId)))}catch{clearSaved()}
     void renderMembership(d);
-    renderSaved();render(d);livePanels(false);observeStandalone();
+    renderSaved();render(d);
+    await prepareRealmArt();
+    if(id!==sequence)return;
+    livePanels(false);observeStandalone();
     status('Updated '+new Date().toLocaleTimeString());
   }catch{
     if(id!==sequence)return;
