@@ -15,15 +15,15 @@ TICKET = "WLD-AUR-TKT-1234567890ABCDEF"
 # Valid image for UI/cache testing, deliberately not a usable admission QR.
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVf8AAAAASUVORK5CYII="
 EXP = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
-state = {"signed": True, "authenticated": True}
+state = {"signed": True, "authenticated": True, "founding": True, "ticket": True}
 def fixture():
     realms=[]
     for realm, name, slug in [("light","AUREVA","aureva"),("balance","HALORA","halora"),("fire","SUNVEIL","sunveil"),("night","NOCTURNE","nocturne")]:
         x={"event":{"realm":realm,"name":name,"eventId":"aureva-2026" if realm=="light" else slug+"-2027","startsAt":"2027-01-23T19:00:00-10:00","timezone":"Pacific/Honolulu","copy":{"eyebrow":"REALM · "+realm.upper()}},"checkedIn":realm=="balance","waiverSigned":False,"googleWalletAvailable":False,"entitlements":[]}
-        if realm=="light":
+        if realm=="light" and state["ticket"]:
             x.update(ticket={"ticketId":TICKET,"status":"paid","ticketUrl":"/ticket?token=synthetic-test"},waiverSigned=state["signed"],entitlements=[{"addonType":"drink_package","status":"active","creditsPurchased":6,"creditsRemaining":4},{"addonType":"late_stay","status":"active","departureTime":"10:00 AM"}])
         realms.append(x)
-    return {"authenticated":True,"user":{"userId":"wallet-browser-fixture"},"cycle":{"completed":1,"total":4,"complete":False},"realms":realms}
+    return {"authenticated":True,"user":{"userId":"wallet-browser-fixture"},"cycle":{"completed":1,"total":4,"complete":False},"realms":realms,"legacyRecognition":{"founding":True,"eventId":"nocturne-2026-09-06","checkedInAt":"2026-09-07T02:00:00Z"} if state["founding"] else None}
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
     def send_json(self, data, status=200):
@@ -34,6 +34,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(fixture() if state["authenticated"] else {"authenticated":False},200 if state["authenticated"] else 401)
         return super().do_GET()
     def do_POST(self):
+        if self.path=="/api/wallet/founding-membership":
+            body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not state["authenticated"]:return self.send_json({"error":"Sign in"},401)
+            if not state["founding"]:return self.send_json({"error":"Not eligible"},403)
+            if body!={"action":"availability"}:return self.send_json({"error":"Fixture does not issue native passes"},503)
+            return self.send_json({"apple":False,"google":False,"recognition":fixture()["legacyRecognition"],"collectibleNumber":"FWO-0042"})
         if self.path!="/api/wallet/credential":return self.send_json({},404)
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not state["authenticated"]:return self.send_json({"error":"Sign in"},401)
@@ -48,7 +54,7 @@ try:
         for engine in ["chromium","webkit"]:
             browser=getattr(p,engine).launch()
             for width,height in [(320,568),(390,844),(430,932),(768,1024),(1366,768),(1920,1080)]:
-                state.update(signed=True,authenticated=True)
+                state.update(signed=True,authenticated=True,founding=True,ticket=True)
                 ctx=browser.new_context(viewport={"width":width,"height":height},reduced_motion="reduce",device_scale_factor=1,is_mobile=width<500,has_touch=width<500)
                 page=ctx.new_page();errors=[]
                 page.on("pageerror",lambda err:errors.append(str(err)))
@@ -56,6 +62,11 @@ try:
                 expect(page.locator("#tickets article")).to_have_count(1)
                 expect(page.locator("#realms article")).to_have_count(5)
                 expect(page.locator(".credit-number")).to_have_text("4 / 6")
+                expect(page.locator("#realms .founding-wallet-badge strong")).to_have_text("✦ Founding Wild One")
+                expect(page.locator("#tickets .founding-wallet-badge")).to_be_visible()
+                expect(page.locator("#membership")).to_be_visible()
+                expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
+                expect(page.locator("#membership .qr")).to_have_count(0)
                 expect(page.get_by_role("button",name="Add to Google Wallet")).to_have_count(0)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(engine,width,"overflow")
                 page.wait_for_function("Array.from(document.querySelectorAll('.realm-art')).every(img=>img.complete&&img.naturalWidth>0)")
@@ -68,14 +79,32 @@ try:
                         page.on("dialog",lambda dialog:dialog.accept())
                         page.get_by_role("button",name="Save QR offline").click()
                         expect(page.locator("#saved .qr")).to_be_visible()
+                        page.get_by_role("button",name="Save membership pass offline").click()
+                        expect(page.get_by_role("button",name="Update saved membership pass")).to_be_visible()
                         ctx.set_offline(True)
                         page.reload(wait_until="domcontentloaded")
                         expect(page.locator("#saved .qr")).to_be_visible()
                         expect(page.locator("#tickets article")).to_have_count(0)
+                        expect(page.locator(".founding-wallet-badge")).to_have_count(0)
+                        expect(page.locator("#membership")).to_be_visible()
+                        expect(page.locator("#membership")).to_contain_text("Current eligibility must be verified online")
+                        expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
                         page.screenshot(path=str(OUT/"chromium-390-offline.png"),full_page=True,animations="disabled")
                         ctx.set_offline(False)
                         page.get_by_role("button",name="Refresh").click()
                         expect(page.locator("#tickets article")).to_have_count(1)
+                    state["ticket"]=False
+                    page.get_by_role("button",name="Refresh").click()
+                    expect(page.locator("#tickets article")).to_have_count(0)
+                    expect(page.locator("#membership")).to_be_visible()
+                    expect(page.locator("#membership .qr")).to_have_count(0)
+                    expect(page.locator("#membership .founding-collectible-number")).to_have_text("FWO-0042")
+                    state["ticket"]=True
+                    state["founding"]=False
+                    page.get_by_role("button",name="Refresh").click()
+                    expect(page.locator(".founding-wallet-badge")).to_have_count(0)
+                    expect(page.locator("#membership")).to_be_hidden()
+                    assert page.evaluate("!localStorage.getItem('wildones-founding-membership-v1')")
                     state["signed"]=False
                     page.get_by_role("button",name="Refresh").click()
                     expect(page.locator("#tickets")).to_contain_text("Current waiver required")
@@ -93,3 +122,4 @@ finally:
     server.shutdown()
     (OUT/"report.json").write_text(json.dumps(report,indent=2))
 print(json.dumps(report))
+

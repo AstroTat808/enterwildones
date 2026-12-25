@@ -24,3 +24,35 @@ article .qr{display:block;width:min(100%,300px);height:auto;margin:18px auto;bac
 #status,#install-help{color:var(--muted);font-size:.9rem}#status{min-height:1.5em}#saved .actions{justify-content:center}
 [hidden]{display:none!important}footer{text-align:center;border-top:1px solid #c7a76b33;padding-top:24px}
 @media(max-width:380px){.realm-collection{grid-template-columns:1fr}.actions>*{flex:1 1 100%}.ticket-header .realm-art{width:56px;height:56px}}
+
+.founding-wallet-badge{padding:12px;margin:12px 0;border:1px solid #cda75b;border-radius:12px;background:linear-gradient(140deg,#392b12,#17130b);color:#ffe6a5;overflow-wrap:anywhere}.founding-wallet-badge strong{display:block;color:#ffe6a5;font-size:1rem}.founding-wallet-badge p{font-size:.8rem;margin:5px 0;color:#eddfc0}
+.founding-membership-pass{border-color:#d9b56e;text-align:center;background:radial-gradient(ellipse at 50% 0,#49353a 0,transparent 60%),linear-gradient(145deg,#190f21,#0b090c);padding-block:24px}
+.founding-membership-pass .actions{justify-content:center;margin-top:18px}
+.founding-membership-pass h3{color:#ffe6a5}
+
+
+/* Gold membership recognition is intentionally distinct from admission cards. */
+.founding-membership-pass.founders-edition {
+  position:relative; isolation:isolate; overflow:hidden;
+  border:1px solid #d0a85a; border-radius:1.25rem;
+  background:radial-gradient(ellipse at 18% 0%,#5b3b1c 0%,transparent 52%),
+    linear-gradient(135deg,#1e170d 12%,#382811 46%,#15110c 85%);
+  color:#fff1d2; box-shadow:inset 0 0 0 3px #89632c55,0 12px 35px #0006;
+}
+.founding-membership-pass.founders-edition h3 { color:#ffe5a7; letter-spacing:.045em; }
+.founding-membership-pass.founders-edition .ticket-label { color:#f5ce82; }
+.founding-edition-label { color:#ead097; font-size:.7rem; letter-spacing:.22em; margin:.65rem 0 0; }
+.founding-collectible-number {
+  color:#fff1b9; font-family:Georgia,serif; font-size:clamp(1.6rem,5vw,2.5rem);
+  font-variant-numeric:tabular-nums; letter-spacing:.09em; overflow-wrap:anywhere;
+  margin:.1rem 0 .65rem; text-shadow:0 1px 1px #614319;
+}
+.founding-membership-pass.founders-edition::after {
+  content:""; position:absolute; z-index:1; pointer-events:none; inset:0;
+  background:linear-gradient(110deg,transparent 30%,#fff6d352 44%,#f5ce8840 49%,transparent 65%);
+  transform:translateX(-120%); animation:founding-foil-reveal 1.7s ease-out .1s 1 both;
+}
+@keyframes founding-foil-reveal { to { transform:translateX(120%); } }
+@media (prefers-reduced-motion:reduce) {
+  .founding-membership-pass.founders-edition::after { animation:none; display:none; }
+}

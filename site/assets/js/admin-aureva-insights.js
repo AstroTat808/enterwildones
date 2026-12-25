@@ -1,5 +1,5 @@
 import { buildBudget,profitScenarios } from './aureva-profit.mjs';
-import { monitorFields,currentSnapshot } from './aureva-monitor.mjs';
+import { monitorFields,currentSnapshot,salesPulse,salesMomentum } from './aureva-monitor.mjs';
 import { projectSellout } from './aureva-forecast.mjs';
 const q=id=>document.getElementById(id);
 const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100):'—';
@@ -10,7 +10,39 @@ function el(tag,content,klass){const n=document.createElement(tag);if(content!==
 function metrics(id,entries){q(id).replaceChildren(...entries.map(([label,value])=>{const card=el('div',undefined,'insight-metric');card.append(el('small',label),el('strong',val(value)));return card;}));}
 function definitions(entries){const dl=el('dl');for(const [label,value] of entries)dl.append(el('dt',label),el('dd',val(value)));return dl;}
 let snapshot=null,loading=false,receivedAt=null,budget=null,monitorOpen=false,nativeMonitor=false,wakeLock=null,monitorVersion=0,monitorSnapshot=null;
+function renderMomentum(pulse){
+  const m=salesMomentum(snapshot,pulse),r=m.revenue,v=m.velocity;
+  for(const [id,value] of [['net',r?.net],['gross',r?.gross],['admission',r?.admissions],['addon',r?.addons]])q('momentum-'+id).textContent=money(value);
+  q('momentum-revenue-note').textContent=r?'Recorded USD amounts, less settled refunds in net, before fees and taxes. '+r.review+' payments for review · '+r.unknownRefunds+' refund amounts unverified.':'Current recorded receipts unavailable.';
+  q('momentum-24h').textContent=v?String(v.last24h):'—';
+  q('momentum-7d').textContent=v?v.last7d+' · '+(v.last7d/7).toFixed(1)+'/day':'—';
+  q('momentum-velocity-note').textContent=v?'Counts are current verified active paid admissions by payment confirmation time (rolling windows). '+(!v.observed24h?'A complete day of observed history is not yet available. ':!v.observed7d?'A complete week of observed history is not yet available. ':''):'Verified timestamped sales pace unavailable.';
+  const format=p=>!p?'—':p.state==='estimated'?time(p.at):p.state==='beyond'?'Beyond event start':'Insufficient history';
+  q('momentum-recent').textContent=format(m.projections?.recent);
+  q('momentum-baseline').textContent=format(m.projections?.baseline);
+  q('momentum-forecast-note').textContent=m.reason;
+}
+function renderPulse(){
+  const pulse=salesPulse(snapshot,receivedAt,performance.now(),Date.now()),clock=pulse.timing,c=pulse.inventory,paid=pulse.paid;
+  renderMomentum(pulse);
+  const status=q('pulse-sales'),progress=q('pulse-progress');
+  // Do not continuously announce the seconds or unchanged sales status to assistive technology.
+  const sales=pulse.salesOpen===true?'Sales flag enabled · checkout protections apply':pulse.salesOpen===false?'Sales locked':'Sales status unavailable';
+  if(status.textContent!==sales)status.textContent=sales;
+  status.dataset.state=pulse.salesOpen===true?'open':pulse.salesOpen===false?'closed':'unknown';
+  q('pulse-clock-label').textContent=clock?(clock.state==='before'?'Event begins in':clock.state==='live'?'Event underway · ends in':'Event concluded'):'Event countdown unavailable';
+  q('pulse-date').textContent=clock?'Starts '+time(clock.startsAt)+' · Ends '+time(clock.endsAt):'';
+  q('pulse-countdown').hidden=!clock||clock.state==='ended';
+  ['days','hours','minutes','seconds'].forEach((id,i)=>q('pulse-'+id).textContent=clock?String(clock.parts[i]).padStart(2,'0'):'—');
+  for(const [id,value] of [['available',c?.remaining],['paid',paid?.count],['held',c?.held],['capacity',c?.capacity]])q('pulse-'+id).textContent=val(value);
+  progress.hidden=!paid;progress.max=paid?.capacity||1;progress.value=paid?.count||0;
+  q('pulse-progress-label').textContent=paid
+    ?paid.count+' of '+paid.capacity+' verified active paid admissions ('+(100*paid.count/paid.capacity).toFixed(1)+'%) · '+paid.complimentary+' complimentary · '+paid.sandbox+' sandbox · '+paid.other+' other occupied / review'
+    :c?'Verified paid progress unavailable; admission payment records require review.':'Current availability and paid progress withheld until a fresh reconciled snapshot is available.';
+  q('pulse-updated').textContent=pulse.fresh?'Snapshot '+time(snapshot.generatedAt)+' · refreshes every 30 seconds when enabled.':'Current snapshot unavailable or expired.';
+}
 function render(d){
+  renderPulse();
   const c=d.capacity,r=d.revenue,v=d.vip;
   metrics('capacity-metrics',[['Approved capacity',c.capacity],['Database capacity',c.databaseCapacity],['Issued admissions',c.issued],['Checkout holds',c.held],['Available admissions',c.remaining],['Occupied ticket records',c.occupiedTicketRecords],['Complimentary occupied',c.complimentaryOccupied],['Sandbox occupied (review)',c.sandboxOccupied]]);
   q('inventory-note').textContent=c.note;
@@ -141,7 +173,7 @@ async function downloadExport(kind,button){
   }catch{q('export-status').textContent='CSV export unavailable. No file was downloaded.';}finally{button.disabled=false;}
 }
 function clearSnapshot(){
-  snapshot=null;receivedAt=null;renderMonitor();renderProfit();
+  snapshot=null;receivedAt=null;renderPulse();renderMonitor();renderProfit();
   q('insights-data').hidden=true;
   for(const id of ['roster-list','vip-search','command-arrivals','command-drinks','command-late','forecast-cards']){
     if(id==='vip-search')q(id).value='';
@@ -222,9 +254,10 @@ document.addEventListener('keydown',event=>{if(monitorOpen&&event.key==='Escape'
 q('export-vip').addEventListener('click',()=>downloadExport('vip-roster',q('export-vip')));
 q('export-finance').addEventListener('click',()=>downloadExport('financial-reconciliation',q('export-finance')));
 setInterval(()=>{
+  if(!document.hidden)renderPulse();
   if(monitorOpen&&!document.hidden)renderMonitor();
   if(snapshot&&!q('profit-calculate').disabled&&!currentSnapshot(snapshot,receivedAt,performance.now(),Date.now()))renderProfit();
 },1000);
 setInterval(()=>{if(!document.hidden&&(monitorOpen||q('auto-refresh').checked))refresh();},30000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseWake();if(monitorOpen){receivedAt=null;renderMonitor();}return;}renderProfit();if(monitorOpen){renderMonitor();acquireWake();}if(monitorOpen||q('auto-refresh').checked)refresh();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseWake();if(monitorOpen){receivedAt=null;renderMonitor();}return;}renderPulse();renderProfit();if(monitorOpen){renderMonitor();acquireWake();}if(monitorOpen||q('auto-refresh').checked)refresh();});
 refresh();

@@ -3,12 +3,17 @@ import { blobStore } from './_blob-store.mjs';
 import { env } from './_env.mjs';
 import { listEvents } from './_events.mjs';
 import { STORES,eventKey,sha256,emailIndexKey,phoneIndexKey,normalizedEmail,normalizedPhone,eventEmailIndexKey,eventPhoneIndexKey } from './_stores.mjs';
-import { membership,validAttendance } from './_community-policy.mjs';
+import { membership,validAttendance,foundingRecognition } from './_community-policy.mjs';
 import { writeAudit } from './_audit.mjs';
 export const LEGACY_STORE='wildones-legacy-community';
 export function communityEnabled(){return env('WILDONES_COMMUNITY_ENABLED')==='true';}
 export function importEnabled(){return globalThis.Netlify?.context?.deploy?.context==='production'&&env('WILDONES_LEGACY_IMPORT_ENABLED')==='true';}
 export async function legacyFor(userId){return blobStore(LEGACY_STORE).get('member/'+userId,{type:'json'});}
+export async function legacyRecognitionFor(user,record){
+  if(!record?.sourceId||!user?.userId)return null;
+  const claim=await blobStore(LEGACY_STORE).get('source/'+sha256(record.sourceId),{type:'json'});
+  return foundingRecognition(user,record,claim);
+}
 export async function recordsFor(storeName,eventId,userId){
   const store=blobStore(storeName),out=[];
   const listed=await store.list({prefix:eventId+'/'});

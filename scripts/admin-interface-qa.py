@@ -49,6 +49,32 @@ def audit(browser_type, options, output, engine):
                 return fulfill(route,{"assets":[{"name":name,"state":"passed","detail":"Synthetic valid PNG"} for name in ("icon.png","icon@2x.png","icon@3x.png","logo.png","logo@2x.png","logo@3x.png")]})
             if path=="/admin/interface-health" and parsed.query:
                 return fulfill(route,{"sha":"a"*40,"state":"passed","reason":"Synthetic exact-build evidence","findings":[]})
+            if path=="/admin/people" and request.method=="POST":
+                # All identities and source records here are synthetic, including a
+                # historical-only pending request and a verified founding member.
+                body=request.post_data_json or {}
+                if body.get("action")=="intelligence":
+                    assert body=={"action":"intelligence"}
+                    guest={"key":"passport:qa-person","name":"Synthetic Founding Wild One with a long name","founding":True,"collectibleNumbers":["FWO-0042"],"netCents":8000,"grossCents":15500,"refundCents":7500,"spendingCoverage":"partial","historicalPaymentsUnavailable":True,"attendance":2,"realms":["light","night"],"loyaltyTier":"Champion","tierIndex":3,"loyaltyReview":False,"activityReview":False,"reviewRequired":0,"recognition":["Top 10 recorded spending","Top 10 loyalty & attendance"],"alreadyHasNextRealm":False,"propensity":{"score":70,"repeatOrderScenarioCents":8000,"conditionalLifetimeCents":16000}}
+                    rank={"key":guest["key"],"name":guest["name"],"rank":1}
+                    return fulfill(route,{"generatedAt":"2027-02-15T00:00:00Z","nextRealm":{"name":"HALORA"},"summary":{"included":1,"excluded":0,"archiveOnly":1,"uncertain":0,"recordedNetCents":8000,"recordedSpenders":1,"historicalPaymentGaps":1,"verifiedVisits":2,"founding":1,"numberedFounders":1},"missing":[],"rosters":{"spending":[rank],"loyalty":[rank],"attendance":[rank]},"rows":[guest]})
+                if body.get("action")=="intelligence-export":
+                    assert body=={"action":"intelligence-export"}
+                    return route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="Guest,Collectible number\r\nSynthetic,FWO-0042\r\n")
+                if body.get("action")=="timeline":
+                    return fulfill(route,{"events":[{"id":"fixture-1","category":"Attendance","title":"Verified NOCTURNE attendance","at":"2026-09-07T02:00:00Z","event":"NOCTURNE 2026","status":"verified","source":"Verified import"},{"id":"fixture-2","category":"Applications","title":"Application submitted","at":None,"event":"NOCTURNE 2026","source":"Historical archive"}],"total":2,"nextOffset":None,"missing":["cycleAudit"],"exceptions":0,"spending":{"currency":"USD","grossCents":15500,"settledRefundCents":7500,"netCents":8000,"paidOrders":1,"fullyRefundedOrders":0,"excludedSandbox":1,"excludedPending":0,"excludedDuplicateRefunds":0,"reviewRequired":0,"coverage":"partial"}})
+                if body.get("action")=="report":
+                    assert body=={"action":"report","key":"passport:qa-person"}
+                    return route.fulfill(status=200,content_type="text/csv; charset=utf-8",body="Record type,Description\r\nActivity,Synthetic history\r\n")
+                rows=[
+                    {"key":"passport:qa-person","primary":"qa-person","name":"Synthetic Founding Wild One with a long name","accounts":[{"id":"qa-person","name":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","original":"original@example.invalid","phone":"0000000001","status":"active","login":"2026-12-20T00:00:00Z","realms":["Ticket paid","","","2026 migration: verified"]}],"requests":[{"sourceId":"qa-approved","fullName":"Synthetic Founding Wild One","email":"founding-guest@example.invalid","phone":"0000000001","status":"approved","whyNocturne":"Synthetic long historical application detail."}],"memberships":[{"userId":"qa-person","sourceId":"qa-approved","status":"founding","attendance":"verified","ticketId":"QA-TICKET-1","checkedInAt":"2026-09-07T02:00:00Z","recognition":{"founding":True}}],"review":False,"sharedContact":False},
+                    {"key":"request:qa-pending","primary":None,"name":"Synthetic Pending Applicant","accounts":[],"requests":[{"sourceId":"qa-pending","fullName":"Synthetic Pending Applicant","email":"pending@example.invalid","status":"pending"}],"memberships":[],"review":False,"sharedContact":False}
+                ]
+                if body.get("filter")=="pending":rows=rows[1:]
+                elif body.get("filter")=="founding":rows=rows[:1]
+                query=str(body.get("query","")).lower()
+                if query:rows=[r for r in rows if query in json.dumps(r).lower()]
+                return fulfill(route,{"summary":{"applications":2,"decisions":{"approved":1,"pending":1,"declined":0,"shortlist":0},"passportRecords":1,"passportEntries":1,"directoryEntries":2,"linkedRequests":1,"archiveOnly":1,"memberships":1,"founding":1,"sourceExceptions":0,"sharedContactEntries":0},"events":["AUREVA","HALORA","SUNVEIL","NOCTURNE"],"total":len(rows),"offset":0,"rows":rows,"nextOffset":None})
             if path=="/admin/community" and parsed.query:
                 return fulfill(route,{"counts":{"imported":114,"founding":60,"campaignEligible":56},"rewards":[],"migrationEnabled":False,"communityEnabled":True,"salesOpen":False})
             if path=="/api/admin/passport-cohort":
@@ -95,6 +121,49 @@ def audit(browser_type, options, output, engine):
                 page.on("pageerror",lambda exc:errors.append(str(exc)))
                 page.goto(ORIGIN+path,wait_until="networkidle",timeout=15000)
                 page.locator("h1:visible").first.wait_for(state="visible",timeout=5000)
+                if path=="/admin/people":
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
+                    expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")
+                    expect(page.locator("#intelligenceResults")).to_be_hidden()
+                    page.locator("#intelligenceLoad").click()
+                    expect(page.locator("#intelligenceResults")).to_be_visible()
+                    expect(page.locator("#intelligenceMetrics")).to_contain_text("$80.00")
+                    expect(page.locator("#intelligenceRosters")).to_contain_text("Top 10 loyalty & attendance")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("FWO-0042")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("70 / 100")
+                    expect(page.locator("#intelligenceMethod")).to_contain_text("not a calibrated probability")
+                    page.locator("#intelligenceSort").select_option("propensity")
+                    page.locator("#intelligenceQuery").fill("missing")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("No matching eligible guest records")
+                    page.locator("#intelligenceQuery").fill("FWO-0042")
+                    expect(page.locator("#intelligenceRows")).to_contain_text("FWO-0042")
+                    page.locator("#intelligenceExport").click()
+                    expect(page.locator("#intelligenceStatus")).to_contain_text("snapshot was exported")
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "Guest Intelligence horizontal overflow"
+                    page.locator(".people-record summary").first.click()
+                    expect(page.locator(".people-record[open]").get_by_text("Original NOCTURNE application",exact=True)).to_be_visible()
+                    expect(page.get_by_text("QA-TICKET-1",exact=True)).to_be_visible()
+                    panel=page.locator(".people-record[open] .people-timeline")
+                    panel.get_by_role("button",name="Load activity").click()
+                    expect(panel.get_by_text("Verified NOCTURNE attendance",exact=True)).to_be_visible()
+                    expect(panel.get_by_text("Time not recorded",exact=True)).to_be_visible()
+                    expect(panel.get_by_text("Unavailable sources:",exact=False)).to_be_visible()
+                    expect(panel.get_by_role("button",name="All recorded activity shown")).to_be_disabled()
+                    expect(panel.locator(".people-spending")).to_contain_text("$80.00")
+                    expect(panel.locator(".people-spending")).to_contain_text("Incomplete coverage")
+                    panel.get_by_role("button",name="Export guest history (CSV)").click()
+                    expect(panel.get_by_text("Guest history exported.",exact=False)).to_be_visible()
+                    page.locator("#peopleFilterStatus").select_option("pending")
+                    expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
+                    expect(page.locator(".people-record summary")).to_contain_text("Synthetic Pending Applicant")
+                    page.locator("#peopleFilterStatus").select_option("all")
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2")
+                    page.locator("#peopleQuery").fill("qa-approved")
+                    page.locator("#peopleFilter button").click()
+                    expect(page.locator("#peopleStatus")).to_have_text("1 matching entries · Showing 1–1")
+                    page.locator("#peopleQuery").fill("")
+                    page.locator("#peopleFilter button").click()
+                    expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2")
                 if path=="/admin/operations":
                     if width in LANDSCAPE_PHONE_WIDTHS:
                         assert page.locator('.ops-toolbar').evaluate(
@@ -320,3 +389,4 @@ if __name__=="__main__":
         if args.browser=="chromium" and not Path(engine.executable_path).exists() and shutil.which("chromium"):
             options["executable_path"]=shutil.which("chromium")
         audit(engine,options,args.output,args.browser)
+

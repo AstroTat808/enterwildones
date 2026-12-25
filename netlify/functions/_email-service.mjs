@@ -5,6 +5,9 @@ import { env } from './_env.mjs';
 import { getEvent, requireEvent } from './_events.mjs';
 import { makeTicketToken } from './_ticket-token.mjs';
 import { renderTicketEmail, renderBrandedNoticeEmail } from './_mail-templates.mjs';
+import { PURCHASE_DOCUMENT_VERSION } from './_purchase-documents.mjs';
+import { livePurchaseDocuments } from './_purchase-records.mjs';
+import { createPurchaseOutbox } from './_purchase-email-outbox.mjs';
 
 const MAX_ATTEMPTS = 5;
 const RETRY_DELAYS = [300000, 1800000, 7200000, 21600000];
@@ -99,11 +102,14 @@ export async function sendTicketReceipt(eventId, ticketId) {
   const ticket = await tickets.get(eventKey(eventId, ticketId), { type: 'json' }).catch(() => null);
   if (!ticket || !['paid', 'checked_in'].includes(ticket.status) || ticket.eventId !== eventId)
     return { sent: false, reason: 'ticket_not_active' };
-  const application = await blobStore(STORES.applications).get(eventKey(eventId, ticket.applicationId), { type: 'json' }).catch(() => null);
-  if (!application || !validAddress(application.email)) return { sent: false, reason: 'recipient_not_found' };
   const payment = ticket.paymentId ? await blobStore(STORES.payments).get(eventKey(eventId, ticket.paymentId), { type: 'json' }).catch(() => null) : null;
   if (ticket.ticketSource !== 'comp' && (!payment || payment.status !== 'paid'))
     return { sent: false, reason: 'payment_not_confirmed' };
+  // Only newly finalized, versioned purchases enter the new two-message
+  // workflow; an old webhook retry must not retroactively mail prior guests.
+  if (payment?.purchaseDocumentVersion === PURCHASE_DOCUMENT_VERSION) return queuePurchaseEmails(eventId,ticketId,payment.paymentId);
+  const application = await blobStore(STORES.applications).get(eventKey(eventId, ticket.applicationId), { type: 'json' }).catch(() => null);
+  if (!application || !validAddress(application.email)) return { sent: false, reason: 'recipient_not_found' };
   const token = makeTicketToken(ticket);
   if (!token) return { sent: false, reason: 'ticket_token_unavailable' };
   const site = (env('WILDONES_SITE_URL') || 'https://enterwildones.com').replace(/\/$/, '');
@@ -142,6 +148,11 @@ export async function sendTicketReceipt(eventId, ticketId) {
       'Support: ' + env('WILDONES_HELP_EMAIL', 'help@enterwildones.com')].join('\n')
   });
 }
+
+// Use the existing Resend transport, idempotency tracking and sender.
+const purchaseOutbox=()=>createPurchaseOutbox({blobStore,trackedEmail,liveOnly:livePurchaseDocuments(),support:env('WILDONES_HELP_EMAIL','help@enterwildones.com')});
+export const queuePurchaseEmails=(eventId,ticketId,paymentId)=>purchaseOutbox().queuePurchaseEmails(eventId,ticketId,paymentId);
+export const retryPurchaseOutbox=(eventId,max)=>purchaseOutbox().retryPurchaseOutbox(eventId,max);
 
 export async function updateDeliveryEvent(event) {
   const type = String(event?.type || '');
@@ -191,7 +202,7 @@ export async function updateDeliveryEvent(event) {
   return { status, record, shouldAlert: TERMINAL_FAILURES.has(status) || status === 'delivery_delayed' };
 }
 export async function dispatchFailureAlert({ type, record, providerId }) {
-  if (!record || record.kind === 'delivery_alert' || !getEvent(record.eventId)) return { skipped: true };
+  if (!record || ['delivery_alert','preview_test'].includes(record.kind) || !getEvent(record.eventId)) return { skipped: true };
   const to = env('WILDONES_EMAIL_ALERT_TO');
   if (!validAddress(to)) return { skipped: true, reason: 'alert_recipient_not_configured' };
   const mail = renderBrandedNoticeEmail({
@@ -240,6 +251,16 @@ export async function emailHealth(eventId) {
     if (item.status === 'accepted') summary.awaitingProvider++;
     if (item.status === 'api_failed' && item.retryable && item.nextRetryAt && Date.parse(item.nextRetryAt) <= now) summary.retriesDue++;
   }
+  // Jobs without a provider acceptance (for example, an invalid or changed
+  // Passport recipient) still need an operator-visible queue status.
+  const outbox=await store.list({prefix:'purchase-outbox/'+eventId+'/'});
+  summary.purchaseQueued=0;summary.purchaseNeedsReview=0;
+  for(const {key} of outbox.blobs||[]){
+    const job=await store.get(key,{type:'json'}).catch(()=>null);
+    if(job?.eventId!==eventId)continue;
+    if(['queued','retry'].includes(job.status))summary.purchaseQueued++;
+    if(job.status==='needs_review')summary.purchaseNeedsReview++;
+  }
   rows.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   return { eventId, summary, messages: rows.slice(0, 80).map((r) => ({
     kind: r.kind, sourceId: r.sourceId || null, recipient: r.toMasked,
@@ -263,3 +284,4 @@ export async function pendingReceiptRetries(eventId, max = 20) {
   }
   return due;
 }
+

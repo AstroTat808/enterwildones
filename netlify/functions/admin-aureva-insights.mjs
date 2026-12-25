@@ -53,7 +53,7 @@ export default async(req)=>{
       console.info(JSON.stringify({action:'admin.report.generated',role:'admin',eventId:AUREVA,kind,snapshotUtc:snapshot.generatedAt}));
       return csvResponse(csv,kind,snapshot.generatedAt);
     }
-    return json({...snapshot,command:commandView({tickets,payments,entitlements,applications,...ledger,roster:snapshot.roster}),forecast:forecastView({capacity:snapshot.capacity,offer,schedule:ticketPricingSchedule(AUREVA),catalog:addonCatalog(AUREVA),revenue:snapshot.revenue,endsAt:event.endsAt,now})});
+    return json({...snapshot,eventTiming:{startsAt:event.startsAt,endsAt:event.endsAt,timezone:event.timezone},command:commandView({tickets,payments,entitlements,applications,...ledger,roster:snapshot.roster}),forecast:forecastView({capacity:snapshot.capacity,offer,schedule:ticketPricingSchedule(AUREVA),catalog:addonCatalog(AUREVA),revenue:snapshot.revenue,endsAt:event.endsAt,now})});
   }catch{
     // Never leak guest identities or provider errors in logs or responses.
     console.error('AUREVA insights snapshot incomplete.');

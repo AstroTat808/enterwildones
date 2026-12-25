@@ -40,7 +40,7 @@ test('Synthetic guest journey from CRM to Passport rewards, waiver gate, check-i
   './_passport-login-evidence.mjs':'export const recordVerifiedPassportLoad=async()=>{}',
   './_passport-cohort.mjs':'export const pilotStep=async()=>{}',
   './_cycle-rewards.mjs':'export const rewardState=async()=>null,claimedEndorsement=async()=>null',
-  './_community.mjs':'export const LEGACY_STORE="wildones-legacy-community",communityEnabled=()=>true,legacyFor=async()=>null,communityInvitationAllowed=async()=>true',
+  './_community.mjs':'export const LEGACY_STORE="wildones-legacy-community",communityEnabled=()=>true,legacyFor=async()=>null,legacyRecognitionFor=async()=>null,communityInvitationAllowed=async()=>true',
   './_sales-control.mjs':'export const runtimeEvent=async e=>({...e,ticketSalesOpen:true})',
   './_admission-inventory.mjs':'export const issueCompAdmission=async()=>({alreadyIssued:f.seats++>0})',
   './_waiver-evidence.mjs':'export const waiverGate=async()=>({ready:f.waiver,baseSigned:f.waiver})',

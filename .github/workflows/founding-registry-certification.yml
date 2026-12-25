@@ -1,0 +1,41 @@
+name: Founding registry certification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/founding-registry-certification.yml'
+      - 'docs/migrations/founding-collectible-numbers.sql'
+      - 'netlify/functions/_founding-number.mjs'
+      - 'netlify/functions/_community-policy.mjs'
+      - 'netlify/functions/founding-membership-wallet.mjs'
+      - 'scripts/rehearse-founding-numbers.mjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/founding-registry-certification.yml'
+      - 'docs/migrations/founding-collectible-numbers.sql'
+      - 'netlify/functions/_founding-number.mjs'
+      - 'netlify/functions/_community-policy.mjs'
+      - 'netlify/functions/founding-membership-wallet.mjs'
+      - 'scripts/rehearse-founding-numbers.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    name: PostgreSQL migration, concurrent allocation and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Test the checked-out migration on a private local socket
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          env -i PATH=/usr/lib/postgresql/16/bin:/usr/bin:/bin "$(command -v node)" scripts/rehearse-founding-numbers.mjs

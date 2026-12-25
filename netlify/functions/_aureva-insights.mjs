@@ -112,6 +112,33 @@ export function recordedReceipts(live){
   return {currency:'usd',grossCents,settledRefundCents:unknownRefunds?null:knownRefundCents,unknownRefunds};
 }
 
+// Count only current active, positively matched, live paid admissions. This is
+// net active-ticket momentum by recorded payment confirmation time, not gross
+// checkouts, holds, comp tickets, upgrades, refunds, or a Stripe settlement feed.
+export function salesVelocityView({tickets,payments,capacity,tiers,now}){
+  const unavailable=reason=>({available:false,reason});
+  if(capacity?.ready!==true||tiers?.unmatchedAdmissionOrders!==0||!Number.isSafeInteger(now))return unavailable('Admission inventory or payment matching requires review.');
+  const rows=tiers.rows;
+  if(!Array.isArray(rows)||!rows.length||!rows.every(r=>validCents(r.activeAdmissions)))return unavailable('Verified paid count unavailable.');
+  const expected=rows.reduce((n,r)=>n+r.activeAdmissions,0);
+  const byTicket=uniqueBy(tickets,'ticketId'),times=[];
+  for(const p of canonicalPayments(payments)){
+    if(p.eventId!==AUREVA||p.purchaseType==='addon'||p.status!=='paid'||reviewRequired(p))continue;
+    const t=byTicket.get(p.ticketId);
+    if(!t||t.eventId!==AUREVA||t.ticketSource==='comp'||sandbox(t)||!ACTIVE.has(t.status)||!t.userId||t.userId!==p.userId||t.paymentId!==p.paymentId)continue;
+    if(Math.min(netPaidCents(p),p.admissionPriceCents??p.amountTotal)<=0)return unavailable('An active admission has no verified positive receipt.');
+    // paidAt is saved when the verified payment and ticket are fulfilled.
+    // Never substitute checkout-created, refund-updated or ticket-edit timestamps.
+    const paidAt=typeof p.paidAt==='string'&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(p.paidAt)?Date.parse(p.paidAt):NaN;
+    if(!Number.isFinite(paidAt)||paidAt<0||paidAt>now)return unavailable('A verified paid admission lacks a trustworthy confirmation timestamp.');
+    times.push(paidAt);
+  }
+  if(!validCents(expected)||times.length!==expected||expected>capacity.issued-capacity.complimentaryOccupied-capacity.sandboxOccupied)
+    return unavailable('Active paid admissions do not reconcile.');
+  const day=86400000,oldest=times.reduce((min,t)=>Math.min(min,t),Infinity);
+  return {available:true,reason:null,total:times.length,last24h:times.filter(t=>t>now-day).length,last7d:times.filter(t=>t>now-7*day).length,
+    observed24h:oldest<=now-day,observed7d:oldest<=now-7*day};
+}
 export function buildAurevaInsights({tickets=[],payments=[],entitlements=[],applications=[],ledgers=[],ledgerAvailable=false,inventory,offer,salesOpen=false,now=Date.now()}){
   for(const items of [tickets,payments,entitlements,applications,ledgers])if(items.some(x=>x?.eventId!==AUREVA))throw new Error('Cross-realm reporting records.');
   const ticketById=uniqueBy(tickets,'ticketId'),applicationById=uniqueBy(applications,'applicationId'),ledgerById=uniqueBy(ledgers,'ticketId');
@@ -164,12 +191,14 @@ export function buildAurevaInsights({tickets=[],payments=[],entitlements=[],appl
   if(!validCents(net)||!validCents(revenue.refundedBundleAddonsCents)||
      (receipts.settledRefundCents!==null&&receipts.grossCents-receipts.settledRefundCents!==net))
     throw new Error('Payment breakdown does not reconcile.');
+  const capacity=capacityView(inventory,tickets),tiers=tierSummary(tickets,live);
+  const velocity=salesVelocityView({tickets,payments:live,capacity,tiers,now});
   return {eventId:AUREVA,generatedAt:new Date(now).toISOString(),ledgerAvailable:Boolean(ledgerAvailable),salesOpen:Boolean(salesOpen),
     offer:offer?{phase:offer.phase,name:offer.name,priceCents:offer.priceCents,endsAt:offer.endsAt||null,next:offer.next||null}:null,
-    capacity:capacityView(inventory,tickets),
+    capacity,velocity,
     revenue:{...revenue,...receipts,totalNetRevenueCents:net,
       reviewPayments:live.filter(reviewRequired).length,excludedSandboxPayments:payments.filter(sandbox).length},
-    tiers:tierSummary(tickets,live),vip,roster,
+    tiers,vip,roster,
     rosterSummary:{active:roster.filter(x=>x.vipStatus==='active').length,inactive:roster.filter(x=>x.vipStatus==='inactive').length,review:roster.filter(x=>x.vipStatus==='review').length,ledgerReview:roster.filter(x=>x.ledgerNeedsReview).length,
       unmatchedVipOrders:live.filter(p=>(directVip(p)||isVipUpgradePayment(p))&&(!ticketById.has(p.ticketId)||ticketById.get(p.ticketId).userId!==p.userId)).length}};
 }

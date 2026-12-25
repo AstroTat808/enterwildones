@@ -14,6 +14,9 @@
 [functions."ticket-wallet"]
   included_files = ["netlify/functions/wallet-assets/**"]
 
+[functions."founding-membership-wallet"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+
 [functions."admin-interface-health"]
   included_files = ["netlify/functions/wallet-assets/**"]
 
@@ -248,3 +251,11 @@
     X-Robots-Tag = "noindex, nofollow, noarchive"
     Referrer-Policy = "no-referrer"
     Cache-Control = "no-cache"
+
+
+[functions."passport-purchase-wallet"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+
+[functions."purchase-wallet-updates"]
+  included_files = ["netlify/functions/wallet-assets/**"]
+

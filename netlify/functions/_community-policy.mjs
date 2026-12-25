@@ -8,6 +8,22 @@ export function legacyVerified(record){
   const t=Date.parse(record?.checkedInAt||'');
   return record?.sourceEvent===LEGACY_EVENT && record?.attendance==='verified' && record?.revokedAt==null && Boolean(record?.ticketId) && t>=LEGACY_START && t<=LEGACY_END;
 }
+// Historical recognition is display-only: it never grants checkout, a new check-in or a reward.
+export function legacySourceClaimMatches(userId,record,claim){
+  return Boolean(userId&&record?.userId===userId&&record.sourceEvent===LEGACY_EVENT&&
+    typeof record.sourceId==='string'&&record.sourceId.trim()&&
+    /^[a-f0-9]{64}$/.test(record.exportDigest||'')&&claim?.userId===userId&&
+    claim.sourceId===record.sourceId&&claim.exportDigest===record.exportDigest);
+}
+export function foundingRecognition(user,record,claim){
+  if(user?.status!=='active'||!legacySourceClaimMatches(user.userId,record,claim)||!legacyVerified(record))return null;
+  return {founding:true,eventId:LEGACY_EVENT,checkedInAt:record.checkedInAt};
+}
+// A Wallet field may only be constructed from a verified server recognition result.
+export function walletFounding(recognition){
+  const t=Date.parse(recognition?.checkedInAt||'');
+  return recognition?.founding===true&&recognition.eventId===LEGACY_EVENT&&t>=LEGACY_START&&t<=LEGACY_END;
+}
 export function validAttendance(event,ticket,checkins,userId){
   if(!ticket||ticket.eventId!==event.eventId||ticket.userId!==userId||ticket.status!=='checked_in')return false;
   if(ticket.ticketSource!=='comp'&&!String(ticket.paymentId||'').startsWith('cs_live_'))return false;
