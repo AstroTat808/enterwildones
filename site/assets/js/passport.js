@@ -301,12 +301,12 @@
   }
 
   // Separate the realm and tier into real flex items: no incidental word spacing.
-  function vipSeal(name,compact=false){
+  function vipSeal(name,compact=false,trigger=''){
     const label='<span class="vip-seal-realm">'+esc(name)+'</span> <span class="vip-seal-tier">VIP PASS</span>';
     // The genuine AUREVA card already has an approved purchase layout. Keep
     // its original seal box and inline copy; only previews use the larger seal.
-    if(compact)return '<p class="vip-credential-seal vip-credential-seal--compact tx-meta-label"><span aria-hidden="true">✦</span><span>'+label+'</span></p>';
-    return '<p class="vip-credential-seal tx-meta-label"><span class="vip-seal-star" aria-hidden="true">✦</span>'+label+'</p>';
+    if(compact)return '<p class="vip-credential-seal vip-credential-seal--compact tx-meta-label"><span aria-hidden="true">✦</span><span>'+label+'</span>'+trigger+'</p>';
+    return '<p class="vip-credential-seal tx-meta-label"><span class="vip-seal-star" aria-hidden="true">✦</span>'+label+trigger+'</p>';
   }
 
   // Signature controls carry display-only fields already authorized by this Passport.
@@ -322,8 +322,9 @@
       :'Included · agreement required';
     const fields={name:event.name,guest,start:event.startsAt,end:event.endsAt,timezone:event.timezone,drinks:drinkText,late:lateText,
       venue:preview?'Not applicable · design preview':'Private venue details are available on your authorized ticket',preview:String(preview)};
-    return '<button type="button" class="button ghost vip-signature-open" data-vip-signature-open aria-haspopup="dialog"'+
-      Object.entries(fields).map(([key,value])=>' data-vip-'+key+'="'+esc(value)+'"').join('')+'>Open VIP Signature</button>';
+    const attrs=Object.entries(fields).map(([key,value])=>' data-vip-'+key+'="'+esc(value)+'"').join('');
+    if(!preview)return '<button type="button" class="vip-seal-trigger" aria-label="Open '+esc(event.name)+' VIP Signature" title="Open VIP Signature" data-vip-signature-open aria-haspopup="dialog"'+attrs+'></button>';
+    return '<button type="button" class="button ghost vip-signature-open" data-vip-signature-open aria-haspopup="dialog"'+attrs+'>Open VIP Signature</button>';
   }
 
   function renderVipDemoCard(event){
@@ -384,7 +385,7 @@
       // benefits. A downloadable VIP document has stricter, server-verified payment eligibility.
       const vipDownload=Boolean(active&&validDocumentUrl(x.vipDocumentUrl));
       const vip=Boolean(active&&(vipDownload||(e.eventId==='aureva-2026'&&['drink_package','late_stay'].every(type=>activeEntitlements.some(a=>a.addonType===type)))));
-      const vipLabel=vip?vipSeal(e.name,e.realm==='light'):'';
+      const vipLabel=vip?vipSeal(e.name,e.realm==='light',signatureControl(e,vipDemoGuest,false,activeEntitlements,x.lateWaiverSigned===true)):'';
       const receipts=(Array.isArray(x.receipts)?x.receipts:[]).filter(r=>validDocumentUrl(r.url));
       const downloadButtons=(vipDownload||receipts.length)?'<div class="passport-purchase-documents"><h3 class="tx-meta-label">MY PURCHASE DOCUMENTS</h3>'+
         (vipDownload?'<a class="button ghost passport-vip-download" href="'+esc(x.vipDocumentUrl)+'" download>Download gold VIP ticket (PDF)</a><p class="passport-doc-note">Entry requires the live, waiver-protected QR code in your digital ticket.</p>'+nativeDocumentActions(x,x.vipDocumentUrl):'')+
@@ -392,7 +393,7 @@
 
       const entitlementBlock=activeEntitlements.length?'<div class="passport-entitlements"><span class="tx-meta-label">ADD-ONS</span><div class="passport-entitlement-list">'+activeEntitlements.map(a=>'<em class="tx-meta-label">'+esc(String(a.addonType).replaceAll('_',' '))+'</em>').join('')+'</div></div>':'';
       const actions=credentialActions(x,link);
-      return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'" data-pass-type="'+(vip?'vip':'standard')+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+vipLabel+ticketMeta+invitationMeta+entitlementBlock+actions+(vip?signatureControl(e,vipDemoGuest,false,activeEntitlements,x.lateWaiverSigned===true):'')+downloadButtons+'</article>';
+      return '<article class="passport-card" data-event-slug="'+esc(e.slug)+'" data-brand-realm="'+esc(e.realm)+'" data-passport-state="'+esc(state.kind)+'" data-pass-type="'+(vip?'vip':'standard')+'"><div class="passport-card-topline"><span class="passport-roman">'+esc(meta?.roman||'•')+'</span><span class="passport-credential-label tx-meta-label">DIGITAL REALM CREDENTIAL</span><span class="realm-chip tx-meta-label '+cls+'">'+esc(meta?.sub||e.realm)+'</span></div><img class="passport-card-logo" src="'+esc(window.WildOnesBrand.asset(e.realm))+'" alt="'+esc(window.WildOnesBrand.label(e.realm))+'" width="768" height="768" loading="eager" decoding="async"><h2 class="realm-key tx-card-title '+cls+'">'+esc(e.name)+'</h2><strong class="passport-state tx-meta-label">'+esc(state.label)+'</strong><p class="passport-card-tagline tx-body">'+esc(e.copy.tagline)+'</p>'+vipLabel+ticketMeta+invitationMeta+entitlementBlock+actions+downloadButtons+'</article>';
     });
     if(selected==='cycle'){
       const demo=vipDemoAllowed&&vipDemoActive;
