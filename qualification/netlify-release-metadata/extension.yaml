@@ -1,0 +1,10 @@
+# Qualification source only. Do not install until the SDK and headless
+# authentication tests in README.md have been verified.
+config:
+  slug: wildones-release-metadata
+  name: Wild Ones Release Metadata
+  scopes:
+    site: ["read"]
+  ui:
+    surfaces:
+      - extension-top-level-site-configuration

@@ -13,12 +13,12 @@ const production=()=>globalThis.Netlify?.context?.deploy?.context==='production'
 const db=()=>blobStore(STORE);
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const scope=id=>'sales-exception/'+EVENT+'/'+id;
-export async function readSalesException(){
+export async function readSalesException({sha=PUBLISHED_BUILD_SHA}={}){
   if(!production())return null;
   const record=await db().get(key,{type:'json',consistency:'strong'});
   if(!record)return null;
   const {archiveDigest,...approval}=record;
-  if(!validSalesException(approval,PUBLISHED_BUILD_SHA)||archiveDigest!==digest(approval)||!await verifyEvidence(scope(approval.id),archiveDigest))return null;
+  if(!validSalesException(approval,sha)||archiveDigest!==digest(approval)||!await verifyEvidence(scope(approval.id),archiveDigest))return null;
   return approval;
 }
 export async function approveSalesException({event,ready,runbook,report,release}){
@@ -40,7 +40,7 @@ export async function approveSalesException({event,ready,runbook,report,release}
 }
 export async function runtimeSalesExceptionMatches(state,rehearsal,event){
   if(!state?.salesExceptionId)return !state?.salesScope;
-  const a=await readSalesException();
+  const a=await readSalesException({sha:state.buildSha});
   return Boolean(state.salesScope==='sales-only'&&a?.id===state.salesExceptionId&&exceptionMatches(a,{sha:state.buildSha,runbook:{updatedAt:rehearsal?.updatedAt,items:storedRehearsalItems(rehearsal)},event}));
 }
 // Even after sales close or a new release is deployed, no public admission on

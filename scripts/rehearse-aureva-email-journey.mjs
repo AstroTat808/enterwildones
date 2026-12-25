@@ -98,7 +98,7 @@ assert.match(mockMessages[0].text, /\/invite/);
 assert.ok(mockMessages[0].html, 'Invitation email should include an HTML body.');
 assert.ok(mockMessages[0].html.includes('href="https://enterwildones.com/invite?code=' + approved.invite.code + '"'),
   'Branded invitation must contain the exact one-time prefilled code.');
-assert.match(mockMessages[0].html, /aureva-1200\.webp/);
+assert.match(mockMessages[0].html, /aureva-email\.png/);
 assert.match(mockMessages[0].html, /Redeem Your Invitation/);
 assert.match(mockMessages[0].text, new RegExp('invite\\?code=' + approved.invite.code));
 

@@ -6,7 +6,7 @@ const event=getEvent('aureva-2026');
 const offer={scheduleComplete:true,name:'FIRST LIGHT RELEASE',phase:1,priceCents:5500,endsAt:'2027-01-10T10:00:00Z'};
 test('AUREVA art, safe greeting, ticket price and Hawaii dates',()=>{
  const m=aurevaInvitation(event,offer,'Chris <test>');
- assert.match(m.html,/aureva-1200.webp/);
+ assert.match(m.html,/aureva-email.png/);
  assert.ok(!m.html.includes('Chris <test>'));
  for(const value of ['Saturday, January 23, 2027','7:00 PM','3:00 AM','21+','First Light: $55','January 9, 2027 at 11:59 PM HST','https://enterwildones.com/passport','opt out'])assert.ok(m.text.includes(value),value);
  assert.ok(!m.html.includes('token='));

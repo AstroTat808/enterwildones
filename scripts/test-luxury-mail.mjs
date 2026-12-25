@@ -11,20 +11,26 @@ import {aurevaInvitation} from '../netlify/functions/_aureva-invitation.mjs';
 
 const site = 'https://enterwildones.com';
 const link = site + '/passport/verify?token=synthetic-only&purpose=qa';
-const brand = site + '/assets/images/brand/enter-wild-ones-email.png';
 const event = getEvent('aureva-2026');
 const testOffer = {scheduleComplete:true,name:'FIRST LIGHT RELEASE',phase:1,priceCents:5500};
 
 function verifyLayout(html, {eventArt = false, realm = 'aureva'} = {}) {
   const images = [...html.matchAll(/<img\b[^>]*src="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(images, eventArt ? [brand, site + '/assets/images/realms/' + realm + '-1200.webp'] : [brand]);
+  assert.deepEqual(images, eventArt ? [site + '/assets/images/realms/' + realm + '-email.png'] : [site + '/assets/images/brand/enter-wild-ones-email.png']);
   assert.match(html, /class="mail-shell"[^>]*width="100%"/);
   assert.match(html, /max-width:600px;width:100%/);
   assert.match(html, /@media screen and \(max-width:360px\)/);
   assert.match(html, /<html lang="en" dir="ltr">/);
   assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
   assert.match(html, /role="presentation"/);
-  assert.match(html, /alt="Enter Wild Ones — The Four Realms"/);
+  if (eventArt) {
+    assert.match(html, /class="mail-wordmark"[^>]*>ENTER WILD ONES<\/p>/);
+    assert.match(html, /THE FOUR REALMS/);
+    assert.doesNotMatch(html, /enter-wild-ones-email\.png/);
+    assert.match(html, /<img\b[^>]*width="144" height="144"/);
+  } else {
+    assert.match(html, /alt="Enter Wild Ones — The Four Realms" width="252" height="70"/);
+  }
   assert.doesNotMatch(html, /<img\b[^>]*token=/);
   assert.doesNotMatch(html, /<img\b[^>]*code=/);
   assert.doesNotMatch(html, /<img\b[^>]*enter-wild-ones-1200\.webp/);
@@ -76,6 +82,9 @@ test('AUREVA invitation keeps verified price, age, time and opt-out, not private
     assert.ok(mail.text.includes(term),term);
   }
   assert.match(mail.html, /View my invitation/);
+  assert.ok(mail.html.indexOf('class="mail-cta"') < mail.html.indexOf('>Date</td>'));
+  assert.equal([...mail.html.matchAll(/Realm I [·-] Light/gi)].length,1);
+  assert.match(mail.subject, /First Light/);
   assert.doesNotMatch(mail.html, /token=/);
 });
 
@@ -159,4 +168,18 @@ test('Unknown or malicious event theme fields cannot influence styling or artwor
   const activation=renderPassportActivationEmail({name:'Sample Guest',link});
   assert.ok(activation.html.includes('bgcolor="#e7cb8e"'));
   verifyLayout(activation.html);
+});
+
+// PNG signatures and intrinsic dimensions prevent a missing, mislabeled or stretched mail asset.
+test('All five official email marks are valid high-resolution PNGs',()=>{
+  for(const realm of ['aureva','halora','sunveil','nocturne']){
+    const png=readFileSync(new URL('../site/assets/images/realms/'+realm+'-email.png',import.meta.url));
+    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16),320);
+    assert.equal(png.readUInt32BE(20),320);
+    assert.equal(png[25],6,'transparent RGBA asset');
+  }
+  const master=readFileSync(new URL('../site/assets/images/brand/enter-wild-ones-email.png',import.meta.url));
+  assert.equal(master.readUInt32BE(16),540);
+  assert.equal(master.readUInt32BE(20),150);
 });

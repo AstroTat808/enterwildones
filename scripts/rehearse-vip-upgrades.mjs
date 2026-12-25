@@ -23,9 +23,10 @@ globalThis.__vipSql=(parts,values)=>{
   if(sql.includes('SELECT * FROM wildones_drink_ledgers'))return ledgers.has(k)?[structuredClone(ledgers.get(k))]:[];
   throw new Error('Unexpected mock SQL: '+sql);
 };
-globalThis.Netlify={context:{deploy:{context:'production'}}};
+globalThis.Netlify={context:{deploy:{context:'production',published:true}}};
 const originalNow=Date.now;Date.now=()=>Date.parse('2026-12-08T12:00:00-10:00');
-const origin='https://vip-qa.example.invalid',eventId='aureva-2026',secret='whsec_mock_vip_test_only';
+// Request objects use the production origin; every provider fetch is intercepted below.
+const origin='https://enterwildones.com',eventId='aureva-2026',secret='whsec_mock_vip_test_only';
 Object.assign(process.env,{DATABASE_URL:'postgresql://qa.invalid/vip',STRIPE_SECRET_KEY:'sk_test_mock_vip_only',STRIPE_WEBHOOK_SECRET:secret,WILDONES_SITE_URL:origin,WILDONES_TICKET_ACCESS_SECRET:'qa-only-vip-ticket-secret-32-characters',WILDONES_AUREVA_2026_DRINK_PACKAGE_PRICE_CENTS:'7500',WILDONES_AUREVA_2026_DRINK_PACKAGE_CREDITS:'6',WILDONES_AUREVA_2026_LATE_STAY_PRICE_CENTS:'2500',WILDONES_AUREVA_2026_LATE_STAY_DEPARTURE_TIME:'10:00 AM'});
 const {STORES,eventKey}=await import('../netlify/functions/_stores.mjs');
 const {getEvent}=await import('../netlify/functions/_events.mjs');
@@ -92,6 +93,16 @@ const signed=async(type,obj,n)=>{
 const g=await makeGuest(1),key=eventKey(eventId,g.ticketId);
 const overview=(await import('../netlify/functions/admin-overview.mjs')).default;
 assert.equal((await overview(new Request(origin+'/api/admin/overview'))).status,401);
+// Candidate isolation is an independent prerequisite. A valid synthetic ticket
+// and signed webhook cannot bypass the unpublished or noncanonical boundary.
+globalThis.Netlify.context.deploy.published=false;
+assert.equal((await call(g,upgrade)).status,403);
+assert.equal((await signed('checkout.session.completed',{payment_status:'paid'},'candidate')).status,403);
+globalThis.Netlify.context.deploy.published=true;
+const noncanonical='https://vip-qa.example.invalid';
+assert.equal((await checkout(new Request(noncanonical+'/api/ticket/addon-checkout',{method:'POST',headers:{origin:noncanonical,'content-type':'application/json'},body:JSON.stringify({token:g.token,...upgrade})}))).status,403);
+assert.equal(requests.length,0,'Unpublished or noncanonical checkout cannot contact Stripe');
+
 assert.equal((await call({...g,token:'not-a-ticket'},upgrade)).status,400);
 const foreign=await makeGuest('mismatch');
 await ents.setJSON(eventKey(eventId,foreign.ticketId+'/drink_package'),{
@@ -157,3 +168,4 @@ assert.equal((await quote(g3)).vipUpgrade.state,'complete');
 assert.ok(globalThis.__vipLocks.some(sql=>sql.includes('pg_advisory_xact_lock')));
 Date.now=originalNow;
 console.log('Mock VIP checkout: stale quote, both/single items, late waiver, overlapping checkout, exact payment, duplicate callback, protected $75/$25 partial refunds and lost-response recovery passed.');
+

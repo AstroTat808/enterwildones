@@ -12,7 +12,7 @@
     const dl=q('#communityCounts');dl.replaceChildren();
     for(const [key,value] of Object.entries(d.counts||{})){const group=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=key.replace(/([A-Z])/g,' $1');dd.textContent=String(value);group.append(dt,dd);dl.append(group);}
     q('#rewardCounts').textContent=d.rewards?JSON.stringify(d.rewards,null,2):'Reward ledger not commissioned.';
-    q('#campaignStatus').textContent=(d.counts?.campaignEligible||0)+' verified opt-in founding recipients · AUREVA sales '+(d.salesOpen?'open':'closed')+' · campaign send disabled.';
+    q('#campaignStatus').textContent=(d.counts?.campaignEligible||0)+' verified opt-in founding recipients · AUREVA sales '+(d.salesOpen===true&&d.salesStatus==='open'?'open':'closed or unverified')+' · campaign send disabled.';
   }
   async function runBatch(action,offset,reviewToken,digest,approvedIds){
     const body={action,export:envelope,offset,limit:25,...(action==='apply'?{confirm:digest,reviewToken,approvedIds}:{})};
