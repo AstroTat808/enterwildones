@@ -3,6 +3,11 @@
   functions = "netlify/functions"
   command = "npm run build"
 
+# Production builds are allowed only while an incumbent deployment is locked.
+# This is intentionally independent of PR/preview QA and never publishes.
+[context.production]
+  command = "node scripts/production-publication-guard.mjs"
+
 [functions]
   node_bundler = "esbuild"
 

@@ -7,6 +7,8 @@ import { STORES } from './_stores.mjs';
 import { LEGACY_STORE,importEnabled,communityEnabled } from './_community.mjs';
 import { legacyVerified } from './_community-policy.mjs';
 import { getEvent } from './_events.mjs';
+import { runtimeEvent } from './_sales-control.mjs';
+import { communitySalesStatus } from './_community-sales-status.mjs';
 import { neon } from '@neondatabase/serverless';
 import { json } from './_response.mjs';
 const ORIGIN='https://enterwildones.com';
@@ -32,7 +34,7 @@ async function summary(){
     const sql=neon(env('DATABASE_URL'));
     rewards=await sql`SELECT reward_type,state,count(*)::int AS count,coalesce(sum(amount_cents),0)::int AS total_cents FROM wildones_cycle_rewards GROUP BY reward_type,state ORDER BY reward_type,state`;
   }catch{/* Table may not yet be commissioned. */}
-  return {counts,rewards,migrationEnabled:importEnabled(),communityEnabled:communityEnabled(),salesOpen:getEvent('aureva-2026')?.ticketSalesOpen===true,campaignSendingEnabled:false};
+  return {counts,rewards,migrationEnabled:importEnabled(),communityEnabled:communityEnabled(),...await communitySalesStatus(getEvent('aureva-2026'),runtimeEvent),campaignSendingEnabled:false};
 }
 const requestArchive = `
 <section aria-labelledby="requestsTitle">

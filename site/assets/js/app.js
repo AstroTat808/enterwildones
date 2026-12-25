@@ -15,15 +15,20 @@
           const href=e.ticketSalesOpen?(e.accessMode==='public'?`/public-tickets/${encodeURIComponent(e.slug)}`:'/invite')
             :e.applicationOpen?(e.routes?.apply||`/apply/${encodeURIComponent(e.slug)}`):null;
           if(href){
-            if(status.tagName==='A'){
-              status.href=href;
-              status.textContent=label;
-            }else{
-              const link=document.createElement('a');
-              link.dataset.eventStatus='';
-              link.href=href;
-              link.textContent=label;
-              status.replaceWith(link);
+            const action=status.tagName==='A'?status:document.createElement('a');
+            action.dataset.eventStatus='';
+            action.href=href;
+            action.textContent=label;
+            if(action!==status)status.replaceWith(action);
+            // Starting invitation sales must not displace the open application.
+            if(e.ticketSalesOpen&&e.accessMode==='application'&&e.applicationOpen){
+              const apply=document.createElement('a');
+              apply.dataset.eventStatus='';
+              apply.href=e.routes?.apply||`/apply/${encodeURIComponent(e.slug)}`;
+              apply.textContent='REQUEST ACCESS';
+              delete action.dataset.eventStatus;
+              action.dataset.inviteCheckout='';
+              action.before(apply);
             }
           }else if(status.tagName==='A'){
             const badge=document.createElement('span');

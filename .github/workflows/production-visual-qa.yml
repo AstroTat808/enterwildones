@@ -35,6 +35,10 @@ env:
 
 jobs:
   source-audit:
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     name: Source + build audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,6 +71,12 @@ jobs:
         env:
           VISUAL_RESULTS: visual-results
         run: python scripts/production_visual_qa.py --mode source
+      - name: Observe Netlify GitHub App and First Light without Netlify credentials
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/resolve-release-target.mjs --observe
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -456,6 +466,7 @@ jobs:
       - name: Verify artwork dimensions, decoding, clearance and approved hashes
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PRODUCTION_BASE_URL: ${{ needs.deploy-sync.outputs.base_url }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
             python scripts/audit_logo_integrity.py
@@ -543,7 +554,10 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: source-audit
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
+    outputs:
+      base_url: ${{ steps.exact.outputs.base_url }}
+      deploy_id: ${{ steps.exact.outputs.deploy_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -557,9 +571,16 @@ jobs:
           node-version: '22'
       - name: Prepare deterministic admin navigation exactly as the production build
         run: node scripts/prepare-admin-navigation.mjs
-      - name: Wait for production to match the pushed static payload
+      - name: Resolve exact immutable production-context deploy
+        id: exact
         env:
-          PRODUCTION_BASE_URL: https://enterwildones.com
+          NETLIFY_RELEASE_READ_TOKEN: ${{ secrets.NETLIFY_RELEASE_READ_TOKEN }}
+        run: node scripts/resolve-release-target.mjs
+      - name: Attest exact deploy ${{ steps.exact.outputs.deploy_id }}
+        run: test -n "${{ steps.exact.outputs.deploy_id }}"
+      - name: Wait for exact deploy to match the pushed static payload
+        env:
+          PRODUCTION_BASE_URL: ${{ steps.exact.outputs.base_url }}
           BEFORE_SHA: ${{ github.event.before || '' }}
         run: python scripts/production_visual_qa.py --mode wait --before "$BEFORE_SHA"
 
@@ -578,7 +599,7 @@ jobs:
           python-version: '3.12'
       - name: Read-only route, API, fail-closed auth, and header checks
         env:
-          PRODUCTION_BASE_URL: https://enterwildones.com
+          PRODUCTION_BASE_URL: ${{ needs.deploy-sync.outputs.base_url }}
           VISUAL_RESULTS: visual-results
         run: python scripts/production_visual_qa.py --mode smoke
       - uses: actions/upload-artifact@v4
@@ -708,7 +729,7 @@ jobs:
           python -m playwright install ${{ matrix.browser }}
       - name: Full responsive production browser audit
         env:
-          PRODUCTION_BASE_URL: https://enterwildones.com
+          PRODUCTION_BASE_URL: ${{ needs.deploy-sync.outputs.base_url }}
           VISUAL_RESULTS: visual-results
         run: python scripts/production_visual_qa.py --mode browser --suite ${{ matrix.suite }} --browser ${{ matrix.browser }} --viewport-group ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4

@@ -1,3 +1,4 @@
+import {activeReleaseGrant} from './_release-grant.mjs';
 import {runtimeSalesExceptionMatches,readSalesException} from './_sales-exception.mjs';
 import {exceptionMatches,storedRehearsalItems} from './_sales-exception-policy.mjs';
 import {readPurchaseDeferral,readPurchaseWatch} from './_purchase-deferral.mjs';
@@ -25,21 +26,31 @@ export async function salesAuthorization(){
 }
 export async function runtimeEvent(event){
   if(!event||event.eventId!==AUREVA)return event;
+  if(globalThis.Netlify?.context?.deploy?.published===false)return {...event,ticketSalesOpen:false,commissioningCheckoutDeferred:true};
   // Static flags never unlock AUREVA. A subsequent deployment must be certified
   // and explicitly reauthorized; unavailable authorization storage means closed.
   let open=false;
   try{
     const state=await salesAuthorization();
     if(state?.open!==true)return {...event,ticketSalesOpen:false};
+    if(!(state.buildSha===PUBLISHED_BUILD_SHA)&&!await activeReleaseGrant(state))return {...event,ticketSalesOpen:false,commissioningCheckoutDeferred:true};
+    return await runtimeSalesGates(state,event);
+  }catch{}
+  return {...event,ticketSalesOpen:open};
+}
+// Read-only gate evaluation; callers must separately verify deploy authorization.
+export async function runtimeSalesGates(state,event){
+  let open=false;
+  try{
     const [rehearsal,archive]=await Promise.all([blobStore('wildones-rehearsal').get(AUREVA,{type:'json',consistency:'strong'}),archiveHealth()]);
     if(!await runtimeSalesExceptionMatches(state,rehearsal,event))return {...event,ticketSalesOpen:false};
     const offer=currentTicketOffer(AUREVA),schedule=ticketPricingSchedule(AUREVA);
     const configured=['DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','WILDONES_ADMIN_KEY','WILDONES_ADMIN_SESSION_SECRET','WILDONES_PASSPORT_SESSION_SECRET','WILDONES_TICKET_QR_SECRET','WILDONES_TICKET_ACCESS_SECRET','WILDONES_CHECKIN_KEY','WILDONES_CHECKIN_SESSION_SECRET','WILDONES_BAR_KEY','WILDONES_BAR_SESSION_SECRET','WILDONES_TURNSTILE_SITE_KEY','WILDONES_TURNSTILE_SECRET_KEY','RESEND_API_KEY','WILDONES_EMAIL_FROM','WILDONES_AUREVA_2026_VENUE_NAME','WILDONES_AUREVA_2026_VENUE_ADDRESS','WILDONES_INVITE_ACCESS_SECRET'].every(k=>Boolean(env(k)));
     if(state.purchaseDeferralId){
       event={...event,commissioningCheckoutDeferred:true};
-      if(!watchAllowsSales(state,await readPurchaseDeferral(),await readPurchaseWatch(state)))return {...event,ticketSalesOpen:false};
+      if(!watchAllowsSales(state,await readPurchaseDeferral({sha:state.buildSha}),await readPurchaseWatch(state)))return {...event,ticketSalesOpen:false};
     }
-    open=state?.open===true&&state.eventId===AUREVA&&state.buildSha===PUBLISHED_BUILD_SHA&&
+    open=state?.open===true&&state.eventId===AUREVA&&
       state.releaseVerified===true&&configured&&archive.healthy===true&&Boolean(rehearsal?.updatedAt)&&rehearsal.updatedAt===state.rehearsalUpdatedAt&&stripeMode()==='live'&&schedule.complete&&schedule.phases.map(p=>p.priceCents).join(',')==='5500,6500,7500'&&Boolean(offer?.priceCents)&&Number(env('WILDONES_AUREVA_2026_TICKET_CAPACITY'))===200&&Number(env('WILDONES_AUREVA_2026_DRINK_PACKAGE_PRICE_CENTS'))===7500&&Number(env('WILDONES_AUREVA_2026_DRINK_PACKAGE_CREDITS'))===6&&Number(env('WILDONES_AUREVA_2026_LATE_STAY_PRICE_CENTS'))===2500&&env('WILDONES_AUREVA_2026_LATE_STAY_DEPARTURE_TIME')==='10:00 AM'&&Date.now()<Date.parse(event.startsAt);
   }catch{}
   return {...event,ticketSalesOpen:open};
@@ -51,7 +62,7 @@ async function github(path){
   if(!res.ok)throw Error('GitHub release verification unavailable.');
   return res.json();
 }
-export async function deployedReleaseCertification(){
+export async function deployedReleaseCertification({deployId}={}){
   const sha=PUBLISHED_BUILD_SHA;
   if(!publishedProduction()||!validBuild())return {sha,ready:false,reason:'Exact published build SHA unavailable.'};
   try{
@@ -62,11 +73,20 @@ export async function deployedReleaseCertification(){
     const certification=runs.filter(x=>x.name==='Release Certification').sort((a,b)=>b.run_number-a.run_number)[0];
     if(!certification||!REQUIRED_WORKFLOWS.every(n=>runs.some(x=>x.name===n)))return {sha,ready:false,reason:'Required release workflows are missing.'};
     const jobs=await completeGithubListing(github,'actions/runs/'+certification.id+'/jobs?filter=latest','jobs');
-    return releaseResult({sha,runs,jobs,checks});
+    const result=releaseResult({sha,runs,jobs,checks});
+    if(deployId){
+      const qa=runs.filter(x=>x.name==='Production visual QA').sort((a,b)=>b.run_number-a.run_number)[0];
+      const exactJobs=await completeGithubListing(github,'actions/runs/'+qa.id+'/jobs?filter=latest','jobs');
+      const sync=exactJobs.find(j=>j.name==='Confirm production deployment'&&j.status==='completed'&&j.conclusion==='success');
+      const attestation=sync?.steps?.find(s=>s.name==='Attest exact deploy '+deployId&&s.status==='completed'&&s.conclusion==='success');
+      if(!attestation)return {...result,ready:false,reason:'Hosted QA did not attest this exact deploy ID.'};
+      return {...result,deployId,qaRunId:qa.id,deploySyncJobId:sync.id};
+    }
+    return result;
   }catch{return {sha,ready:false,reason:'GitHub release evidence could not be verified.'};}
 }
 export async function persistSalesAuthorization({open,report,release,rehearsalUpdatedAt,certificate,event,salesException}){
-  if(!publishedProduction()||!validBuild())throw Error('Published production build required.');
+  if(!publishedProduction()||!validBuild()||globalThis.Netlify?.context?.deploy?.published===false)throw Error('Published production build required.');
   if(open&&(!certificate?.id||!certificate?.digest||certificate.details?.decision!=='GO'||!rehearsalUpdatedAt||!orderRequirementSatisfied(report)||release?.ready!==true||release.sha!==PUBLISHED_BUILD_SHA))throw Error('Commissioning authorization prerequisites changed.');
   let approved;
   if(open&&deferralSatisfies(report)){

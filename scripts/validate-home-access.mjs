@@ -20,6 +20,7 @@ class FakeElement {
     this.replacement=null;
     this.classList={add(){}};
   }
+  before(element){this.previous=element;}
   replaceWith(element){this.replacement=element;}
 }
 
@@ -66,5 +67,26 @@ assert.equal(publicSales.textContent,'TICKETS OPEN');
 const inviteSales=await hydrate({...aureva,ticketSalesOpen:true},'a');
 assert.equal(inviteSales.href,'/invite');
 assert.equal(inviteSales.textContent,'INVITED GUEST CHECKOUT');
+
+// While sales are invitation-only, new applicants still need their own action.
+for(const tag of ['a','span']){
+  const checkout=await hydrate({...aureva,ticketSalesOpen:true},tag);
+  assert.equal(checkout.tagName,'A');
+  assert.equal(checkout.href,'/invite');
+  assert.equal(checkout.textContent,'INVITED GUEST CHECKOUT');
+  assert.equal(checkout.dataset.inviteCheckout,'');
+  assert.ok(!('eventStatus' in checkout.dataset));
+  assert.equal(checkout.previous.tagName,'A');
+  assert.equal(checkout.previous.dataset.eventStatus,'');
+  assert.equal(checkout.previous.href,'/apply/aureva');
+  assert.equal(checkout.previous.textContent,'REQUEST ACCESS');
+}
+const inviteOnly=await hydrate({...aureva,applicationOpen:false,ticketSalesOpen:true},'a');
+assert.equal(inviteOnly.href,'/invite');
+assert.equal(inviteOnly.dataset.eventStatus,'');
+assert.equal(inviteOnly.previous,undefined);
+assert.equal(publicSales.previous,undefined);
+assert.equal(open.previous,undefined);
+assert.equal(closed.previous,undefined);
 
 console.log('AUREVA homepage access link and status transitions validated.');

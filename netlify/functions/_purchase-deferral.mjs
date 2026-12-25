@@ -1,3 +1,4 @@
+import {activeReleaseGrant} from './_release-grant.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {blobStore} from './_blob-store.mjs';
 import {appendLaunchHistory} from './_launch-history.mjs';
@@ -10,12 +11,12 @@ const production=()=>globalThis.Netlify?.context?.deploy?.context==='production'
 const db=()=>blobStore(STORE);
 const scope=id=>'purchase-deferral/'+EVENT+'/'+id;
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
-export async function readPurchaseDeferral(){
+export async function readPurchaseDeferral({sha=PUBLISHED_BUILD_SHA}={}){
   if(!production())return null;
   const record=await db().get(key,{type:'json',consistency:'strong'});
   if(!record)return null;
   const {archiveDigest,...approval}=record;
-  if(!validApproval(approval,PUBLISHED_BUILD_SHA)||archiveDigest!==digest(approval)||!await verifyEvidence(scope(approval.id),archiveDigest))return null;
+  if(!validApproval(approval,sha)||archiveDigest!==digest(approval)||!await verifyEvidence(scope(approval.id),archiveDigest))return null;
   return approval;
 }
 export async function approvePurchaseDeferral({event,report,release}){
@@ -46,7 +47,7 @@ export async function readPurchaseWatch(auth){
   return state;
 }
 export async function recordPurchaseWatch(auth,result){
-  if(!production()||auth?.open!==true||auth.buildSha!==PUBLISHED_BUILD_SHA||!auth.purchaseDeferralId)throw Error('Current deferral authorization required.');
+  if(!production()||auth?.open!==true||(auth.buildSha!==PUBLISHED_BUILD_SHA&&!await activeReleaseGrant(auth))||!auth.purchaseDeferralId)throw Error('Current deferral authorization required.');
   const key=watchKey(auth),prior=await db().getWithMetadata(key,{type:'json',consistency:'strong'});
   if(prior&&(!prior.etag||prior.data?.authorizationId!==auth.operationId))throw Error('Watch state conflict.');
   if(prior?.data?.status==='verified'||prior?.data?.status==='blocked')return prior.data;

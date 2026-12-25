@@ -23,8 +23,8 @@ assert.equal(new URL(message.redeemUrl).pathname, '/invite');
 assert.equal(new URL(message.redeemUrl).searchParams.get('code'), code);
 assert.match(message.html, /AUREVA/);
 assert.match(message.html, /Realm I/);
-assert.match(message.html, /assets\/images\/realms\/aureva-1200\.webp/);
-assert.match(message.html, /assets\/images\/brand\/enter-wild-ones-email\.png/);
+assert.match(message.html, /assets\/images\/realms\/aureva-email\.png/);
+assert.match(message.html, /class="mail-wordmark"[^>]*>ENTER WILD ONES/);
 const png = await readFile(new URL('../site/assets/images/brand/enter-wild-ones-email.png', import.meta.url));
 assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Email brand logo must be a real PNG for legacy mail clients');
 
@@ -124,8 +124,8 @@ const notice = renderBrandedNoticeEmail({
   note: 'Never forward your ticket.',
   support: 'help@enterwildones.com'
 });
-assert.match(notice.html, /assets\/images\/brand\/enter-wild-ones-email\.png/);
-assert.match(notice.html, /aureva-1200\.webp/);
+assert.match(notice.html, /class="mail-wordmark"[^>]*>ENTER WILD ONES/);
+assert.match(notice.html, /aureva-email\.png/);
 assert.match(notice.html, /@media screen and \(max-width:620px\)/);
 assert.match(notice.html, /Open Digital Ticket/);
 assert.ok(notice.html.includes('href="' + site + '/ticket?token=private-sample"'));

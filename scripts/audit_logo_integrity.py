@@ -15,7 +15,11 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/logo-integrity-manifest.json"
 MAX_BYTES = 2_000_000
-ORIGIN = "https://enterwildones.com"
+ORIGIN = os.environ.get("PRODUCTION_BASE_URL") or "https://enterwildones.com"
+if ORIGIN != "https://enterwildones.com":
+    import re
+    if not re.fullmatch(r"https://[a-f0-9]{24}--enterwildones\.netlify\.app", ORIGIN):
+        raise ValueError("Unexpected hosted logo audit target")
 MIME = {".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp"}
 
 
