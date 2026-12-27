@@ -111,8 +111,18 @@ function render(data){
 }
 function renderQueue(data,message='Current evidence unavailable. Refresh the queue.'){
   const list=by('dc-prs');list.replaceChildren();
+  const stages=by('dc-sequence');stages?.replaceChildren();
   text('dc-first','Verify #164 first');text('dc-combined','Combined release unverified');
   if(!Array.isArray(data?.pulls)){text('dc-order',message);return;}
+  if(Array.isArray(data.sequence?.stages)&&stages){
+    const labels={complete:'Merged commit in certified live history',verify_provider:'HOLD · Verify restricted provider authentication and production identity',wait_dependency:'HOLD · Previous release not verified live',resolve_production_failure:'HOLD · Resolve exact production failures',review_production_candidate:'Review production candidate through protected handoff',retarget_after_dependency:'Review retarget to main',review_draft:'Review draft',review_source_merge:'Review source merge (not publication)',complete_source_checks:'Complete source checks',hold:'HOLD · Evidence unavailable'};
+    for(const stage of data.sequence.stages){
+      if(!validId(stage.number))continue;
+      const row=el('div');row.className='dc-queue-row';
+      row.append(el('strong',String(stage.order).padStart(2,'0')+' · PR #'+stage.number),el('small',(stage.state||'unverified')+' · Workflow evidence: '+(stage.workflowState||'unverified')),el('small',labels[stage.next]||labels.hold),link('Review PR #'+stage.number,repo+'/pull/'+stage.number));
+      stages.append(row);
+    }
+  }
   text('dc-first',data.bootstrapOpen?'#164 · Open · first in sequence':'#164 absent · verify production history');
   text('dc-combined',validId(data.combined)?'PR #'+data.combined+' · after #164':'Awaiting a combined PR targeting main');
   const missing=data.missingSources?.length?' · Not open: '+data.missingSources.map(n=>'#'+n).join(', '):'';
