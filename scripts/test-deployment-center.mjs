@@ -132,7 +132,11 @@ test('readiness view renders each state, removes stale links and never treats pa
    if(!nodes.has(id))nodes.set(id,make());
    return nodes.get(id);
  }};
- const context={document};runInNewContext(client,context);
+ const {readReleaseEvidence}=await import('../site/assets/js/release-recovery.mjs');
+ const moduleImport="import {readReleaseEvidence} from './release-recovery.mjs';";
+ assert.ok(client.startsWith(moduleImport));
+ const context={document,readReleaseEvidence};
+ runInNewContext(client.slice(moduleImport.length),context);
  const pulls=Array.from({length:13},(_,n)=>({number:164+n,title:'Example',role:n?'source':'bootstrap',order:n,
    base:'main',dependencies:n?[164]:[],sha:candidateSha,workflows:[{name:'Build Check',status:'passed'}],passed:1}));
  context.renderQueue({pulls,combined:null,bootstrapOpen:true});
@@ -155,7 +159,13 @@ test('readiness view renders each state, removes stale links and never treats pa
    assert.equal(nodes.get('dc-decision').textContent,'HOLD');
    assert.equal(nodes.get('dc-candidate-link').href,undefined);
  }
+ data.recovery={message:'Published check failed',sha:liveSha,deployId:liveId,checks:[{name:'Production QA',runId:12,jobId:34}]};
+ context.render(data);
+ assert.equal(nodes.get('dc-recovery-status').textContent,'Published check failed');
+ assert.equal(nodes.get('dc-recovery-checks').children.length,1);
  context.render({});
+ assert.match(nodes.get('dc-recovery-status').textContent,/unavailable/);
+ assert.equal(nodes.get('dc-recovery-checks').children.length,0);
  assert.equal(nodes.get('dc-count').textContent,'Unverified');
  assert.equal(nodes.get('dc-rail').children.length,0);
  assert.equal(nodes.get('dc-candidate-link').hidden,true);

@@ -5,6 +5,7 @@ import {PUBLISHED_BUILD_SHA} from './_published-build.mjs';
 import {identity,validSha,validDeploy,CANONICAL} from './_release-target.mjs';
 import {rawEnv} from './_env.mjs';
 import {deploymentCenter,releaseQueue} from './_deployment-center.mjs';
+import {recoveryAssessment} from './_release-recovery.mjs';
 const PATH='/admin/deployments';
 const headers={'Cache-Control':'no-store, private, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 function page(content,status=200,active=false){
@@ -58,7 +59,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
       try{
         const runtime=identity(context,PUBLISHED_BUILD_SHA)||(validSha(PUBLISHED_BUILD_SHA)?{sha:PUBLISHED_BUILD_SHA,deployId:validDeploy(context?.deploy?.id)?context.deploy.id:null,published:null}:null);
         const data=await read({reviewedTree:rawEnv('RELEASE_164_REVIEWED_TREE'),token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime});
-        return Response.json(data,{headers});
+        return Response.json({...data,recovery:recoveryAssessment(data)},{headers});
       }catch{return Response.json({error:'Deployment evidence is unavailable.'},{status:503,headers});}
     }
     return page(`
@@ -80,6 +81,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
 <ol id="dc-protected" class="dc-list"><li>Protected review required.</li></ol>
 </section>
 <section><h2>Production release decision</h2><p class="dc-sub">All planned production releases must pass this center and the protected exact-candidate handoff. No dashboard observation grants publication permission.</p><div class="dc-grid"><article class="dc-metric"><span>Release decision</span><strong id="dc-decision">HOLD</strong><small id="dc-decision-detail">Evidence not loaded</small></article><article class="dc-metric"><span>Sales interruption risk</span><strong id="dc-risk">Unverified</strong><small id="dc-attempt">No production attempt evidence</small></article></div><ul id="dc-risk-findings" class="dc-list"><li>Evidence not loaded.</li></ul></section>
+<section aria-labelledby="dc-recovery-title"><h2 id="dc-recovery-title">Release recovery</h2><p class="dc-sub" id="dc-recovery-status" role="status">Checking exact published release evidence…</p><p id="dc-recovery-identity" class="dc-code"></p><div id="dc-recovery-checks"></div><p class="dc-sub">A single evidence refresh is retried automatically after a gateway failure. Source corrections require fresh checks and protected review.</p></section>
 <section><h2>Publication readiness</h2><p class="dc-sub">A deployment can be technically ready without permission to replace live production.</p><ul class="dc-list" id="dc-blockers"><li>Evidence not loaded.</li></ul><div class="actions"><a href="/admin/release-handoff">Release handoff instructions</a><a id="dc-candidate-link" hidden target="_blank" rel="noopener noreferrer">Open exact candidate handoff</a><a href="/admin/launch-history">Launch authorization history</a></div></section>
 <section aria-labelledby="dc-queue-title">
 <p class="dc-overline">Release order</p><h2 id="dc-queue-title">Release queue</h2>
