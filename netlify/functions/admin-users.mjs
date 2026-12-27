@@ -65,6 +65,51 @@ const css=`.trend{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align
  .table:not(.user-directory-table) th{overflow-wrap:normal}
  .user-directory-card{padding:14px}
 }
+
+.guest-profile{min-width:0;overflow-wrap:anywhere}
+.guest-profile-hero{border:1px solid #a88b57;border-radius:16px;padding:clamp(16px,3vw,26px);background:linear-gradient(135deg,#302518,#19150e 70%);margin:16px 0}
+.guest-profile-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.guest-profile-heading h2{font:600 clamp(1.5rem,4vw,2.3rem)/1.2 Georgia,serif;color:#fff1d9;margin:0}
+.guest-profile-heading p{margin:6px 0 0}
+.guest-profile-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.guest-profile-badges .tag{margin:0;background:#292115;color:#f2d49c}
+.guest-profile-badges .warn{border-color:#ad7270;color:#ffd0c9}
+.guest-profile-back{display:inline-flex;align-items:center;min-height:44px;color:#eed19a;font-weight:600}
+.guest-profile .tiles{margin-top:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.guest-profile .tile{min-width:0;background:#120f0c99}
+.guest-profile .tile strong{font-size:clamp(1.15rem,3vw,1.75rem);font-variant-numeric:tabular-nums}
+.guest-profile-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,142px),1fr));gap:8px;margin:16px 0}
+.guest-profile-nav a{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 10px;box-sizing:border-box;min-height:44px;border:1px solid #69563b;border-radius:8px;background:#1c1710;text-decoration:none;font-weight:600}
+.guest-profile section{min-width:0;scroll-margin-top:16px}
+.guest-profile section h2{font-size:1.25rem;line-height:1.3;margin-top:0;color:#f2d49c}
+.guest-profile section form{min-width:0;margin-top:16px;padding-top:12px;border-top:1px solid #564732}
+.guest-profile section form input:not([type=hidden]),.guest-profile section form select,.guest-profile section form button{min-height:44px}
+.guest-profile section form textarea{min-height:90px}
+.guest-profile img{max-width:100%;height:auto}
+.guest-contact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px 16px;margin:0}
+.guest-contact dd{margin:0;min-width:0}
+.guest-record-cards{display:none}
+@media(max-width:1023px){
+ .guest-profile .guest-record-table{display:none}
+ .guest-record-cards{display:grid;gap:10px;list-style:none;margin:12px 0;padding:0}
+ .guest-record-card{min-width:0;padding:12px;border:1px solid #564732;border-radius:10px;background:#120f0c}
+ .guest-record-card dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+ .guest-record-card dl>div{min-width:0}
+ .guest-record-card dl>div:first-child,.guest-record-card .wide{grid-column:1/-1}
+ .guest-record-card dt{font-size:.75rem;margin:0 0 3px}
+ .guest-record-card dd{margin:0;line-height:1.45}
+ .guest-record-card dd a{display:inline-flex;align-items:center;min-height:44px}
+}
+@media(max-width:600px){
+ .guest-profile .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .guest-profile .tiles .tile:first-child{grid-column:1/-1}
+ .guest-profile-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .guest-contact{grid-template-columns:minmax(0,1fr);gap:2px}
+ .guest-contact dd{margin-bottom:10px}
+ .guest-profile section form button{width:100%;margin:8px 0 4px}
+ .guest-profile section form label{margin:12px 0}
+ .guest-record-card dl{grid-template-columns:minmax(0,1fr)}
+}
 `+adminDirectoryStyles;
 function page(body,status=200){return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>User Management · Wild Ones</title><style>'+css+'</style></head><body><main>'+adminDirectory(PATH)+'<h1>User Management</h1><p><a href="/admin/people">All People &amp; historical requests</a> · <a href="/admin/users">Guest directory</a> · <a href="/admin/users?rewards=1">Rewards dashboard</a> · <a href="/admin/users?board=1">Leaderboard and pickups</a> · <a href="/admin/users?launch=1">Launch dashboard</a></p>'+body+'</main><script defer src="/assets/js/crm-studio.js"></script></body></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 async function list(name,prefix=''){
@@ -115,6 +160,12 @@ function directoryResults(rows){
  }).join('');
  return table(directoryHeaders,rows,'user-directory-table')+'<ul class="user-directory-cards" role="list" aria-label="Guest directory">'+cards+'</ul>';
 }
+function guestTable(head,rows){
+ if(!rows.length)return '<p class="muted">No linked records.</p>';
+ const cards=rows.map(row=>'<li class="guest-record-card"><dl>'+row.map((value,i)=>'<div'+(/Manage|Reason|Note|Subject|Submitted name|Application|Invitation|Ticket/i.test(head[i])?' class="wide"':'')+'><dt>'+esc(head[i])+'</dt><dd>'+value+'</dd></div>').join('')+'</dl></li>').join('');
+ return table(head,rows,'guest-record-table')+'<ul class="guest-record-cards" role="list">'+cards+'</ul>';
+}
+const guestSafeTable=(head,rows)=>guestTable(head,rows.map(row=>row.map(esc)));
 const safeTable=(head,items)=>items.length?table(head,items.map(row=>row.map(esc))):'<p class="muted">No linked records.</p>';
 const tile=(label,val)=>'<div class="tile"><span class="muted">'+esc(label)+'</span><strong>'+esc(val)+'</strong></div>';
 const userLink=id=>PATH+'?user='+enc(id);
@@ -140,7 +191,7 @@ function charts(s,matched,csrf){
 }
 function staffPanel(p,csrf){
  const a=p.staff||{};
- return section('Guest service and entry', '<p>Visible to administrators. Gate staff see VIP status and the staff alert on a valid scan. Blocking stops new admission checkout and entry across events. Existing orders remain on file.</p>'+
+ return guestSection('Guest service and entry', '<p>Visible to administrators. Gate staff see VIP status and the staff alert on a valid scan. Blocking stops new admission checkout and entry across events. Existing orders remain on file.</p>'+
  (p.photo?'<img width="120" height="120" alt="Guest profile" style="object-fit:cover;border-radius:50%" src="data:image/jpeg;base64,'+esc(p.photo)+'">':'')+
  formStart(csrf,'staff',p.id).replace('<form ','<form enctype="multipart/form-data" ')+field('revision',a.revision||'')+
  '<label>Profile photo (JPEG, up to 500 KB)<input name="photo" type="file" accept="image/jpeg"></label>'+select('remove','Photo action',[['keep','Keep or replace'],['remove','Remove']])+
@@ -148,7 +199,7 @@ function staffPanel(p,csrf){
  select('vip','VIP service designation · no ticket upgrades',[['no','Standard'],['yes','VIP']],a.vip?'yes':'no')+
  select('blocked','Admission restriction',[['no','No restriction'],['yes','Block guest']],a.blocked?'yes':'no')+
  '<label>Private gate alert · no sensitive personal details<input name="alert" maxlength="200" value="'+esc(a.alert)+'"></label><label>Reason for change<textarea name="reason" required minlength="8" maxlength="500"></textarea></label><label>Type SAVE GUEST to confirm changes<input name="confirm" required pattern="SAVE GUEST"></label><button>Save guest controls</button></form>'+
- safeTable(['Date','Service','Entry','Admin reason'],(a.history||[]).map(x=>[date(x.at),x.vip?'VIP':'Standard',x.blocked?'Blocked':'Allowed',x.reason])));
+ guestSafeTable(['Date','Service','Entry','Admin reason'],(a.history||[]).map(x=>[date(x.at),x.vip?'VIP':'Standard',x.blocked?'Blocked':'Allowed',x.reason])),'service');
 }
 async function saveStaff(b,p,s){
  if(!p||s.missing.includes('crm')||b.confirm!=='SAVE GUEST'||!reasonOk(b.reason)||!['yes','no'].includes(b.blocked)||!['yes','no'].includes(b.vip)||typeof b.alert!=='string'||b.alert.length>200)return page(note('Review the guest controls and reason.'),400);
@@ -176,9 +227,9 @@ async function saveStaff(b,p,s){
 
 function teamPanel(p,csrf){
  const links=Object.entries(p.links||{}).map(([k,v])=>'<a target="_blank" rel="noopener noreferrer nofollow" href="'+esc(v)+'">'+esc(k)+' ↗</a>').join(' · ');
- return section('Member-managed links',links||'No current links supplied.')+section('Private team notes and tags',
+ return guestSection('Member-managed links',links||'No current links supplied.','links')+guestSection('Private team notes and tags',
  formStart(csrf,'crm',p.id)+field('revision',p.crm.revision||'')+'<label>Tags, separated by commas<input name="tags" maxlength="1200" value="'+esc(p.crm.tags.join(', '))+'"></label><label>Add an internal note<textarea name="note" rows="3" maxlength="2000"></textarea></label><button>Save tags and note</button></form>'+
- safeTable(['Recorded','Internal note'],p.crm.notes.map(x=>[date(x.at),x.text])));
+ guestSafeTable(['Recorded','Internal note'],p.crm.notes.map(x=>[date(x.at),x.text])),'notes');
 }
 const studio='<div id="studio"><input type="hidden" name="design"><div class="columns"><div><label>Brand theme<select id="theme"><option value="gold">First Light · invitation</option><option value="violet">Night · announcement</option><option value="ocean">Balance · thank you</option><option value="aureva">AUREVA · Realm I · Light</option><option value="halora">HALORA · Realm II · Balance</option><option value="sunveil">SUNVEIL · Realm III · Fire</option><option value="nocturne">NOCTURNE · Realm IV · Night</option></select></label><button type="button" id="applyTemplate">Load template</button><p>Drag headings to reorder or use Up and Down. Use {{name}} for the guest’s preferred name.</p><div id="blocks"></div><label>New block<select id="kind"><option value="heading">Heading</option><option value="paragraph">Text</option><option value="passport">Passport button</option><option value="events">Realms button</option><option value="divider">Divider</option></select></label><button type="button" id="insert">Add block</button></div><div><h3>Preview · sample guest</h3><div id="mailView" style="padding:24px;background:#100f15;overflow-wrap:anywhere"></div></div></div></div>';
 function getAudience(s,draft){
@@ -313,7 +364,11 @@ function directory(s,f,csrf){
  return '<p class="muted">All registered Passport identities. Select a person for their connected records and protected actions.</p>'+coverage(s)+'<div class="tiles">'+tile('Passport records',s.profiles.length)+tile('Active identities',s.profiles.filter(p=>p.status==='active').length)+tile('Active admission holders',s.profiles.filter(p=>p.realms.some(r=>r.ticket)).length)+tile('Activation recorded',s.profiles.filter(p=>p.activation).length)+tile('Recorded live net spend',s.missing.includes('payments')?'Unavailable':money(value))+tile('Payments requiring review',unresolved)+'</div><p class="muted">Spend is recorded live USD receipts less settled refunds; sandbox, comps, unresolved orders and off-platform historical sales are excluded. Not a Stripe settlement statement.</p><section><h2>Realm participation</h2>'+safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],s.events.map(e=>[e.name,...['applied','invited','ticket','attended'].map(k=>s.profiles.filter(p=>p.realms.some(r=>r.id===e.eventId&&r[k])).length)]))+'</section>'+filters+charts(s,matched,csrf)+section('Loyalty ranking','<p>1 point per $10 in net spend (40 max), 10 per verified event (40 max), plus 20, 15, 10 or 5 for the latest purchase or attendance within 30, 90, 180 or 365 days. Champions start at 75, Regular at 50 and Engaged at 20.</p>')+campaignPanel(s,f,csrf)+'<p role="status">'+matched.length+' matching Passport records'+(matched.length?' · showing '+(offset+1)+'–'+Math.min(offset+PAGE_SIZE,matched.length):'')+'</p>'+directoryResults(listRows)+'<div class="actions">'+nav+'</div>';
 }
 function section(title,body){return '<section><h2>'+esc(title)+'</h2>'+body+'</section>';}
-function recordTable(records,cols){return safeTable(cols.map(x=>x[0]),records.map(r=>cols.map(([_,key])=>typeof key==='function'?key(r):r[key]??'—')));}
+function guestSection(title,body,id){
+ return '<section id="guest-'+id+'"><h2>'+esc(title)+'</h2>'+body+'</section>';
+}
+
+function recordTable(records,cols){return guestSafeTable(cols.map(x=>x[0]),records.map(r=>cols.map(([_,key])=>typeof key==='function'?key(r):r[key]??'—')));}
 async function profile(p,s,csrf,message=''){
  const member=await blobStore('wildones-member-profile-v1').get(p.id,{type:'json'});
  if(p.staff?.photo){
@@ -328,12 +383,16 @@ async function profile(p,s,csrf,message=''){
  if(sec){security+=formStart(csrf,'security',p.id)+field('version',sec.version)+select('operation','Security action',[['reset_password','Reset password and revoke sessions'],['revoke_sessions','Revoke sessions'],['suspend','Suspend sign-in and checkout'],['reinstate','Reinstate sign-in']])+'<label>Reason <textarea name="reason" required minlength="8" maxlength="500"></textarea></label><label>Type AUTHORIZE ACCOUNT ACTION <input name="confirm" required pattern="AUTHORIZE ACCOUNT ACTION" autocomplete="off"></label><button class="danger">Apply protected action</button></form>';
  try{security+=recordTable(await accountHistory(p.id),[['Time',r=>date(r.created_at)],['Action','action'],['Outcome','outcome'],['Actor','actor'],['Reason','reason']]);}catch{security+=note('Security history unavailable.');}}
  const duplicate='<p>Possible matches are suggestions only. Review two verified login addresses; no records, access rights, payments or signed evidence are transferred.</p>'+p.duplicates.map(id=>'<p><a href="'+esc(userLink(id))+'">'+esc(s.profiles.find(x=>x.id===id)?.name||id)+'</a></p>').join('')+formStart(csrf,'duplicate',p.id)+'<label>Other verified sign-in email <input name="other" type="email" maxlength="254" required autocomplete="off"></label><button>Review duplicate accounts</button></form><p><a href="/admin/community#directory">Open protected Community reconciliation</a></p>';
- const contact='<dl><dt>Passport ID</dt><dd>'+esc(p.id)+'</dd><dt>Current sign-in email</dt><dd>'+esc(p.email)+'</dd><dt>Original email</dt><dd>'+esc(p.original)+'</dd><dt>Phone</dt><dd>'+esc(p.phone||'Not provided')+'</dd><dt>Instagram (submitted)</dt><dd>'+socials(p)+'</dd><dt>Created</dt><dd>'+esc(date(p.createdAt))+'</dd><dt>Activation recorded</dt><dd>'+esc(date(p.activation))+'</dd><dt>Latest verified email sign-in</dt><dd>'+esc(date(p.lastVerifiedLogin))+'</dd></dl>';
+ const contact='<dl class="guest-contact"><dt>Passport ID</dt><dd>'+esc(p.id)+'</dd><dt>Current sign-in email</dt><dd>'+esc(p.email)+'</dd><dt>Original email</dt><dd>'+esc(p.original)+'</dd><dt>Phone</dt><dd>'+esc(p.phone||'Not provided')+'</dd><dt>Instagram (submitted)</dt><dd>'+socials(p)+'</dd><dt>Created</dt><dd>'+esc(date(p.createdAt))+'</dd><dt>Activation recorded</dt><dd>'+esc(date(p.activation))+'</dd><dt>Latest verified email sign-in</dt><dd>'+esc(date(p.lastVerifiedLogin))+'</dd></dl>';
  const apps=recordTable([...p.applications,...p.history],[['Realm',r=>r.eventId||'NOCTURNE archive'],['Application',r=>r.applicationId||r.sourceId],['Status','status'],['Submitted name','fullName'],['Location','location'],['Instagram','instagram'],['Referral','referral'],['Marketing consent',r=>r.marketingOptIn===true?'Yes':r.marketingOptIn===false?'No':'Not recorded'],['Submitted',r=>date(r.createdAt)]]);
  const appDetail=[...p.applications,...p.history].map(r=>'<details><summary>'+esc(r.eventId||'NOCTURNE archive')+' · '+esc(r.status)+' · submitted responses</summary><dl>'+[['Why attend',r.whyAttend||r.whyNocturne],['Community',r.community],['Group',r.groupNames]].map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('')+'</dl></details>').join('');
- const tickets=p.tickets.length?table(['Realm','Ticket','Status','Issued','Manage'],p.tickets.map(r=>[esc(r.eventId),esc(r.ticketId),esc(r.status),esc(date(r.issuedAt)),'<a href="'+esc(operationsLink(r,'tickets',r.ticketId))+'">Manage ticket</a> · <a href="'+esc(operationsLink(r,'addons',r.ticketId))+'">Add-ons</a>'])):'<p>No linked tickets.</p>';
- const invites=p.invitations.length?table(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
- return '<p><a href="'+PATH+'">← All users</a></p>'+(message?note(message):'')+coverage(s)+'<h2>'+esc(p.name)+'</h2><p>'+esc(p.status)+' · '+esc(p.preferredName)+'</p><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div>'+section('Loyalty',p.loyalty?esc(p.loyalty.tier+' · '+p.loyalty.score+'/100 · Spend '+p.loyalty.spend+' · Attendance '+p.loyalty.attendance+' · Recency '+p.loyalty.recent):'Review payment or attendance data')+(member?section('Guest-managed profile',(member.photo?'<img alt="Guest photo" width="112" height="112" src="'+esc(member.photo)+'">':'')+'<p>Birthday · '+esc(member.birthday||'Cleared')+' · Takes precedence over staff entry</p>'):'')+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Contact & Passport',contact+edit)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+section('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>')+section('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]))+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',safeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+section('Account security',security)+section('Duplicate review',duplicate)+section('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]));
+ const tickets=p.tickets.length?guestTable(['Realm','Ticket','Status','Issued','Manage'],p.tickets.map(r=>[esc(r.eventId),esc(r.ticketId),esc(r.status),esc(date(r.issuedAt)),'<a href="'+esc(operationsLink(r,'tickets',r.ticketId))+'">Manage ticket</a> · <a href="'+esc(operationsLink(r,'addons',r.ticketId))+'">Add-ons</a>'])):'<p>No linked tickets.</p>';
+ const invites=p.invitations.length?guestTable(['Realm','Invitation','Status','Created','Manage'],p.invitations.map(r=>[esc(r.eventId),esc(r.invitationId),esc(r.status),esc(date(r.createdAt)),'<a href="'+esc(operationsLink(r,'invites',r.invitationId))+'">Manage invitation</a>'])):'<p>No linked invitations.</p>';
+ const badges=[p.status,p.staff?.vip?'VIP service':'',p.staff?.blocked?'Entry blocked':'',p.staff?.alert?'Staff alert':'',p.duplicates.length?'Review duplicate':'',p.security?.suspended?'Sign-in suspended':''].filter(Boolean);
+ const quick=[['contact','Contact'],['service','Guest controls'],['notes','Team notes'],['tickets','Tickets'],['payments','Payments'],['security','Account security'],['duplicates','Duplicate review'],['activity','Activity']];
+ const hero='<header class="guest-profile-hero"><div class="guest-profile-heading"><div><h2>'+esc(p.name)+'</h2>'+(p.preferredName?'<p class="muted">Preferred name: '+esc(p.preferredName)+'</p>':'')+'</div><div class="guest-profile-badges">'+badges.map(b=>'<span class="tag'+(/blocked|suspended|alert|duplicate/i.test(b)?' warn':'')+'">'+esc(b)+'</span>').join('')+'</div></div><div class="tiles">'+tile('Recorded net lifetime spend',s.missing.includes('payments')?'Unavailable':money(p.value.cents))+tile('Unresolved payments',p.value.unresolved)+tile('Verified realms',p.realms.filter(r=>r.attended).length)+'</div></header>';
+ const jump='<nav class="guest-profile-nav" aria-label="Guest profile sections">'+quick.map(([id,label])=>'<a href="#guest-'+id+'">'+label+'</a>').join('')+'</nav>';
+ return '<div class="guest-profile"><a class="guest-profile-back" href="'+PATH+'">← All users</a>'+(message?note(message):'')+coverage(s)+hero+jump+guestSection('Contact & Passport',contact+edit,'contact')+section('Loyalty',p.loyalty?esc(p.loyalty.tier+' · '+p.loyalty.score+'/100 · Spend '+p.loyalty.spend+' · Attendance '+p.loyalty.attendance+' · Recency '+p.loyalty.recent):'Review payment or attendance data')+(member?section('Guest-managed profile',(member.photo?'<img alt="Guest photo" width="112" height="112" src="'+esc(member.photo)+'">':'')+'<p>Birthday · '+esc(member.birthday||'Cleared')+' · Takes precedence over staff entry</p>'):'')+staffPanel(p,csrf)+teamPanel(p,csrf)+section('Applications & submitted preferences',apps+appDetail)+section('Invitations',invites)+guestSection('Tickets',tickets+'<p><a href="/admin/operations">Guest Operations — comp admission, ticket resend, refunds and waiver reminders</a></p>','tickets')+guestSection('Payments and refunds',recordTable(p.payments,[['Realm','eventId'],['Purchase','purchaseType'],['Status','status'],['Amount',r=>Number.isSafeInteger(r.amountTotal)?money(r.amountTotal)+' '+String(r.currency||'').toUpperCase():'—'],['Settled refund',r=>money(Math.max(Number(r.amountRefunded||0),(r.partialRefunds||[]).filter(x=>x.status==='succeeded').reduce((n,x)=>n+Number(x.amount||0),0)))],['Date',r=>date(r.paidAt||r.createdAt)]]),'payments')+section('Add-ons and redemptions',recordTable(p.entitlements,[['Realm','eventId'],['Type','addonType'],['Status','status'],['Purchased','creditsPurchased'],['Redeemed','creditsRedeemed'],['Remaining','creditsRemaining']])+recordTable(p.redemptions,[['Realm','eventId'],['Type','type'],['Date',r=>date(r.createdAt||r.redeemedAt)]]))+section('Waivers',recordTable(p.waivers,[['Realm','eventId'],['Ticket','ticketId'],['Version',r=>r.waiverVersion||r.version],['Signed',r=>date(r.signedAt)]])+'<p><a href="/admin/waiver-archive">Open signed waiver archive</a></p>')+section('Realm participation',guestSafeTable(['Realm','Applied','Invited','Active ticket','Verified attendance'],p.realms.map(r=>[r.name,...['applied','invited','ticket','attended'].map(k=>r[k]?'Yes':'—')]))+recordTable(p.checkins,[['Realm','eventId'],['Ticket','ticketId'],['Check-in',r=>date(r.checkedInAt)]])+recordTable(p.legacy,[['Legacy event','sourceEvent'],['Attendance','attendance'],['Check-in',r=>date(r.checkedInAt)]]))+section('Rewards & referrals',recordTable(p.rewards,[['Cycle','cycle_id'],['Reward','reward_type'],['State','state'],['Amount',r=>money(Number(r.amount_cents||0))]])+recordTable(p.referrals,[['Cycle','cycle_id'],['Role',r=>r.sponsor_id===p.id?'Sponsor':'Guest'],['State','state'],['Realm','event_id']]))+section('Email activity',recordTable(p.emails,[['Type','kind'],['Status','status'],['Subject','subject'],['Updated',r=>date(r.updatedAt)]]))+guestSection('Account security',security,'security')+guestSection('Duplicate review',duplicate,'duplicates')+guestSection('Administrative activity',recordTable(p.audit.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100),[['Date',r=>date(r.createdAt)],['Action','action'],['Actor','actor'],['Target','targetType']]),'activity')+'</div>';
 }
 async function board(b,csrf){
  const store=blobStore(rewardStore),s=await snapshot(),events=listEvents({includeHidden:true});
