@@ -1,5 +1,6 @@
-import {maintenanceActive,maintenanceTarget} from '../netlify/functions/_maintenance-release.mjs';
+import {maintenanceActive,maintenanceTarget,maintenanceProviderTarget} from '../netlify/functions/_maintenance-release.mjs';
 import {appendFile} from 'node:fs/promises';
+import {verifyPublicationLock} from './production-publication-guard.mjs';
 import {findCandidate,netlifyReader,verifyTarget} from '../netlify/functions/_release-target.mjs';
 if(process.argv[2]==='--observe'){
   // Separate mode deliberately never sets the production resolver outputs.
@@ -20,10 +21,16 @@ if(process.argv[2]==='--observe'){
   console.log(summary);
 }else if(process.argv.length===2){
   if(maintenanceActive()){
-    const {nativeObservation}=await import('../netlify/functions/_deployment-center.mjs');
-    const result=await maintenanceTarget({sha:process.env.GITHUB_SHA,
-      observe:sha=>nativeObservation(sha,process.env.GH_TOKEN),
-      verify:candidate=>verifyTarget(fetch,candidate)});
+    const token=process.env.NETLIFY_RELEASE_READ_TOKEN;
+    let result;
+    if(token?.trim()){
+      result=await maintenanceProviderTarget({sha:process.env.GITHUB_SHA,read:netlifyReader(token),verifyLock:verifyPublicationLock});
+    }else{
+      const {nativeObservation}=await import('../netlify/functions/_deployment-center.mjs');
+      result=await maintenanceTarget({sha:process.env.GITHUB_SHA,
+        observe:sha=>nativeObservation(sha,process.env.GH_TOKEN),
+        verify:candidate=>verifyTarget(fetch,candidate)});
+    }
     await appendFile(process.env.GITHUB_OUTPUT,'base_url='+result.base+'\ndeploy_id='+result.deployId+'\n');
     console.log('Verified exact maintenance production-context artifact',result.deployId,result.sha);
   }else{
