@@ -100,7 +100,10 @@ def audit(browser_type, options, output, engine):
                 return fulfill(route,{"error":"Fixture does not permit mutation"},403)
             if path.startswith("/api/"):return fulfill(route,{"error":"Unconfigured synthetic endpoint"},503)
             if path in rendered:
-                rec=rendered[path];return route.fulfill(status=200,headers=rec["headers"],body=rec["html"])
+                rec=rendered[path]
+                if path=="/admin/users" and parsed.query=="user=usr_qa_mobile_directory_long_identifier":
+                    rec=rec["profileFixture"]
+                return route.fulfill(status=200,headers=rec["headers"],body=rec["html"])
             file=(paths.get(path) or SITE/path.lstrip("/")).resolve()
             if SITE not in file.parents or not file.is_file():return route.fulfill(status=404,body="Not found")
             mime=mimetypes.guess_type(file)[0] or "application/octet-stream"
@@ -144,6 +147,32 @@ def audit(browser_type, options, output, engine):
                         expect(table.get_by_role("columnheader")).to_have_count(8)
                         expect(table.get_by_text("Synthetic Mobile Guest",exact=True)).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"), "User Management horizontal overflow"
+                    page.goto(ORIGIN+path+"?user=usr_qa_mobile_directory_long_identifier",wait_until="networkidle")
+                    profile=page.locator(".guest-profile")
+                    expect(profile.locator(".guest-profile-hero")).to_contain_text("Synthetic Mobile Guest")
+                    expect(profile.locator(".guest-contact")).to_contain_text("synthetic.mobile.directory.long.email@example.test")
+                    shortcuts=profile.locator(".guest-profile-nav a")
+                    assert shortcuts.count()==8
+                    for shortcut in shortcuts.all():
+                        href=shortcut.get_attribute("href")
+                        assert profile.locator(href).count()==1
+                        assert shortcut.bounding_box()["height"]>=44
+                    profile.get_by_role("link",name="Account security",exact=True).click()
+                    expect(page.locator("#guest-security")).to_be_visible()
+                    expect(profile.locator('input[name="confirm"][pattern="UPDATE PROFILE"]')).to_be_visible()
+                    expect(profile.get_by_role("button",name="Save profile name")).to_be_visible()
+                    assert profile.locator(".guest-record-cards").count()>0
+                    assert profile.locator(".guest-record-table").count()>0
+                    if width<=1023:
+                        expect(profile.locator(".guest-record-cards").first).to_be_visible()
+                        expect(profile.locator(".guest-record-table").first).to_be_hidden()
+                        for card in profile.locator(".guest-record-card").all():
+                            assert card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"), "Profile record overflows"
+                    else:
+                        expect(profile.locator(".guest-record-cards").first).to_be_hidden()
+                        expect(profile.locator(".guest-record-table").first).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"), "Guest profile horizontal overflow"
+                    page.goto(ORIGIN+path,wait_until="networkidle")
                 if path=="/admin/people":
                     expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
                     expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")
