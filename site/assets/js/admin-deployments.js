@@ -1,3 +1,4 @@
+import {readReleaseEvidence} from './release-recovery.mjs';
 // Authenticated, same-origin GET only. Never render untrusted markup or links.
 const by=id=>document.getElementById(id);
 const SHA=/^[a-f0-9]{40}$/,DEPLOY=/^[a-f0-9]{24}$/;
@@ -96,6 +97,15 @@ function render(data){
   if(review&&data.candidate&&DEPLOY.test(data.candidate.id)&&SHA.test(data.candidate.sha)){
     candidate.href='https://'+data.candidate.id+'--enterwildones.netlify.app/admin/release-handoff';candidate.hidden=false;
   }
+  const recovery=data.recovery;
+  text('dc-recovery-status',recovery?.message||'Recovery evidence unavailable. Keep publication on hold.');
+  text('dc-recovery-identity',SHA.test(recovery?.sha||'')&&DEPLOY.test(recovery?.deployId||'')?recovery.sha+' · '+recovery.deployId:'Exact deployment unverified.');
+  const recoveryChecks=by('dc-recovery-checks');recoveryChecks.replaceChildren();
+  if(Array.isArray(recovery?.checks)){
+    const failed=recovery.checks.map(row=>({...row,status:'failed'}));
+    checkGroup(recoveryChecks,'Failed published workflows',failed.filter(row=>!row.jobId),'workflow');
+    checkGroup(recoveryChecks,'Failed published jobs',failed.filter(row=>row.jobId),'job');
+  }
   certification('live',data.live);certification('main',data.main);
   const checks=by('dc-pr-checks');checks.replaceChildren();
   if(data.pr&&data.selected&&validId(data.selected.number))checkGroup(checks,'Latest open PR #'+data.selected.number+' · exact head workflows',data.pr.workflows,'workflow');
@@ -169,7 +179,7 @@ async function refresh(){
   render({blockers:['Refreshing evidence. Publication remains unverified.']});
   text('dc-status','Checking GitHub, Netlify and the canonical sales status…');
   try{
-    const response=await fetch('/admin/deployments?format=json',{method:'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    const response=await readReleaseEvidence('/admin/deployments?format=json',{signal:controller.signal,onRetry:()=>{if(request===sequence)text('dc-status','Temporary gateway failure. Retrying evidence once…');}});
     if(!response.ok)throw Error('unavailable');
     const data=await response.json();if(request!==sequence)return;
     const age=Date.now()-Date.parse(data.observedAt);
