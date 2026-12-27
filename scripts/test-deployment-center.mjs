@@ -161,7 +161,7 @@ test('readiness view renders each state, removes stale links and never treats pa
  assert.equal(nodes.get('dc-candidate-link').hidden,true);
 });
 
-import {releaseQueue} from '../netlify/functions/_deployment-center.mjs';
+import {releaseQueue,sequenceDecision,plannedSequence,RELEASE_PLAN} from '../netlify/functions/_deployment-center.mjs';
 test('all 13 PRs, including stacks, use exact-head progress and one combined release',async()=>{
  const ids=[177,176,175,174,173,172,170,169,168,167,166,165,164];
  const pulls=ids.map(number=>({number,title:'PR '+number,state:'open',head:{ref:'feature/'+number,repo:{full_name:'AstroTat808/enterwildones'},sha:number.toString(16).padStart(40,'0')},base:{ref:number===177?'feature/176':'main'},draft:number!==165}));
@@ -231,4 +231,33 @@ test('exact candidate handoff rechecks on use and redirects only to the project 
  service.preparedForReview=async()=>null;
  const without=await handler(new Request(url,{headers:{cookie}}));
  assert.doesNotMatch(await without.text(),/Recheck and open in Netlify/);
+});
+
+test('protected four-release coordinator never treats merge or green PR as live',()=>{
+ const seed=RELEASE_PLAN.map((number,index)=>({number,state:index<2?'merged':'open',base:index===3?'feature/179':'main',workflowState:index===0?'failed':'passed',draft:index===3,liveVerified:false}));
+ assert.deepEqual(sequenceDecision(seed,false).map(x=>x.next),Array(4).fill('verify_provider'));
+ assert.deepEqual(sequenceDecision(seed,true).map(x=>x.next),['resolve_production_failure','wait_dependency','wait_dependency','wait_dependency']);
+ seed[0].liveVerified=true;seed[1].liveVerified=true;
+ assert.deepEqual(sequenceDecision(seed,true).map(x=>x.next),['complete','complete','review_source_merge','wait_dependency']);
+ seed[2].liveVerified=true;
+ assert.equal(sequenceDecision(seed,true)[3].next,'retarget_after_dependency');
+});
+test('missing provider credential cannot be replaced by GitHub evidence',async()=>{
+ const read=async path=>{
+  if(path.startsWith('pulls/')){
+   const number=Number(path.split('/')[1]),merged=number===164||number===178;
+   return {number,state:merged?'closed':'open',merged,merge_commit_sha:merged?candidateSha:null,head:{sha:liveSha,repo:{full_name:'AstroTat808/enterwildones'}},base:{ref:'main'},draft:false};
+  }
+  if(path.startsWith('actions/runs?')){
+   const params=new URL('https://example.invalid/'+path).searchParams;
+   return listing('workflow_runs',workflowFixtures(params.get('head_sha'),params.get('event')));
+  }
+  throw Error('unexpected read');
+ };
+ const result=await plannedSequence(read);
+ assert.equal(result.providerConfirmed,false);
+ assert.equal(result.publicationAuthorized,false);
+ assert.equal(result.liveCertified,false);
+ assert.ok(result.stages.every(x=>!x.liveVerified&&x.next==='verify_provider'));
+ assert.deepEqual(result.stages.map(x=>x.number),RELEASE_PLAN);
 });
