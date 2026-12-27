@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/passport-visual-qa.yml'
+      - 'netlify/functions/_maintenance-release.mjs'
+      - 'scripts/resolve-release-target.mjs'
       - 'site/passport.html'
       - 'site/assets/js/passport.js'
       - 'site/assets/css/passport-card-polish.css'
@@ -15,6 +17,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  checks: read
 jobs:
   passport:
     runs-on: ubuntu-24.04
@@ -29,15 +32,26 @@ jobs:
           python-version: '3.12'
       - run: pip install playwright==1.55.0
       - run: python -m playwright install --with-deps chromium webkit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve exact immutable production-context deploy
+        id: exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NETLIFY_RELEASE_READ_TOKEN: ${{ secrets.NETLIFY_RELEASE_READ_TOKEN }}
+        run: node scripts/resolve-release-target.mjs
       - name: Confirm production matches this main commit
         env:
-          PRODUCTION_BASE_URL: https://enterwildones.com
+          PRODUCTION_BASE_URL: ${{ steps.exact.outputs.base_url }}
           BEFORE_SHA: ${{ github.event.before }}
         run: python scripts/production_visual_qa.py --mode wait --before "$BEFORE_SHA"
       - name: Live Passport and digital credential responsive verification
+        env:
+          PRODUCTION_BASE_URL: ${{ steps.exact.outputs.base_url }}
         shell: python
         run: |
-          import json,pathlib
+          import json,pathlib,os
           from playwright.sync_api import sync_playwright
           root=pathlib.Path('passport-visual-results');root.mkdir(exist_ok=True)
           fixture={
@@ -53,7 +67,7 @@ jobs:
           }
           results=[]
           widths=[(320,568),(390,844),(430,932),(440,956),(768,1024),(1024,768),(1366,768),(1440,1000),(1920,1080)]
-          base='https://enterwildones.com'
+          base=os.environ['PRODUCTION_BASE_URL']
           ticket_css=[
             '/assets/css/branding.css',
             '/assets/css/retina-lockups.css',
@@ -245,3 +259,4 @@ jobs:
             print(data[i:i+120])
           print('PASSPORT_CONTACT_SHEET_BASE64_END')
           PY
+
