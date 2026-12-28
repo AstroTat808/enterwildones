@@ -10,7 +10,12 @@ export default async (req:Request,context:{next:()=>Promise<Response>})=>{
   const safeMethod=req.method==='GET'||req.method==='HEAD';
   const authRoute=path==='/api/admin/auth'&&['GET','POST','DELETE'].includes(req.method);
   const handoffRoute=path==='/admin/release-handoff'&&['GET','POST'].includes(req.method);
-  const safeRead=safeMethod&&publicReads.has(path);
+  // The AUREVA page reads its public price schedule even while sales are
+  // closed. Permit only the exact GET used by the page and the canonical
+  // event-ID read; the pricing handler's runtime gate keeps candidates closed.
+  const pricingRead=req.method==='GET'&&url.pathname==='/api/public/pricing'&&url.searchParams.size===1&&
+    (url.searchParams.get('event')==='aureva'||url.searchParams.get('eventId')==='aureva-2026');
+  const safeRead=(safeMethod&&publicReads.has(path))||pricingRead;
   // Protect direct provider paths, API aliases and function-rendered/token
   // pages. Static assets & ordinary pages remain testable.
   const unsafePath=/^\/(?:api(?:\/|$)|\.netlify(?:\/|$)|ticket(?:$|\/(?!addons$))|passport\/(?:verify|confirm|login|activate)(?:\/|$)|admin\/(?:passport-identity|launch-history|community-history|request-archive)(?:\/|$)|unsubscribe(?:\/|$)|endorsement(?:\/|$))/i.test(path);
