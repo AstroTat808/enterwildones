@@ -556,7 +556,8 @@ jobs:
     permissions:
       contents: read
       checks: read
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: release-certification-read
     needs: source-audit
     runs-on: ubuntu-latest
     timeout-minutes: 18
