@@ -4,7 +4,8 @@
 Source: immutable PR 111 commit, run 48207642926, artifact 16237904421.
 The corrected 430px purchased credential was separately reviewed in run
 48208950237, artifact 16240022078. Each approved case is captured from
-its own immutable reviewed source.
+its own immutable reviewed source, except the historically unstable 390px
+reference, which is replayed from the original hash-verified approval artifact.
 """
 from __future__ import annotations
 import argparse
@@ -35,6 +36,22 @@ REVIEWED_IMAGES = {
     "ticket-access-desktop": "6ea7267300da85f6ee0d9f42833a34b069273c1ee66dfd525bb88a6d3432b91b",
 }
 
+# The reviewed 390px locator capture is timing-sensitive at masthead compaction.
+# Preserve the exact originally approved artifact bytes; never take this
+# reference from the candidate or update the digest to match a new capture.
+PINNED_CASE = "passport-purchased-390"
+PINNED_REFERENCE = Path(__file__).resolve().parent / "approved-visual-references" / (PINNED_CASE + ".png")
+
+
+def restore_pinned_reference(reviewed: Path):
+    if image_digest(PINNED_REFERENCE) != REVIEWED_IMAGES[PINNED_CASE]:
+        raise ValueError("Pinned VIP approval artifact hash mismatch: " + PINNED_CASE)
+    destination = reviewed / (PINNED_CASE + ".png")
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Refusing to overwrite a reviewed screenshot: " + PINNED_CASE)
+    shutil.copy2(PINNED_REFERENCE, destination)
+
+
 def compose_vip(previous, reviewed, target, cases):
     previous,reviewed,target=[Path(x).resolve() for x in (previous,reviewed,target)]
     if len({previous,reviewed,target})!=3 or target.exists():
@@ -46,6 +63,12 @@ def compose_vip(previous, reviewed, target, cases):
         raise ValueError("Incomplete integrated baseline.")
     if {p.name for p in reviewed.iterdir()}!={n+".png" for n in REVIEWED_IMAGES}:
         raise ValueError("Unexpected reviewed VIP scope.")
+    # A reference checkout is necessary but not sufficient: its renderer may
+    # produce different pixels. Every approved image must match its recorded
+    # review artifact, not merely its own newly generated manifest.
+    for name, approved_hash in REVIEWED_IMAGES.items():
+        if image_digest(reviewed / (name + ".png")) != approved_hash:
+            raise ValueError("VIP approval artifact hash mismatch: " + name)
     records=[]
     target.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".vip-baseline-",dir=target.parent) as tmp:
@@ -95,8 +118,9 @@ if len(cases)!=len(names): raise ValueError('Missing reviewed VIP cases')
 with reference_server(visual,Path('site').resolve()) as url:
     visual.capture(url,Path(sys.argv[1]),cases=cases)
 """
-        for source,names in ((reference,sorted(set(REVIEWED_IMAGES)-{CORRECTED_CASE})),(corrected,[CORRECTED_CASE])):
+        for source,names in ((reference,sorted(set(REVIEWED_IMAGES)-{CORRECTED_CASE,PINNED_CASE})),(corrected,[CORRECTED_CASE])):
             subprocess.run([sys.executable,"-c",program,str(dest),json.dumps(names)],cwd=source,env={**os.environ,"PYTHONDONTWRITEBYTECODE":"1"},check=True)
+        restore_pinned_reference(dest)
         manifest=compose_vip(args.previous,dest,args.target,candidate.CASES)
     candidate.OUT.mkdir(parents=True,exist_ok=True)
     shutil.copy2(args.target/"manifest.json",candidate.OUT/"vip-baseline-manifest.json")
