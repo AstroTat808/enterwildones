@@ -10,7 +10,11 @@ export default async (req:Request,context:{next:()=>Promise<Response>})=>{
   const safeMethod=req.method==='GET'||req.method==='HEAD';
   const authRoute=path==='/api/admin/auth'&&['GET','POST','DELETE'].includes(req.method);
   const handoffRoute=path==='/admin/release-handoff'&&['GET','POST'].includes(req.method);
-  const safeRead=safeMethod&&publicReads.has(path);
+  // The public AUREVA realm page loads this read-only pricing contract.
+  // Keep the exception exact and GET-only; the function's unpublished-build
+  // guard still closes sales. Never allow a public API prefix or checkout.
+  const pricingRead=req.method==='GET'&&path==='/api/public/pricing';
+  const safeRead=(safeMethod&&publicReads.has(path))||pricingRead;
   // Protect direct provider paths, API aliases and function-rendered/token
   // pages. Static assets & ordinary pages remain testable.
   const unsafePath=/^\/(?:api(?:\/|$)|\.netlify(?:\/|$)|ticket(?:$|\/(?!addons$))|passport\/(?:verify|confirm|login|activate)(?:\/|$)|admin\/(?:passport-identity|launch-history|community-history|request-archive)(?:\/|$)|unsubscribe(?:\/|$)|endorsement(?:\/|$))/i.test(path);

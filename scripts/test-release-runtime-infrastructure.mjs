@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {identity,selectCandidate,netlifyReader,findCandidate,verifyTarget,permalink,SITE_ID} from '../netlify/functions/_release-target.mjs';
 import {anchorDigest,configFingerprint,digest,grantMatches,canActivate,confirmation,compatibilityAllowed} from '../netlify/functions/_release-grant-policy.mjs';
 import {readFileSync} from 'node:fs';
+import isolateCandidate from '../netlify/edge-functions/release-candidate-isolation.ts';
+import publicPricing from '../netlify/functions/public-pricing.mjs';
+import {withOverrides} from '../netlify/functions/_env.mjs';
 const original='dd487ca14bcb0e1cbe66121efa7acb802e4329bb',sha='a'.repeat(40),deployId='2'.repeat(24);
 const auth={eventId:'aureva-2026',open:true,buildSha:original,operationId:'operation',certificateDigest:'c'.repeat(64),releaseVerified:true,salesScope:'sales-only',purchaseDeferralId:'original-deferral'};
 const i={siteId:SITE_ID,deployId,sha,context:'production',published:false};
@@ -189,4 +192,65 @@ test('owner review requires matching live deployment, exact archived grant, atte
    assert.equal(canOpenDeployment(p,prepared,change,now),false);
  assert.equal(canOpenDeployment(p,prepared,lease,Date.parse(grant.publishBy)),false);
  assert.equal(canOpenDeployment(p,null,lease,now),false);
+});
+
+// Exercise the actual edge handler, not a duplicate of its allowlist. Public
+// pricing is required by the AUREVA page reached from the homepage.
+test('candidate isolation permits only the public pricing GET and preserves protected routes',async()=>{
+ const origin='https://'+deployId+'--enterwildones.netlify.app';
+ let forwarded=0;
+ const next=async()=>{forwarded++;return new Response('forwarded');};
+ for(const path of ['/','/events/aureva','/api/events','/api/app-config','/api/release-identity','/api/public/pricing?event=aureva','/api/public/pricing?eventId=aureva-2026']){
+  const response=await isolateCandidate(new Request(origin+path),{next});
+  assert.equal(response.status,200,path);
+ }
+ assert.equal(forwarded,7);
+ for(const [method,path] of [
+  ['POST','/api/public/pricing'],['PUT','/api/public/pricing'],['PATCH','/api/public/pricing'],['DELETE','/api/public/pricing'],['HEAD','/api/public/pricing'],
+  ['GET','/api/public/pricing/extra'],['GET','/api/public-ticket-access'],['POST','/api/create-checkout'],['POST','/api/stripe/webhook'],
+  ['GET','/.netlify/functions/public-pricing'],['GET','/api/admin/overview'],['GET','/ticket?token=synthetic'],['GET','/passport/verify?token=synthetic']
+ ]){
+  const response=await isolateCandidate(new Request(origin+path,{method}),{next});
+  assert.equal(response.status,403,method+' '+path);
+  assert.equal(response.headers.get('Cache-Control'),'no-store');
+ }
+ assert.equal(forwarded,7,'blocked requests never reach a function');
+ // Noncandidate requests must continue to follow existing live-domain routing.
+ const canonical=await isolateCandidate(new Request('https://enterwildones.com/api/public/pricing?event=aureva'),{next});
+ assert.equal(canonical.status,200);
+});
+
+test('unpublished candidate serves real pricing contract without opening sales or using live services',async()=>{
+ const previous=globalThis.Netlify;
+ const previousFetch=globalThis.fetch;
+ globalThis.Netlify={context:{deploy:{context:'production',published:false}},env:{get:()=>undefined}};
+ let externalCalls=0;
+ globalThis.fetch=()=>{externalCalls++;throw Error('Unexpected external call during candidate pricing test');};
+ const prefix='WILDONES_AUREVA_2026_';
+ const values=Object.fromEntries(Object.entries({
+  TICKET_PHASE1_NAME:'FIRST LIGHT RELEASE',TICKET_PHASE1_PRICE_CENTS:'5500',TICKET_PHASE1_ENDS_AT:'2027-01-10T00:00:00-10:00',
+  TICKET_PHASE2_NAME:'FULL RADIANCE',TICKET_PHASE2_PRICE_CENTS:'6500',TICKET_PHASE2_ENDS_AT:'2027-01-17T00:00:00-10:00',
+  TICKET_PHASE3_NAME:'ZENITH',TICKET_PHASE3_PRICE_CENTS:'7500',DRINK_PACKAGE_PRICE_CENTS:'7500',DRINK_PACKAGE_CREDITS:'6',
+  LATE_STAY_PRICE_CENTS:'2500',LATE_STAY_DEPARTURE_TIME:'10:00 AM'
+ }).map(([k,v])=>[prefix+k,v]));
+ try{
+  await withOverrides(values,async()=>{
+   const request=new Request('https://'+deployId+'--enterwildones.netlify.app/api/public/pricing?event=aureva');
+   const response=await isolateCandidate(request,{next:()=>publicPricing(request)});
+   assert.equal(response.status,200);
+   assert.match(response.headers.get('Content-Type'),/application\/json/);
+   assert.match(response.headers.get('Cache-Control'),/no-store/);
+   const body=await response.json();
+   assert.equal(body.event.eventId,'aureva-2026');
+   assert.equal(body.event.ticketSalesOpen,false);
+   assert.equal(body.salesOpen,false);
+   assert.equal(body.scheduleComplete,true);
+   assert.deepEqual(body.phases.map(p=>p.priceCents),[5500,6500,7500]);
+   assert.equal(body.vip.priceCents,body.current.priceCents+10000);
+   assert.equal(externalCalls,0,'candidate pricing must not contact external services');
+  });
+ }finally{
+  if(previous===undefined)delete globalThis.Netlify;else globalThis.Netlify=previous;
+  globalThis.fetch=previousFetch;
+ }
 });
