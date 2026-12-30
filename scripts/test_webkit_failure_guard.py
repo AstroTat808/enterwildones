@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Validate WebKit cleanup watchdog and non-weakened interactive masthead contract."""
 import runpy
+import json
+import subprocess
 import unittest
 from unittest.mock import MagicMock, patch
 from pathlib import Path
@@ -200,6 +202,48 @@ class WebKitCleanups(unittest.TestCase):
         self.assertIn("WEBKIT_FAIL_FAST", source)
         self.assertIn("WEBKIT_CLEANUP_TIMEOUT", source)
         self.assertIn("os._exit(1)", source)
+
+
+class PassportImageReadiness(unittest.TestCase):
+    def test_readiness_predicate_rejects_missing_delayed_and_broken_assets(self):
+        helper = runpy.run_path(str(SRC.with_name("passport_image_readiness.py")))
+        script = """
+const ready = eval(process.argv[1]);
+const good = {complete: true, naturalWidth: 256};
+let images = Array.from({length: 5}, () => ({...good}));
+global.document = {querySelectorAll: selector => {
+  if (selector !== '#realms .passport-card-logo') throw new Error('wrong selector');
+  return images;
+}};
+const results = [ready()];
+images[2] = {complete: false, naturalWidth: 0}; results.push(ready());
+images[2] = {...good}; results.push(ready());
+images[1] = {complete: true, naturalWidth: 0}; results.push(ready());
+images[1] = {...good}; images.pop(); results.push(ready());
+images = []; results.push(ready());
+images = Array.from({length: 6}, () => ({...good})); results.push(ready());
+console.log(JSON.stringify(results));
+"""
+        result = subprocess.check_output(["node", "-e", script, helper["PASSPORT_IMAGES_READY"]], text=True)
+        self.assertEqual(json.loads(result), [True, False, True, False, False, False, False])
+
+    def test_bounded_wait_propagates_timeout(self):
+        helper = runpy.run_path(str(SRC.with_name("passport_image_readiness.py")))
+        page = MagicMock()
+        helper["wait_for_passport_images"](page)
+        page.wait_for_function.assert_called_once_with(helper["PASSPORT_IMAGES_READY"], timeout=10_000)
+        page.wait_for_function.side_effect = TimeoutError("credential image not ready")
+        with self.assertRaisesRegex(TimeoutError, "credential image not ready"):
+            helper["wait_for_passport_images"](page)
+
+    def test_workflow_keeps_image_and_layout_assertions(self):
+        workflow = (SRC.parents[1] / ".github/workflows/passport-visual-qa.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/passport_image_readiness.py", workflow)
+        self.assertLess(workflow.index("wait_for_passport_images(page)"), workflow.index("brokenImages:"))
+        self.assertIn("!x.complete||x.naturalWidth===0", workflow)
+        self.assertIn("or r.get('brokenImages')", workflow)
+        self.assertIn("assert not failures", workflow)
+        self.assertNotIn("page.wait_for_timeout(500)", workflow)
 
 
 if __name__ == "__main__":

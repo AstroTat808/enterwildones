@@ -6,6 +6,7 @@ on:
       - '.github/workflows/passport-visual-qa.yml'
       - 'netlify/functions/_maintenance-release.mjs'
       - 'scripts/resolve-release-target.mjs'
+      - 'scripts/passport_image_readiness.py'
       - 'site/passport.html'
       - 'site/assets/js/passport.js'
       - 'site/assets/css/passport-card-polish.css'
@@ -53,7 +54,8 @@ jobs:
           PRODUCTION_BASE_URL: ${{ steps.exact.outputs.base_url }}
         shell: python
         run: |
-          import json,pathlib,os
+          import json,pathlib,os,runpy
+          wait_for_passport_images = runpy.run_path("scripts/passport_image_readiness.py")["wait_for_passport_images"]
           from playwright.sync_api import sync_playwright
           root=pathlib.Path('passport-visual-results');root.mkdir(exist_ok=True)
           fixture={
@@ -141,7 +143,7 @@ jobs:
                 response=page.goto(base+'/passport',wait_until='domcontentloaded',timeout=45000)
                 page.wait_for_selector('#account:not([hidden])',timeout=15000)
                 page.wait_for_selector('#realms .passport-card:nth-child(5)',timeout=15000)
-                page.wait_for_timeout(500)
+                wait_for_passport_images(page)
                 report=page.evaluate('''() => ({
                   overflow:document.documentElement.scrollWidth>innerWidth+1,
                   cards:document.querySelectorAll('#realms .passport-card').length,
