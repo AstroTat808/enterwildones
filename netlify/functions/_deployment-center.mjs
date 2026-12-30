@@ -12,7 +12,7 @@ const id=n=>Number.isSafeInteger(n)&&n>0?n:null;
 const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
 const code=x=>typeof x==='string'&&/^[a-z0-9_-]{1,40}$/i.test(x)?x:'unknown';
 export async function githubRead(path,fetcher=fetch){
-  if(!/^(?:compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}|actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5|pulls\?state=open&sort=created&direction=asc&per_page=100&page=[1-5])$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
+  if(!/^(?:compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}|actions\/runs(?:\?[a-z0-9_=&]+|\/\d+\/jobs\?[a-z0-9_=&]+)|commits\/[a-f0-9]{40}\/check-runs\?[a-z0-9_=&]+|git\/ref\/heads\/main|pulls\/(?:164|178|179|180)|pulls\?state=open&base=main&sort=updated&direction=desc&per_page=5|pulls\?state=open&sort=created&direction=asc&per_page=100&page=[1-5])$/.test(path))throw Error('INVALID_GITHUB_READ_PATH');
   const r=await fetcher('https://api.github.com/repos/'+REPO+'/'+path,{method:'GET',headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-deployment-center'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!r.ok)throw Error('GITHUB_EVIDENCE_UNAVAILABLE');
   return r.json();
@@ -173,7 +173,61 @@ async function sourceRuns(read,sha){
   }
   return result;
 }
-export async function releaseQueue(read=githubRead){
+// A queue is advisory: even green source runs never authorize a merge or publish.
+export const RELEASE_PLAN=Object.freeze([164,178,179,180]);
+export function sequenceDecision(stages,providerConfirmed){
+ let previousVerified=true;
+ return stages.map((stage,index)=>{
+   let next='hold';
+   if(providerConfirmed&&stage.liveVerified===true)next='complete';
+   else if(!providerConfirmed)next='verify_provider';
+   else if(!previousVerified)next='wait_dependency';
+   else if(stage.state==='merged')next=stage.workflowState==='failed'?'resolve_production_failure':'review_production_candidate';
+   else if(stage.state==='open')next=stage.base!=='main'?'retarget_after_dependency':stage.draft?'review_draft':stage.workflowState==='passed'?'review_source_merge':'complete_source_checks';
+   const row={...stage,order:index+1,dependsOn:index?stages[index-1].number:null,next};
+   previousVerified=previousVerified&&providerConfirmed&&stage.liveVerified===true;
+   return row;
+ });
+}
+async function verifiedAncestry(read,base,head){
+ if(base===head)return true;
+ try{
+   const c=await read('compare/'+base+'...'+head),commits=c?.commits;
+   return c?.status==='ahead'&&c.base_commit?.sha===base&&c.merge_base_commit?.sha===base&&
+     Number.isSafeInteger(c.total_commits)&&Array.isArray(commits)&&commits.length===c.total_commits&&commits.at(-1)?.sha===head;
+ }catch{return false;}
+}
+async function plannedEvidence(read,number,live){
+ try{
+   const p=await read('pulls/'+number);
+   if(p?.number!==number||p.head?.repo?.full_name!==REPO||!validSha(p.head?.sha)||!p.base?.ref||!['open','closed'].includes(p.state)||typeof p.merged!=='boolean')throw Error('PR_EVIDENCE_INVALID');
+   const merged=p.state==='closed'&&p.merged===true&&validSha(p.merge_commit_sha)&&p.base.ref==='main';
+   const status=merged?'merged':p.state==='open'?'open':'closed';
+   const sha=merged?p.merge_commit_sha:p.head.sha,event=merged?'push':'pull_request';
+   const all=await completeGithubListing(read,'actions/runs?event='+event+'&head_sha='+sha,'workflow_runs');
+   const rows=workflowRows(all,sha,event);
+   for(const name of ['Operations Build','Button geometry audit','Passport visual QA','Founding registry certification']){
+     const r=latest(all.filter(x=>x.head_sha===sha&&x.event===event&&(event!=='push'||x.head_branch==='main')),name);
+     if(r)rows.push({name,status:state(r),runId:id(r.id)});
+   }
+   const workflowState=rows.some(x=>x.status==='failed')?'failed':rows.every(x=>x.status==='passed')?'passed':'pending';
+   const liveVerified=Boolean(merged&&live&&await verifiedAncestry(read,sha,live.sha));
+   return {number,state:status,headSha:p.head.sha,sha,base:p.base.ref,draft:p.draft===true,workflowState,workflows:rows,liveVerified};
+ }catch{return {number,state:'unverified',workflowState:'unverified',liveVerified:false};}
+}
+export async function plannedSequence(read,{token='',runtime=null,providerReader=netlifyReader}={}){
+ const provider=await readProvider(token,providerReader),current=provider.current;
+ const providerConfirmed=Boolean(provider.available&&current?.locked===true&&current.state==='ready'&&runtime?.published===true&&runtime.sha===current.sha&&runtime.deployId===current.id);
+ let live=null;
+ if(providerConfirmed){
+   const evidence=await certification(read,current.sha,{deployId:current.id});
+   if(evidence.ready===true&&evidence.attested===true)live=current;
+ }
+ // At most four concurrent observations; Promise.all preserves plan order.
+ const stages=await Promise.all(RELEASE_PLAN.map(number=>plannedEvidence(read,number,live)));
+ return {providerConfirmed,liveCertified:Boolean(live),stages:sequenceDecision(stages,providerConfirmed),publicationAuthorized:false};
+}
+export async function releaseQueue(read=githubRead,options={}){
   const open=[],seen=new Set();
   for(let page=1;page<=5;page++){
     const list=await read('pulls?state=open&sort=created&direction=asc&per_page=100&page='+page);
@@ -214,6 +268,7 @@ export async function releaseQueue(read=githubRead){
     }
   }
   await Promise.all(Array.from({length:4},worker));
-  return {observedAt:new Date().toISOString(),pulls,combined:combined?.number||null,
+  const sequence=await plannedSequence(read,options);
+  return {observedAt:new Date().toISOString(),pulls,sequence,combined:combined?.number||null,
     missingSources:sources.filter(n=>!seen.has(n)),bootstrapOpen:seen.has(164)};
 }

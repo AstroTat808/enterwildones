@@ -52,7 +52,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
     if(url.origin!==CANONICAL||context?.deploy?.context!=='production'||context?.deploy?.published===false)return page('<h1>Published production required</h1>',403);
     if(url.searchParams.get('format')==='queue'){
       if(context.deploy.published!==true)return page('<h1>Published production required</h1>',403);
-      try{return Response.json(await queue(),{headers});}
+      try{return Response.json(await queue(undefined,{token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime:identity(context,PUBLISHED_BUILD_SHA)}),{headers});}
       catch{return Response.json({error:'Release queue unavailable.'},{status:503,headers});}
     }
     if(url.searchParams.get('format')==='json'){
@@ -88,7 +88,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
 <div class="dc-plan"><div><span>01 · Deployment protection</span><strong id="dc-first">Verify #164 first</strong></div>
 <div><span>02 · Master Platform Release</span><strong id="dc-combined">Combined release pending</strong></div></div>
 <p class="dc-sub">Source PRs are integrated together. Their sequence shows dependency order only. Each progress bar covers the four core PR workflows and additional tracked runs. Production certification is separate.</p>
-<p id="dc-order" role="status">Loading all open pull requests…</p><div id="dc-prs"></div><div id="dc-pr-checks"></div></section>
+<h3>Protected release sequence</h3><p class="dc-sub">Automatic dependency review. Live history requires independently matched and attested production evidence; ancestry is not feature-level certification. This sequence cannot merge or publish.</p><div id="dc-sequence"></div><p id="dc-order" role="status">Loading all open pull requests…</p><div id="dc-prs"></div><div id="dc-pr-checks"></div></section>
 <div class="dc-two"><section><h2>Live release checks</h2><p id="dc-live-sha" class="dc-code">SHA not verified.</p><progress class="dc-progress" id="dc-live-progress" value="0" max="1" aria-label="Live release check progress"></progress><p id="dc-live-count" class="dc-sub">No evidence.</p><div id="dc-live-checks"></div></section>
 <section><h2>Current main candidate</h2><p id="dc-main-sha" class="dc-code">SHA not verified.</p><progress class="dc-progress" id="dc-main-progress" value="0" max="1" aria-label="Candidate release check progress"></progress><p id="dc-main-count" class="dc-sub">No candidate evidence.</p><div id="dc-main-checks"></div></section></div>
 
