@@ -21,7 +21,7 @@ for (const rule of redirects) {
 const blobs = `const fixture = {userId:'usr_qa_mobile_directory_long_identifier',fullName:'Synthetic Mobile Guest',email:'synthetic.mobile.directory.long.email@example.test',phone:'8085550123',status:'active'};
 const populated = name => globalThis.directoryQaFixture && name === 'wildones-users';
 export const getStore = name => ({
-  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:populated(name)?[{key:fixture.userId}]:[]};})() : Promise.resolve({blobs: []}), get: async key => populated(name)&&key===fixture.userId?fixture:null, getWithMetadata: async () => null,
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:populated(name)?[{key:fixture.userId}]:[]};})() : Promise.resolve({blobs: []}), get: async key => populated(name)&&key===fixture.userId?fixture:null, getWithMetadata: async key => populated(name)&&key===fixture.userId?{data:fixture,etag:'qa-profile-version'}:null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {
@@ -48,6 +48,16 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
   const html=await response.text();
   pages.set(config.path,html);
   rendered[config.path]={html,headers:Object.fromEntries(response.headers)};
+  if(config.path==='/admin/users'){
+    globalThis.directoryQaFixture=true;
+    try {
+      const profile=await handler(new Request(url+'?user=usr_qa_mobile_directory_long_identifier',{headers:{cookie}}));
+      assert.equal(profile.status,200,'Synthetic guest profile opens');
+      const profileHtml=await profile.text();
+      assert.match(profileHtml, /class="guest-profile-hero"/);
+      rendered[config.path].profileFixture={html:profileHtml,headers:Object.fromEntries(profile.headers)};
+    } finally {globalThis.directoryQaFixture=false;}
+  }
 }
 
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);

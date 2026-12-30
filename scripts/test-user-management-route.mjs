@@ -41,6 +41,21 @@ test('directory renders equivalent desktop rows and labeled mobile cards',async(
  assert.equal((html.match(/href="\/admin\/users\?user=usr_fixture">View profile<\/a>/g)||[]).length,2);
  assert.doesNotMatch(html,/<script>alert/);
 });
+test('guest profile provides quick navigation and accessible mobile record cards without weakening confirmation',async()=>{
+ const r=await get('?user=usr_fixture');assert.equal(r.status,200);const html=await r.text();
+ assert.match(html, /class="guest-profile-hero"/);
+ assert.match(html, /aria-label="Guest profile sections"/);
+ for(const id of ['contact','service','notes','tickets','payments','security','duplicates','activity']){
+  assert.ok(html.includes('href="#guest-'+id+'"'),id);
+  assert.ok(html.includes('id="guest-'+id+'"'),id);
+ }
+ assert.match(html, /class="guest-contact"/);
+ assert.match(html, /class="table guest-record-table"/);
+ assert.match(html, /class="guest-record-cards"/);
+ assert.match(html, /pattern="UPDATE PROFILE" required/);
+ assert.match(html, /pattern="SAVE GUEST"/);
+ assert.doesNotMatch(html, /<script>alert/);
+});
 test('profile, protected edit and export are authenticated and versioned',async()=>{
  const r=await get('?user=usr_fixture');assert.equal(r.status,200);const html=await r.text();assert.match(html,/Update|UPDATE PROFILE/);assert.doesNotMatch(html,/<script>alert/);
  assert.equal((await post({action:'edit',csrf:'wrong'})).status,403);
