@@ -78,3 +78,54 @@ test('provider authentication errors are never retried or replaced by other evid
  await assert.rejects(maintenanceProviderTarget({sha,...fixture,clock,read:async()=>{calls++;throw Error('NETLIFY_READ_FAILED_401')},pause:()=>assert.fail()}),{message:'NETLIFY_READ_FAILED_401'});
  assert.equal(calls,1);
 });
+
+// Live monitoring must never resolve an unpublished maintenance candidate or
+// depend on the sales switch being closed.
+const {resolvePublishedQaTarget}=await import('./resolve-published-qa-target.mjs');
+function scheduledFixture({locked=true,changed=false,unpublished=false,wrongCanonical=false,wrongRuntime=false,stale=false,unavailable=false}={}){
+ let reads=0;
+ const published={id,site_id:SITE_ID,context:'production',branch:'main',state:'ready',commit_ref:stale?liveSha:sha,locked};
+ const read=async path=>{
+  if(path==='/sites/'+SITE_ID){
+   reads++;
+   return {id:SITE_ID,published_deploy:{id:changed&&reads>2?liveId:id}};
+  }
+  if(path==='/deploys/'+id)return published;
+  if(path==='/deploys/'+liveId)return {...published,id:liveId};
+  assert.fail('Scheduled QA must not search candidate deploys: '+path);
+ };
+ const fetcher=async (url,opts)=>{
+  assert.equal(opts.redirect,'error');
+  assert.equal(opts.cache,'no-store');
+  const canonical=url==='https://enterwildones.com/api/release-identity';
+  assert.ok(canonical||url==='https://'+id+'--enterwildones.netlify.app/api/release-identity');
+  if(canonical&&unavailable)return new Response('',{status:503});
+  return Response.json({siteId:SITE_ID,context:'production',deployId:canonical&&wrongCanonical?liveId:id,
+   sha:!canonical&&wrongRuntime?liveSha:sha,published:canonical||!unpublished});
+ };
+ return {event:'schedule',ref:'refs/heads/main',sha,read,fetcher};
+}
+test('scheduled QA independently attests locked exact published main, without pricing or candidate discovery',async()=>{
+ const result=await resolvePublishedQaTarget(scheduledFixture());
+ assert.equal(result.deployId,id);
+ assert.equal(result.sha,sha);
+ assert.equal(result.published,true);
+});
+test('scheduled QA cannot act as push, workflow_dispatch or feature-branch candidate certification',async()=>{
+ for(const patch of [{event:'push'},{event:'workflow_dispatch'},{event:'pull_request'},{ref:'refs/heads/feature'},{sha:'bad'}])
+  await assert.rejects(resolvePublishedQaTarget({...scheduledFixture(),...patch,read:()=>assert.fail()}),{message:'SCHEDULED_QA_IDENTITY_UNVERIFIED'});
+});
+test('scheduled QA rejects unlocked, stale, changed, unpublished, mismatched or unavailable evidence',async()=>{
+ for(const [patch,message] of [
+  [{locked:false},'PRODUCTION_AUTO_PUBLICATION_NOT_LOCKED'],
+  [{stale:true},'SCHEDULED_QA_PUBLISHED_SHA_MISMATCH'],
+  [{changed:true},'SCHEDULED_QA_PUBLICATION_CHANGED'],
+  [{unpublished:true},'SCHEDULED_QA_RUNTIME_NOT_PUBLISHED'],
+  [{wrongCanonical:true},'SCHEDULED_QA_CANONICAL_IDENTITY_MISMATCH'],
+  [{wrongRuntime:true},'EXACT_RUNTIME_IDENTITY_MISMATCH'],
+  [{unavailable:true},'SCHEDULED_QA_CANONICAL_IDENTITY_UNAVAILABLE']
+ ])await assert.rejects(resolvePublishedQaTarget(scheduledFixture(patch)),{message});
+});
+test('scheduled QA fails closed on provider authorization failures',async()=>{
+ await assert.rejects(resolvePublishedQaTarget({...scheduledFixture(),read:async()=>{throw Error('NETLIFY_READ_FAILED_401')},fetcher:()=>assert.fail()}),{message:'NETLIFY_READ_FAILED_401'});
+});

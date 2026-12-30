@@ -2,6 +2,7 @@ import {maintenanceActive,maintenanceTarget,maintenanceProviderTarget} from '../
 import {appendFile} from 'node:fs/promises';
 import {verifyPublicationLock} from './production-publication-guard.mjs';
 import {findCandidate,netlifyReader,verifyTarget} from '../netlify/functions/_release-target.mjs';
+import {resolvePublishedQaTarget} from './resolve-published-qa-target.mjs';
 if(process.argv[2]==='--observe'){
   // Separate mode deliberately never sets the production resolver outputs.
   const {nativeObservation}=await import('../netlify/functions/_deployment-center.mjs');
@@ -20,7 +21,11 @@ if(process.argv[2]==='--observe'){
   await appendFile(process.env.GITHUB_STEP_SUMMARY,summary+'\n');
   console.log(summary);
 }else if(process.argv.length===2){
-  if(maintenanceActive()){
+  if(process.env.GITHUB_EVENT_NAME==='schedule'){
+    const result=await resolvePublishedQaTarget({event:process.env.GITHUB_EVENT_NAME,ref:process.env.GITHUB_REF,sha:process.env.GITHUB_SHA,read:netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN)});
+    await appendFile(process.env.GITHUB_OUTPUT,'base_url='+result.base+'\ndeploy_id='+result.deployId+'\n');
+    console.log('Verified exact locked published artifact for scheduled QA only',result.deployId,result.sha);
+  }else if(maintenanceActive()){
     const token=process.env.NETLIFY_RELEASE_READ_TOKEN;
     let result;
     if(token?.trim()){
