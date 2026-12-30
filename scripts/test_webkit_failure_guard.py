@@ -154,6 +154,35 @@ class WebKitCleanups(unittest.TestCase):
         self.assertIn("if(!observedPhysicalScroll && !compact)return", source)
         self.assertIn("if(top<=2)observedPhysicalScroll=false", source)
 
+    def test_masthead_measurement_waits_for_delayed_stylesheets(self):
+        page = MagicMock()
+        page.evaluate.side_effect = [False, False, True]
+        AUDIT["wait_for_guest_masthead_styles"](page)
+        self.assertEqual(page.evaluate.call_count, 3)
+        self.assertEqual(page.wait_for_timeout.call_count, 2)
+        expression = page.evaluate.call_args.args[0]
+        self.assertIn("canonical.sheet.cssRules.length > 0", expression)
+        self.assertIn("sheets.every(link => !!link.sheet && !link.sheet.disabled)", expression)
+
+    def test_masthead_missing_stylesheet_fails_closed(self):
+        page = MagicMock()
+        page.evaluate.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "stylesheets did not load"):
+            AUDIT["wait_for_guest_masthead_styles"](page)
+        self.assertEqual(page.evaluate.call_count, 100)
+        self.assertEqual(page.wait_for_timeout.call_count, 100)
+
+    def test_passport_preloads_canonical_masthead_without_reordering_css(self):
+        passport = (SRC.parents[1] / "site/passport.html").read_text(encoding="utf-8")
+        preload = '<link rel="preload" as="style" href="/assets/css/masthead-lockup.css">'
+        self.assertIn(preload, passport)
+        self.assertLess(passport.index(preload), passport.index('/assets/js/branding.js'))
+        source = SRC.read_text(encoding="utf-8")
+        self.assertLess(source.index("  wait_for_guest_masthead_styles(page)"),
+                        source.index("  validate_masthead(metrics,False)"))
+        self.assertIn("validate_masthead(compact_metrics,True)", source)
+        self.assertIn("guest masthead did not compact after scroll", source)
+
     def test_webkit_masthead_requires_actual_scroll_class(self):
         source = SRC.read_text(encoding="utf-8")
         self.assertIn("page.mouse.wheel(0,top)", source)
