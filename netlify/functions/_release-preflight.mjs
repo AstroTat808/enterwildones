@@ -1,7 +1,7 @@
 import {githubRead,certification} from './_deployment-center.mjs';
 import {SITE_ID,CANONICAL,findCandidate,netlifyReader,verifyTarget,validDeploy,validSha} from './_release-target.mjs';
 import {runtimeIdentity,runtimeConfigFingerprint,verifiedGrant,prepareGrant,currentPreparationLease} from './_release-grant.mjs';
-import {anchorDigest,digest,confirmation,GRANT_WINDOW_MS,compatibilityAllowed,INITIAL_RELEASE_BASE,canOpenDeployment} from './_release-grant-policy.mjs';
+import {anchorDigest,digest,confirmation,GRANT_WINDOW_MS,compatibilityAllowed,qualifyAdminTransition,readAdminReview,adminReviewMatchesGrant,INITIAL_RELEASE_BASE,canOpenDeployment} from './_release-grant-policy.mjs';
 import {salesAuthorization,runtimeSalesGates,deployedReleaseCertification} from './_sales-control.mjs';
 import {readLaunchHistoryRecord} from './_launch-history.mjs';
 import {verifiedLaunchReport} from './_final-launch-report.mjs';
@@ -47,9 +47,12 @@ export async function collectReleasePreflight(){
   const diffResponse=await fetch('https://api.github.com/repos/AstroTat808/enterwildones/compare/'+prior.sha+'...'+i.sha,{headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-release-preflight'},redirect:'error',signal:AbortSignal.timeout(10000)});
   const reviewedTree=prior.sha===INITIAL_RELEASE_BASE?rawEnv('RELEASE_164_REVIEWED_TREE'):'';
   if(prior.sha===INITIAL_RELEASE_BASE&&!validSha(reviewedTree))fail('BOOTSTRAP_INDEPENDENT_TREE_REVIEW_REQUIRED');
-  if(!diffResponse.ok||!compatibilityAllowed(await diffResponse.json(),prior.sha,{
-    deployId:prior.deployId,candidateSha:i.sha,reviewedTree
-  }))fail('CHANGESET_COMPATIBILITY_NOT_QUALIFIED');
+  if(!diffResponse.ok)fail('CHANGESET_COMPATIBILITY_NOT_QUALIFIED');
+  const comparison=await diffResponse.json();
+  const proof={incumbentSha:prior.sha,deployId:prior.deployId,candidateSha:i.sha,candidateDeployId:i.deployId,reviewedTree};
+  const ordinary=compatibilityAllowed(comparison,prior.sha,proof);
+  const adminReviewDigest=ordinary?null:qualifyAdminTransition(comparison,{...proof,rawReview:await readAdminReview(i.sha)});
+  if(!ordinary&&!adminReviewDigest)fail('CHANGESET_COMPATIBILITY_NOT_QUALIFIED');
   const auth=await salesAuthorization();
   if(!auth?.open||auth.eventId!==EVENT||auth.releaseVerified!==true)fail('LIVE_AUTHORIZATION_MISSING');
   if(prior.sha!==auth.buildSha){
@@ -77,7 +80,8 @@ export async function collectReleasePreflight(){
   if(main?.object?.sha!==i.sha)fail('CANDIDATE_NOT_CURRENT_MAIN');
   if(again.sha!==prior.sha||again.deployId!==prior.deployId||anchorDigest(await salesAuthorization())!==anchorDigest(auth)||runtimeConfigFingerprint()!==configDigest)fail('INCUMBENT_OR_CONFIG_CHANGED');
   if(reviewedTree&&rawEnv('RELEASE_164_REVIEWED_TREE')!==reviewedTree)fail('BOOTSTRAP_REVIEW_CHANGED');
-  return {i,auth,prior,release,configDigest,report,watch,reviewedTree};
+  if(adminReviewDigest&&qualifyAdminTransition(comparison,{...proof,rawReview:await readAdminReview(i.sha)})!==adminReviewDigest)fail('ADMIN_TRANSITION_REVIEW_CHANGED');
+  return {i,auth,prior,release,configDigest,report,watch,reviewedTree,adminReviewDigest};
 }
 export async function authorizePreparedRelease(input){
   const current=runtimeIdentity();
@@ -85,7 +89,8 @@ export async function authorizePreparedRelease(input){
   const p=await collectReleasePreflight();
   if(input!==confirmation(p.i)||p.i.deployId!==current.deployId)fail('CANDIDATE_IDENTITY_CHANGED');
   const now=Date.now();
-  const grant={schema:1,eventId:EVENT,candidate:{sha:p.i.sha,deployId:p.i.deployId,configDigest:p.configDigest},incumbent:p.prior,reviewedTree:p.reviewedTree||null,certificationDigest:digest(p.release),anchor:{operationId:p.auth.operationId,buildSha:p.auth.buildSha,digest:anchorDigest(p.auth)},scope:p.auth.salesScope||'full',campaignAuthorizationInherited:false,certificateDigest:p.auth.certificateDigest,releaseEvidenceDigest:digest({release:p.release,reportGeneratedAt:p.report.generatedAt,inventory:p.report.inventory,watchStatus:p.watch?.status||null}),ownerConfirmation:input,grantedAt:new Date(now).toISOString(),publishBy:new Date(now+GRANT_WINDOW_MS).toISOString()};
+  const grant={schema:1,eventId:EVENT,candidate:{sha:p.i.sha,deployId:p.i.deployId,configDigest:p.configDigest},incumbent:p.prior,reviewedTree:p.reviewedTree||null,...(p.adminReviewDigest?{adminReviewDigest:p.adminReviewDigest}:{}),certificationDigest:digest(p.release),anchor:{operationId:p.auth.operationId,buildSha:p.auth.buildSha,digest:anchorDigest(p.auth)},scope:p.auth.salesScope||'full',campaignAuthorizationInherited:false,certificateDigest:p.auth.certificateDigest,releaseEvidenceDigest:digest({release:p.release,reportGeneratedAt:p.report.generatedAt,inventory:p.report.inventory,watchStatus:p.watch?.status||null}),ownerConfirmation:input,grantedAt:new Date(now).toISOString(),publishBy:new Date(now+GRANT_WINDOW_MS).toISOString()};
+  if(p.adminReviewDigest&&!adminReviewMatchesGrant(await readAdminReview(p.i.sha),grant,Date.now()))fail('ADMIN_TRANSITION_REVIEW_CHANGED_OR_EXPIRING');
   await writeAudit({eventId:EVENT,action:'release.handoff_requested',actor:'admin',targetType:'deploy',targetId:p.i.deployId,detail:{sha:p.i.sha,incumbent:p.prior.deployId,anchor:p.auth.operationId,grantDigest:digest(grant)},strict:true});
   const saved=await prepareGrant(grant,p.auth,p.i);
   const lease=await currentPreparationLease(p.auth);

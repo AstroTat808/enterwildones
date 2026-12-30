@@ -263,3 +263,122 @@ test('existing candidate read and protected route behavior and canonical passthr
   assert.equal(await (await candidateIsolation(new Request('https://enterwildones.com'+pricingPath+'?event=aureva',{method}),{next})).text(),'downstream');
  }
 });
+
+// Exact reviewed admin transition policy: independent review is a second
+// condition; a green source diff or a candidate-generated value is not enough.
+import {adminScopeDigest,qualifyAdminTransition,adminReviewMatchesGrant,readAdminReview} from '../netlify/functions/_release-grant-policy.mjs';
+const adminBase='c19753f61d115f7bf1b752e4710387d533bc33cf',adminDeploy='6b34e6fc336c936db8f50562';
+const bootstrapAdminPaths=[
+ 'netlify/functions/_release-grant-policy.mjs','netlify/functions/_release-preflight.mjs',
+ 'netlify/functions/_release-grant.mjs','netlify/functions/_deployment-center.mjs',
+ 'scripts/test-release-runtime-infrastructure.mjs',
+ 'docs/admin-release-continuity.md'
+];
+function adminFixture(kind='admin-read-only'){
+ const prior=kind==='policy-bootstrap'?adminBase:'e'.repeat(40),id=kind==='policy-bootstrap'?adminDeploy:'e'.repeat(24);
+ const tree='f'.repeat(40);
+ const paths=kind==='policy-bootstrap'?bootstrapAdminPaths:['netlify/functions/_deployment-center.mjs','netlify/functions/admin-deployments.mjs','site/assets/js/admin-deployments.js','scripts/test-deployment-center.mjs'];
+ const files=paths.map((filename,j)=>({filename,status:filename==='docs/admin-release-continuity.md'?'added':'modified',sha:(j+1).toString(16).repeat(40)}));
+ const diff={status:'ahead',base_commit:{sha:prior},merge_base_commit:{sha:prior},ahead_by:1,behind_by:0,total_commits:1,commits:[{sha,commit:{tree:{sha:tree}}}],files};
+ const review={schema:1,kind,incumbentSha:prior,incumbentDeployId:id,candidateSha:sha,candidateDeployId:deployId,candidateTree:tree,scopeDigest:adminScopeDigest(files),reviewedAt:new Date(now-1000).toISOString(),expiresAt:new Date(now+600000).toISOString()};
+ const proof={incumbentSha:prior,deployId:id,candidateSha:sha,candidateDeployId:deployId,now};
+ return {diff,review,proof};
+}
+const ownerComment=(review,patch={})=>({id:99,commit_id:sha,user:{id:229397066,type:"User"},author_association:"OWNER",path:null,position:null,created_at:new Date(now).toISOString(),updated_at:new Date(now).toISOString(),body:"WILDONES_ADMIN_RELEASE_REVIEW_V1\n"+JSON.stringify(review),...patch});
+const qualify=(x,rawReview=ownerComment(x.review))=>qualifyAdminTransition(x.diff,{...x.proof,rawReview});
+test('admin review requires independently supplied exact tree, exact incumbent and scope',()=>{
+ for(const kind of ['policy-bootstrap','admin-read-only']){
+  const x=adminFixture(kind);
+  assert.equal(compatibilityAllowed(x.diff,x.proof.incumbentSha),false);
+  assert.match(qualify(x),/^[a-f0-9]{64}$/);
+  assert.equal(qualify(x,''),null);
+  assert.equal(qualify(x,'{}'),null);
+  assert.equal(qualify(x,'not-json'),null);
+  assert.equal(qualify(x,ownerComment({...x.review,unreviewed:true})),null);
+  for(const [k,v] of Object.entries({incumbentSha:original,incumbentDeployId:deployId,candidateSha:original,candidateTree:original,scopeDigest:'a'.repeat(64),expiresAt:new Date(now).toISOString(),reviewedAt:new Date(now+1).toISOString()})){
+   assert.equal(qualify(x,ownerComment({...x.review,[k]:v})),null,k);
+  }
+  assert.equal(qualify(x,ownerComment({...x.review,expiresAt:new Date(now+25*60*60*1000).toISOString()})),null);
+  assert.equal(qualify(x,ownerComment({...x.review,candidateTree:[x.review.candidateTree]})),null);
+  assert.equal(qualify({...x,proof:{...x.proof,deployId}}),null);
+  assert.equal(qualify({...x,proof:{...x.proof,candidateSha:original}}),null);
+  for(const patch of [{behind_by:1},{total_commits:2},{ahead_by:2},{base_commit:{sha:original}},{merge_base_commit:{sha:original}},
+    {commits:[{sha:original,commit:{tree:{sha:x.review.candidateTree}}}]},{files:x.diff.files.slice(1)},
+    {files:[...x.diff.files,x.diff.files[0]]},{files:[{...x.diff.files[0],sha:original},...x.diff.files.slice(1)]}]){
+    assert.equal(qualify({...x,diff:{...x.diff,...patch}}),null,JSON.stringify(patch));
+  }
+ }
+});
+test('review cannot qualify a payment, auth, workflow, configuration or destructive change',()=>{
+ const x=adminFixture();
+ for(const filename of ['netlify/functions/_sales-control.mjs','netlify/functions/_release-grant-policy.mjs','netlify/functions/_payments.mjs','netlify/functions/create-checkout.mjs','netlify/functions/stripe-webhook.mjs','netlify/functions/_admin-auth.mjs','.github/workflows/release-certification.yml','netlify.toml','package.json','migrations/unsafe.sql']){
+  const files=[...x.diff.files,{filename,status:'modified',sha:original}];
+  const y={...x,diff:{...x.diff,files},review:{...x.review,scopeDigest:adminScopeDigest(files)}};
+  assert.equal(qualify(y),null,filename);
+ }
+ for(const patch of [{status:'removed'},{status:'renamed'},{previous_filename:'prior'},{sha:[original]}]){
+  const files=[{...x.diff.files[0],...patch},...x.diff.files.slice(1)];
+  assert.equal(adminScopeDigest(files),null);
+  assert.equal(qualify({...x,diff:{...x.diff,files}}),null);
+ }
+ const b=adminFixture('policy-bootstrap');
+ const files=b.diff.files.slice(1);
+ assert.equal(qualify({...b,diff:{...b.diff,files},review:{...b.review,scopeDigest:adminScopeDigest(files)}}),null);
+ // Subsequent releases cannot self-qualify policy updates.
+ const future={...b,proof:{...b.proof,incumbentSha:x.proof.incumbentSha,deployId:x.proof.deployId}};
+ assert.equal(qualify(future),null);
+});
+test('new administrative review is bound to the archived grant and expires before first activation',()=>{
+ const x=adminFixture(),reviewDigest=qualify(x),raw=ownerComment(x.review);
+ const prior={sha:x.proof.incumbentSha,deployId:x.proof.deployId};
+ const release={ready:true,sha,deployId,qaRunId:7};
+ const p={i,prior,auth,configDigest:config,release,adminReviewDigest:reviewDigest};
+ const prepared={...grant,incumbent:prior,certificationDigest:digest(release),reviewedTree:null,adminReviewDigest:reviewDigest};
+ const lease={deployId,grantDigest:digest(prepared),anchorDigest:anchorDigest(auth),publishBy:prepared.publishBy};
+ assert.equal(adminReviewMatchesGrant(raw,prepared,now),true);
+ assert.equal(canOpenDeployment(p,prepared,lease,now),true);
+ assert.equal(canOpenDeployment({...p,adminReviewDigest:null},prepared,lease,now),false);
+ assert.equal(adminReviewMatchesGrant('',prepared,now),false);
+ assert.equal(adminReviewMatchesGrant(raw,{...prepared,publishBy:new Date(now+700000).toISOString()},now),false);
+ assert.equal(adminReviewMatchesGrant(raw,{...prepared,incumbent:{...prior,deployId}},now),false);
+ assert.equal(adminReviewMatchesGrant(raw,{...prepared,candidate:{...prepared.candidate,sha:original}},now),false);
+ assert.equal(adminReviewMatchesGrant(raw,{...prepared,adminReviewDigest:'f'.repeat(64)},now),false);
+ assert.equal(adminReviewMatchesGrant(raw,prepared,now+600000),false);
+ assert.equal(grantMatches({...prepared,adminReviewDigest:[reviewDigest]},observation),false);
+ assert.equal(grantMatches({...prepared,campaignAuthorizationInherited:true},observation),false);
+ assert.equal(canActivate(i,prepared,observation),false);
+});
+test('source uses the review at preflight, preparation and first activation without writing it',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ const grantSource=read('netlify/functions/_release-grant.mjs'),preflight=read('netlify/functions/_release-preflight.mjs'),dash=read('netlify/functions/_deployment-center.mjs');
+ assert.equal((grantSource.match(/adminReviewMatchesGrant\(await readAdminReview\(i.sha\),grant/g)||[]).length,2);
+ assert.match(preflight,/adminReviewDigest&&qualifyAdminTransition/);
+ assert.match(preflight,/ADMIN_TRANSITION_REVIEW_CHANGED_OR_EXPIRING/);
+ assert.match(dash,/qualifyAdminTransition\(comparison/);
+ assert.doesNotMatch(preflight,/\/restore|\/unlock|persistSalesAuthorization\(/);
+});
+
+test('runtime review reader is read-only, owner-bound, unique, exact and fails closed',async()=>{
+ const x=adminFixture(), current=Date.now();
+ const review={...x.review,reviewedAt:new Date(current-1000).toISOString(),expiresAt:new Date(current+600000).toISOString()};
+ const stamp=new Date(current).toISOString();
+ const comment=ownerComment(review,{created_at:stamp,updated_at:stamp});
+ const response=(rows, status=200, headers={})=>async(url,options)=>{
+  assert.equal(url,'https://api.github.com/repos/AstroTat808/enterwildones/commits/'+sha+'/comments?per_page=100');
+  assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+  assert.equal(options.headers.Authorization,undefined);
+  return new Response(JSON.stringify(rows),{status,headers});
+ };
+ assert.deepEqual(await readAdminReview(sha,response([comment])),comment);
+ assert.equal(await readAdminReview(sha,response([])),null);
+ for(const patch of [{user:{id:1,type:'User'}},{author_association:'COLLABORATOR'},{commit_id:original},{path:'file'},{updated_at:new Date(current+1).toISOString()},{body:'bad'}]){
+  assert.equal(await readAdminReview(sha,response([{...comment,...patch}])),null);
+ }
+ assert.equal(await readAdminReview(sha,response([comment,{...comment,id:100}])),null);
+ assert.equal(await readAdminReview(sha,response(Array(100).fill({}))),null);
+ assert.equal(await readAdminReview(sha,response([comment],200,{link:'<https://example.com>; rel="next"'})),null);
+ assert.equal(await readAdminReview(sha,response({},429)),null);
+ assert.equal(await readAdminReview(sha,async()=>{throw Error('offline')}),null);
+ assert.equal(qualify(x,ownerComment({...x.review,candidateDeployId:'d'.repeat(24)})),null);
+ assert.notEqual(qualify(x,ownerComment(x.review,{id:100})),qualify(x));
+});
