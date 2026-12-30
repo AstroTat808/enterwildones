@@ -1,0 +1,40 @@
+name: Independent provider lock proof
+run-name: Provider lock / ${{ inputs.challenge_digest }}
+on:
+  workflow_dispatch:
+    inputs:
+      challenge:
+        description: "Exact fresh lock challenge JSON from the requesting gate"
+        required: true
+        type: string
+      challenge_digest:
+        description: "SHA-256 digest of the canonical challenge"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Read exact provider lock
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: release-certification-read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check out exact public main revision without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q .
+          git remote add origin https://github.com/AstroTat808/enterwildones.git
+          git -c credential.helper= fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'if (+process.versions.node.split(".")[0] < 22) process.exit(1)'
+      - name: Attest exact lock ${{ inputs.challenge_digest }}
+        env:
+          LOCK_CHALLENGE: ${{ inputs.challenge }}
+          LOCK_CHALLENGE_DIGEST: ${{ inputs.challenge_digest }}
+          NETLIFY_RELEASE_READ_TOKEN: ${{ secrets.NETLIFY_RELEASE_READ_TOKEN }}
+        run: node scripts/release-lock-proof.mjs --issue
