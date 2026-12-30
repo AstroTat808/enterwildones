@@ -1,3 +1,4 @@
+import {maintenanceActive,MAINTENANCE_UNTIL} from './_maintenance-release.mjs';
 import {verifyAdminSession} from './_admin-auth.mjs';
 import {parseCookies} from './_security.mjs';
 import {adminDirectory,adminDirectoryStyles} from './_admin-navigation.mjs';
@@ -63,6 +64,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
     }
     return page(`
 <header class="dc-header"><div><h1>Deployment Center</h1><p>Release health, exact-build certification and production history.</p></div><button id="dc-refresh" type="button">Refresh evidence</button></header>
+<section class="dc-readiness" aria-labelledby="dc-maintenance-title"><h2 id="dc-maintenance-title">Maintenance Release Mode</h2><p>${maintenanceActive()?'Time-limited maintenance window configured through '+MAINTENANCE_UNTIL+' (UTC).':'Inactive; normal protected release checks apply.'}</p><p>Use Launch Control to deliberately close sales. Candidate builds require public sales to be verified closed before and after building. Keep Netlify auto-publication locked. Review exact deploy certification before manually publishing. Reopen only with a fresh authorized production launch report.</p><div class="actions"><a href="/admin/launch">Open protected sales controls</a><a href="https://app.netlify.com/projects/enterwildones/deploys" target="_blank" rel="noopener noreferrer">Verify Netlify publication lock</a></div></section>
 <p id="dc-status" role="status" aria-live="polite" class="dc-muted">Waiting for current observations. No publication is authorized by this view.</p>
 <div class="dc-grid"><article class="dc-metric"><span>AUREVA ticket sales</span><strong id="dc-sales">Unverified</strong><small>Canonical runtime</small></article>
 <article class="dc-metric"><span>Published deployment</span><strong id="dc-serving">Unverified</strong><small id="dc-serving-sha">Provider identity pending</small></article>
@@ -96,3 +98,4 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
 }
 export default deploymentCenterHandler();
 export const config={path:'/admin/deployments'};
+

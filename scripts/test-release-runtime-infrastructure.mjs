@@ -190,3 +190,76 @@ test('owner review requires matching live deployment, exact archived grant, atte
  assert.equal(canOpenDeployment(p,prepared,lease,Date.parse(grant.publishBy)),false);
  assert.equal(canOpenDeployment(p,null,lease,now),false);
 });
+
+// Exercise the actual edge handler and actual pricing function, not a fixture
+// that pretends a blocked route succeeded. No production services are contacted.
+import candidateIsolation from '../netlify/edge-functions/release-candidate-isolation.ts';
+import publicPricing from '../netlify/functions/public-pricing.mjs';
+import {withOverrides} from '../netlify/functions/_env.mjs';
+
+const candidateOrigin='https://'+deployId+'--enterwildones.netlify.app';
+const pricingPath='/api/public/pricing';
+const testPriceEnv={
+ WILDONES_AUREVA_2026_TICKET_PHASE1_NAME:'FIRST LIGHT RELEASE',
+ WILDONES_AUREVA_2026_TICKET_PHASE1_PRICE_CENTS:'5500',
+ WILDONES_AUREVA_2026_TICKET_PHASE1_ENDS_AT:'2027-01-10T00:00:00-10:00',
+ WILDONES_AUREVA_2026_TICKET_PHASE2_NAME:'FULL RADIANCE',
+ WILDONES_AUREVA_2026_TICKET_PHASE2_PRICE_CENTS:'6500',
+ WILDONES_AUREVA_2026_TICKET_PHASE2_ENDS_AT:'2027-01-17T00:00:00-10:00',
+ WILDONES_AUREVA_2026_TICKET_PHASE3_NAME:'ZENITH',
+ WILDONES_AUREVA_2026_TICKET_PHASE3_PRICE_CENTS:'7500',
+ WILDONES_AUREVA_2026_DRINK_PACKAGE_PRICE_CENTS:'7500',
+ WILDONES_AUREVA_2026_DRINK_PACKAGE_CREDITS:'6',
+ WILDONES_AUREVA_2026_LATE_STAY_PRICE_CENTS:'2500',
+ WILDONES_AUREVA_2026_LATE_STAY_DEPARTURE_TIME:'10:00 AM'
+};
+
+test('exact candidate AUREVA pricing GET reaches the actual read-only handler and sales remain closed',async t=>{
+ const prior=Object.getOwnPropertyDescriptor(globalThis,'Netlify');
+ t.after(()=>{if(prior)Object.defineProperty(globalThis,'Netlify',prior);else delete globalThis.Netlify;});
+ Object.defineProperty(globalThis,'Netlify',{configurable:true,writable:true,value:{context:{deploy:{context:'production',published:false}}}});
+ const outbound=t.mock.method(globalThis,'fetch',()=>assert.fail('candidate pricing must not contact an external service'));
+ for(const query of ['event=aureva','eventId=aureva-2026']){
+  const request=new Request(candidateOrigin+pricingPath+'?'+query);
+  let calls=0;
+  const response=await withOverrides(testPriceEnv,()=>candidateIsolation(request,{next:async()=>{calls++;return publicPricing(request);}}));
+  assert.equal(response.status,200);
+  assert.equal(calls,1);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+  assert.match(response.headers.get('content-type'),/application\/json/);
+  const result=await response.json();
+  assert.equal(result.event.eventId,'aureva-2026');
+  assert.equal(result.event.ticketSalesOpen,false);
+  assert.equal(result.salesOpen,false);
+  assert.equal(result.scheduleComplete,true);
+  assert.deepEqual(result.phases.map(p=>p.priceCents),[5500,6500,7500]);
+  assert.equal(result.addons.find(a=>a.addonType==='drink_package').credits,6);
+  assert.equal(result.vip.priceCents,result.current.priceCents+10000);
+ }
+ assert.equal(outbound.mock.callCount(),0,'candidate pricing must not contact external services, even if errors are caught');
+});
+
+test('candidate price exception rejects mutations, ambiguous selectors, other routes and direct function aliases',async()=>{
+ const deny=async(path,method='GET')=>{
+  const r=await candidateIsolation(new Request(candidateOrigin+path,{method}),{next:()=>assert.fail('blocked candidate request reached downstream: '+method+' '+path)});
+  assert.equal(r.status,403,method+' '+path);
+  assert.equal(r.headers.get('cache-control'),'no-store');
+ };
+ for(const method of ['HEAD','POST','PUT','PATCH','DELETE','OPTIONS'])await deny(pricingPath+'?event=aureva',method);
+ for(const query of ['', '?event=halora','?eventId=nocturne-2026','?event=aureva&event=halora','?event=aureva&eventId=halora-2027','?eventId=aureva-2026&extra=1','?slug=aureva'])await deny(pricingPath+query);
+ for(const path of ['/api/public/pricing/','/api/public/pricing/extra','/.netlify/functions/public-pricing?event=aureva','/api/create-checkout','/api/create-addon-checkout','/api/stripe-webhook','/api/admin/readiness','/api/admin/overview','/api/public-ticket-access','/passport/verify','/passport/verify?token=synthetic','/ticket/private','/ticket?token=synthetic'])await deny(path);
+ for(const path of ['/api/create-checkout','/api/stripe-webhook','/api/public-ticket-access'])await deny(path,'POST');
+});
+
+test('existing candidate read and protected route behavior and canonical passthrough remain unchanged',async()=>{
+ const next=async()=>new Response('downstream');
+ for(const path of ['/','/api/release-identity','/api/events?slug=aureva','/api/app-config?event=aureva','/events/aureva']){
+  assert.equal(await (await candidateIsolation(new Request(candidateOrigin+path),{next})).text(),'downstream');
+ }
+ for(const path of ['/api/admin/auth','/admin/release-handoff']){
+  assert.equal(await (await candidateIsolation(new Request(candidateOrigin+path,{method:'POST'}),{next})).text(),'downstream');
+ }
+ for(const method of ['GET','POST']){
+  assert.equal(await (await candidateIsolation(new Request('https://enterwildones.com'+pricingPath+'?event=aureva',{method}),{next})).text(),'downstream');
+ }
+});
