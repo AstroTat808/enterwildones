@@ -121,6 +121,29 @@ def audit(browser_type, options, output, engine):
                 page.on("pageerror",lambda exc:errors.append(str(exc)))
                 page.goto(ORIGIN+path,wait_until="networkidle",timeout=15000)
                 page.locator("h1:visible").first.wait_for(state="visible",timeout=5000)
+                if path=="/admin/users":
+                    cards=page.locator(".user-directory-cards")
+                    table=page.locator(".user-directory-table")
+                    if width<=1023:
+                        expect(cards).to_be_visible()
+                        expect(table).to_be_hidden()
+                        card=cards.locator(".user-directory-card")
+                        expect(card).to_have_count(1)
+                        expect(card).to_contain_text("Synthetic Mobile Guest")
+                        expect(card).to_contain_text("synthetic.mobile.directory.long.email@example.test")
+                        for label in ("Contact","Instagram","Loyalty / 100","Lifetime value","Attendance"):
+                            expect(card.get_by_text(label,exact=True)).to_be_visible()
+                        action=card.get_by_role("link",name="View profile")
+                        expect(action).to_have_attribute("href","/admin/users?user=usr_qa_mobile_directory_long_identifier")
+                        box=action.bounding_box()
+                        assert box and box["height"]>=44, "Directory profile action is too small"
+                        assert card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"), "Guest card content overflows"
+                    else:
+                        expect(cards).to_be_hidden()
+                        expect(table).to_be_visible()
+                        expect(table.get_by_role("columnheader")).to_have_count(8)
+                        expect(table.get_by_text("Synthetic Mobile Guest",exact=True)).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"), "User Management horizontal overflow"
                 if path=="/admin/people":
                     expect(page.locator("#peopleStatus")).to_have_text("2 matching entries · Showing 1–2",timeout=5000)
                     expect(page.locator(".people-tag.founding")).to_have_text("✦ Founding Wild One")

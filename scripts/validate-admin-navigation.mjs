@@ -18,8 +18,10 @@ for (const rule of redirects) {
 }
 
 // Landing pages may record access in the audit log. All business stores are read-only.
-const blobs = `export const getStore = name => ({
-  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:[]};})() : Promise.resolve({blobs: []}), get: async () => null, getWithMetadata: async () => null,
+const blobs = `const fixture = {userId:'usr_qa_mobile_directory_long_identifier',fullName:'Synthetic Mobile Guest',email:'synthetic.mobile.directory.long.email@example.test',phone:'8085550123',status:'active'};
+const populated = name => globalThis.directoryQaFixture && name === 'wildones-users';
+export const getStore = name => ({
+  list: ({paginate}={}) => paginate ? (async function*(){yield {blobs:populated(name)?[{key:fixture.userId}]:[]};})() : Promise.resolve({blobs: []}), get: async key => populated(name)&&key===fixture.userId?fixture:null, getWithMetadata: async () => null,
   ...(name === 'wildones-audit' ? {setJSON: async () => ({modified: true})} : {})
 }); export const getDeployStore = getStore;`;
 registerHooks({ resolve(name, context, next) {
@@ -37,7 +39,10 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
   const { default: handler, config } = await import(new URL(modulePath, root));
   const url = 'https://enterwildones.com' + config.path;
   assert.equal((await handler(new Request(url))).status, 401, config.path);
-  const response = await handler(new Request(url, { headers: { cookie } }));
+  globalThis.directoryQaFixture = config.path === '/admin/users';
+  let response;
+  try { response = await handler(new Request(url, { headers: { cookie } })); }
+  finally { globalThis.directoryQaFixture = false; }
   assert.equal(response.status, 200, config.path + ' must open directly from the menu');
   assert.match(response.headers.get('content-type'), /text\/html/, config.path);
   const html=await response.text();
@@ -48,6 +53,8 @@ for (const file of await readdir(new URL('netlify/functions/', root))) {
 const expected = new Set([...pages.keys(), '/check-in', '/bar', '/']);
 assert.ok(expected.has('/admin/passport-identity'));
 assert.ok(expected.has('/admin/people'));
+assert.match(pages.get('/admin/users'), /<li class="user-directory-card">/);
+assert.match(pages.get('/admin/users'), /Synthetic Mobile Guest/);
 assert.match(pages.get('/admin/people'), /Unified directory/);
 assert.ok(expected.has('/admin/launch-history'));
 assert.ok(expected.has('/admin/commissioning'));

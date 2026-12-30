@@ -32,6 +32,15 @@ test('authorization, no-store and production only',async()=>{
  globalThis.Netlify.context.deploy.context='deploy-preview';assert.equal((await get()).status,403);globalThis.Netlify.context.deploy.context='production';
  const response=await get();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);assert.match(response.headers.get('content-security-policy'), /script-src https:\/\/enterwildones\.com\/assets\/js\/admin-sidebar\.js https:\/\/enterwildones\.com\/assets\/js\/crm-studio\.js;/);assert.doesNotMatch(response.headers.get('content-security-policy'),/unsafe-eval/);assert.match(await response.text(),/&lt;script&gt;alert/);
 });
+test('directory renders equivalent desktop rows and labeled mobile cards',async()=>{
+ const html=await (await get()).text();
+ assert.match(html,/<div class="table user-directory-table">/);
+ assert.match(html,/<ul class="user-directory-cards" role="list" aria-label="Guest directory">/);
+ assert.match(html,/<li class="user-directory-card">/);
+ for(const label of ['Contact','Instagram','Loyalty / 100','Lifetime value','Attendance'])assert.ok(html.includes('<dt>'+label+'</dt>'),label);
+ assert.equal((html.match(/href="\/admin\/users\?user=usr_fixture">View profile<\/a>/g)||[]).length,2);
+ assert.doesNotMatch(html,/<script>alert/);
+});
 test('profile, protected edit and export are authenticated and versioned',async()=>{
  const r=await get('?user=usr_fixture');assert.equal(r.status,200);const html=await r.text();assert.match(html,/Update|UPDATE PROFILE/);assert.doesNotMatch(html,/<script>alert/);
  assert.equal((await post({action:'edit',csrf:'wrong'})).status,403);
