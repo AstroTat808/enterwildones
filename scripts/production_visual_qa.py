@@ -297,6 +297,25 @@ def scroll_guest_masthead(page,browser_name,width,max_scroll):
  page.wait_for_timeout(200)
  return page.evaluate("window.scrollY")
 
+def wait_for_guest_masthead_styles(page):
+ # Branding appends the shared stylesheets dynamically, with canonical masthead
+ # geometry last. The body class can exist before any of those responses arrive.
+ page.locator('body.wo-guest-masthead').wait_for(state='attached',timeout=10000)
+ page.locator('head link[data-wild-ones-masthead][rel="stylesheet"]').wait_for(state='attached',timeout=10000)
+ for _ in range(100):
+  if page.evaluate("""() => {
+   const canonical = document.querySelector('head link[data-wild-ones-masthead][rel="stylesheet"]');
+   const sheets = [...document.querySelectorAll('head link[rel="stylesheet"]')]
+     .filter(link => new URL(link.href, document.baseURI).origin === location.origin);
+   return !!canonical && new URL(canonical.href, document.baseURI).pathname === '/assets/css/masthead-lockup.css'
+     && !!canonical.sheet && !canonical.sheet.disabled && canonical.sheet.cssRules.length > 0
+     && sheets.every(link => !!link.sheet && !link.sheet.disabled);
+  }"""):
+   return
+  page.wait_for_timeout(100)
+ raise RuntimeError("Guest masthead stylesheets did not load within 10 seconds")
+
+
 def state_checks(page,case,width=None,browser_name="chromium"):
  f=typography_contract_checks(page,case)
  guest_header=page.locator(".topbar .brand").count()>0 and not (case.name.startswith("admin-") or case.name in ("check-in","bar"))
@@ -304,7 +323,7 @@ def state_checks(page,case,width=None,browser_name="chromium"):
   # Wait for the canonical branding initializer before measuring geometry, then
   # force a known expanded starting state. This prevents route/load timing from
   # contaminating the compact-state assertion in the broader browser matrix.
-  page.locator('body.wo-guest-masthead').wait_for(state='attached',timeout=10000)
+  wait_for_guest_masthead_styles(page)
   # Disable CSS smooth scroll for deterministic initial geometry.
   page.evaluate("""() => {
    document.documentElement.style.scrollBehavior='auto';
