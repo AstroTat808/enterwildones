@@ -81,7 +81,7 @@ const ADMIN_POLICY_DEPLOY='6b34e6fc336c936db8f50562';
 const adminPolicyBootstrapFiles=new Set([
  'netlify/functions/_release-grant-policy.mjs','netlify/functions/_release-preflight.mjs',
  'netlify/functions/_release-grant.mjs','netlify/functions/_deployment-center.mjs',
- 'netlify/functions/admin-deployments.mjs','scripts/test-release-runtime-infrastructure.mjs',
+ 'scripts/test-release-runtime-infrastructure.mjs',
  'docs/admin-release-continuity.md'
 ]);
 const adminReadOnlyFiles=new Set([
@@ -89,26 +89,52 @@ const adminReadOnlyFiles=new Set([
  'netlify/functions/_release-recovery.mjs','site/assets/js/admin-deployments.js',
  'scripts/test-deployment-center.mjs','scripts/test-release-recovery.mjs'
 ]);
-const REVIEW_FIELDS=['schema','kind','incumbentSha','incumbentDeployId','candidateSha','candidateTree',
+const REVIEW_PREFIX='WILDONES_ADMIN_RELEASE_REVIEW_V1\n';
+// GitHub account ID is stable across login renames. The repository is public.
+const REVIEW_OWNER_ID=229397066;
+const REVIEW_FIELDS=['schema','kind','incumbentSha','incumbentDeployId','candidateSha','candidateDeployId','candidateTree',
  'scopeDigest','reviewedAt','expiresAt'].sort();
-function parseAdminReview(raw,now){
+function parseAdminReview(comment,now){
   try{
-    if(typeof raw!=='string'||raw.length>2048||!Number.isFinite(now))return null;
-    const r=JSON.parse(raw);
+    if(!comment||!Number.isSafeInteger(comment.id)||comment.id<=0||
+       comment.user?.id!==REVIEW_OWNER_ID||comment.user?.type!=='User'||comment.author_association!=='OWNER'||
+       comment.path!=null||comment.position!=null||typeof comment.body!=='string'||
+       !comment.body.startsWith(REVIEW_PREFIX)||comment.body.length>2048||!Number.isFinite(now))return null;
+    const posted=Date.parse(comment.created_at);
+    if(!Number.isFinite(posted)||posted>now||comment.created_at!==comment.updated_at)return null;
+    const r=JSON.parse(comment.body.slice(REVIEW_PREFIX.length));
     if(!r||JSON.stringify(Object.keys(r).sort())!==JSON.stringify(REVIEW_FIELDS)||r.schema!==1||
        !['policy-bootstrap','admin-read-only'].includes(r.kind)||
        typeof r.incumbentSha!=='string'||typeof r.incumbentDeployId!=='string'||typeof r.candidateSha!=='string'||
-       typeof r.candidateTree!=='string'||typeof r.scopeDigest!=='string'||
+       typeof r.candidateDeployId!=='string'||typeof r.candidateTree!=='string'||typeof r.scopeDigest!=='string'||
        typeof r.reviewedAt!=='string'||typeof r.expiresAt!=='string'||
        !validSha(r.incumbentSha)||!validDeploy(r.incumbentDeployId)||!validSha(r.candidateSha)||
-       r.candidateSha===r.incumbentSha||!validSha(r.candidateTree)||!digestRE.test(r.scopeDigest))return null;
+       r.candidateSha===r.incumbentSha||comment.commit_id!==r.candidateSha||!validDeploy(r.candidateDeployId)||
+       r.candidateDeployId===r.incumbentDeployId||!validSha(r.candidateTree)||!digestRE.test(r.scopeDigest))return null;
     const at=Date.parse(r.reviewedAt),until=Date.parse(r.expiresAt);
     if(!Number.isFinite(at)||!Number.isFinite(until)||at>now||now>=until||
        new Date(at).toISOString()!==r.reviewedAt||new Date(until).toISOString()!==r.expiresAt||
-       until-at>24*60*60*1000||until<=at)return null;
+       until-at>24*60*60*1000||until<=at||at>posted+999||posted-at>5*60*1000||posted>=until)return null;
     if(r.kind==='policy-bootstrap'&&(r.incumbentSha!==ADMIN_POLICY_BASE||r.incumbentDeployId!==ADMIN_POLICY_DEPLOY))return null;
     if(r.kind==='admin-read-only'&&(r.incumbentSha===ADMIN_POLICY_BASE||r.incumbentSha===INITIAL_RELEASE_BASE))return null;
-    return r;
+    return {...r,commentId:comment.id};
+  }catch{return null;}
+}
+// Fresh, read-only lookup. A full page is ambiguous, so do not qualify it.
+// Only the repository owner's own immutable commit-level review is eligible.
+export async function readAdminReview(candidateSha,fetcher=fetch){
+  if(!validSha(candidateSha))return null;
+  try{
+    const response=await fetcher('https://api.github.com/repos/AstroTat808/enterwildones/commits/'+candidateSha+'/comments?per_page=100',{
+      method:'GET',headers:{Accept:'application/vnd.github+json','User-Agent':'enterwildones-release-review'},
+      cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)
+    });
+    if(!response.ok||/rel="next"/.test(response.headers.get('link')||''))return null;
+    const rows=await response.json();
+    if(!Array.isArray(rows)||rows.length>=100)return null;
+    const comments=rows.filter(c=>c?.user?.id===REVIEW_OWNER_ID&&typeof c.body==='string'&&c.body.startsWith(REVIEW_PREFIX));
+    if(comments.length!==1||comments[0].commit_id!==candidateSha||!parseAdminReview(comments[0],Date.now()))return null;
+    return comments[0];
   }catch{return null;}
 }
 export function adminScopeDigest(files){
@@ -125,9 +151,9 @@ export function adminScopeDigest(files){
 }
 // The pin must come from the independently controlled runtime review channel;
 // neither CI nor the candidate constructs it. A pin is not a release grant.
-export function qualifyAdminTransition(comparison,{rawReview,incumbentSha,deployId,candidateSha,now=Date.now()}={}){
+export function qualifyAdminTransition(comparison,{rawReview,incumbentSha,deployId,candidateSha,candidateDeployId,now=Date.now()}={}){
   const r=parseAdminReview(rawReview,now);
-  if(!r||r.incumbentSha!==incumbentSha||r.incumbentDeployId!==deployId||r.candidateSha!==candidateSha)return null;
+  if(!r||r.incumbentSha!==incumbentSha||r.incumbentDeployId!==deployId||r.candidateSha!==candidateSha||r.candidateDeployId!==candidateDeployId)return null;
   const commits=comparison?.commits,files=comparison?.files;
   if(comparison?.status!=='ahead'||comparison.base_commit?.sha!==incumbentSha||
      comparison.merge_base_commit?.sha!==incumbentSha||comparison.behind_by!==0||
@@ -146,7 +172,7 @@ export function adminReviewMatchesGrant(rawReview,grant,now=Date.now()){
   const r=parseAdminReview(rawReview,now);
   return Boolean(r&&grant?.adminReviewDigest===digest(stable(r))&&
     r.incumbentSha===grant.incumbent?.sha&&r.incumbentDeployId===grant.incumbent?.deployId&&
-    r.candidateSha===grant.candidate?.sha&&Number.isFinite(Date.parse(grant.publishBy))&&
+    r.candidateSha===grant.candidate?.sha&&r.candidateDeployId===grant.candidate?.deployId&&Number.isFinite(Date.parse(grant.publishBy))&&
     Date.parse(grant.publishBy)<=Date.parse(r.expiresAt));
 }
 

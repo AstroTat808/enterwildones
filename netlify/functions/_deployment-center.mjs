@@ -3,7 +3,7 @@
 import {SITE_ID,CANONICAL,validDeploy,validSha,permalink,netlifyReader} from './_release-target.mjs';
 import {REQUIRED_WORKFLOWS,REQUIRED_RELEASE_JOBS,HOSTED_JOBS,releaseResult} from './_commissioning-policy.mjs';
 import {completeGithubListing} from './_commissioning-evidence.mjs';
-import {compatibilityAllowed,qualifyAdminTransition,INITIAL_RELEASE_BASE} from './_release-grant-policy.mjs';
+import {compatibilityAllowed,qualifyAdminTransition,readAdminReview,INITIAL_RELEASE_BASE} from './_release-grant-policy.mjs';
 import {deploymentSafety,securityReadiness,netlifyChecks} from './_deployment-safety.mjs';
 const REPO='AstroTat808/enterwildones';
 const state=x=>!x?'missing':x.status==='completed'?(x.conclusion==='success'?'passed':x.conclusion==='skipped'?'skipped':'failed'):['queued','in_progress','waiting','pending','requested'].includes(x.status)?'pending':'unverified';
@@ -80,7 +80,7 @@ async function readSales(fetcher){
     return {sales:payload.salesOpen?'open':'closed',offer};
   }catch{return {sales:'unknown',offer:null};}
 }
-export async function deploymentCenter({token='',reviewedTree='',adminReview='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
+export async function deploymentCenter({token='',reviewedTree='',runtime=null,read=githubRead,providerReader=netlifyReader,fetcher=fetch}={}){
   const [provider,mainResult,prResult,{sales,offer}]=await Promise.all([
     readProvider(token,providerReader),read('git/ref/heads/main').catch(()=>null),
     read('pulls?state=open&base=main&sort=updated&direction=desc&per_page=5').catch(()=>null),readSales(fetcher)
@@ -105,8 +105,8 @@ export async function deploymentCenter({token='',reviewedTree='',adminReview='',
   else if(identityConfirmed&&candidate&&!candidateAmbiguous){
     try{
       const comparison=await read('compare/'+current.sha+'...'+mainSha);
-      const proof={incumbentSha:current.sha,deployId:current.id,candidateSha:mainSha,reviewedTree};
-      treeReview=compatibilityAllowed(comparison,current.sha,proof)||qualifyAdminTransition(comparison,{...proof,rawReview:adminReview})?'verified':'blocked';
+      const proof={incumbentSha:current.sha,deployId:current.id,candidateSha:mainSha,candidateDeployId:candidate.id,reviewedTree};
+      treeReview=compatibilityAllowed(comparison,current.sha,proof)||qualifyAdminTransition(comparison,{...proof,rawReview:await readAdminReview(mainSha,fetcher)})?'verified':'blocked';
     }catch{/* Missing comparisons remain unverified. */}
   }
   const readiness=securityReadiness({provider,identityConfirmed,live,main,mainSha,sales,offer,candidate,candidateAmbiguous,treeReview});
