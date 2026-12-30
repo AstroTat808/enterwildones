@@ -1,5 +1,6 @@
 // Fail closed before and after a production build. This is verification only:
 // never unlock, publish, alter an authorization, or output a provider secret.
+import {maintenanceActive,maintenanceBuild} from '../netlify/functions/_maintenance-release.mjs';
 import {pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {SITE_ID,validDeploy,validSha,netlifyReader} from '../netlify/functions/_release-target.mjs';
@@ -43,14 +44,24 @@ function buildWithoutReadCredential(){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
-    const result=await guardedBuild(netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN),{
-      context:process.env.CONTEXT,siteId:process.env.SITE_ID,branch:process.env.BRANCH,sha:process.env.COMMIT_REF
-    },buildWithoutReadCredential);
-    console.log('Production publication lock verified:',result.deployId,result.incumbentSha);
+    const identity={context:process.env.CONTEXT,siteId:process.env.SITE_ID,branch:process.env.BRANCH,sha:process.env.COMMIT_REF};
+    if(maintenanceActive()){
+      // Operator keeps Netlify locked and confirms it independently before
+      // publication. Closed sales alone never prove the provider lock.
+      const run=process.env.NETLIFY_RELEASE_READ_TOKEN
+        ?()=>guardedBuild(netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN),identity,buildWithoutReadCredential)
+        :buildWithoutReadCredential;
+      await maintenanceBuild(identity,run);
+      console.log('Maintenance candidate built; public sales verified closed before and after. No publication authorized.');
+    }else{
+      const result=await guardedBuild(netlifyReader(process.env.NETLIFY_RELEASE_READ_TOKEN),identity,buildWithoutReadCredential);
+      console.log('Production publication lock verified:',result.deployId,result.incumbentSha);
+    }
   }catch{
     // Do not print remote response bodies, request metadata, or credentials.
     console.error('BLOCKED: production build or publication-lock verification failed. Keep the incumbent serving; verify build results, provider lock and read-only credential before retrying.');
     process.exitCode=1;
   }
 }
+
 

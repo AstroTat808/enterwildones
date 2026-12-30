@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { verifyTurnstile } from '../netlify/functions/_turnstile.mjs';
 
 const production = 'https://enterwildones.com';
@@ -57,3 +58,63 @@ try {
   assert.ok(!source.includes('previewOrigin'));
   console.log('Production Turnstile: trusted origins, action and hostname verification, foreign-deploy rejection and canonical Passport email links passed.');
 } finally { globalThis.fetch=realFetch; }
+
+
+// Exercise the actual public ticket client against a delayed layout fixture.
+// A dynamically loaded stylesheet can finish well after two animation frames.
+const publicTicketSource = await readFile(new URL('../site/assets/js/public-tickets.js',import.meta.url),'utf8');
+async function publicTicketLayout({viewport,initialWidth,finalWidth,delayed=false,salesOpen=true,expected}) {
+  let width=initialWidth;
+  const renders=[],requests=[],listeners=new Map();
+  const controls=[{disabled:false},{disabled:false}];
+  const status={textContent:''};
+  const generic={textContent:'',classList:{add(){}}};
+  const form={querySelectorAll:()=>controls,addEventListener(){}};
+  const host={getBoundingClientRect:()=>({width})};
+  const document={
+    readyState:delayed?'interactive':'complete',
+    documentElement:{clientWidth:viewport},
+    querySelector:selector=>({
+      '#public-ticket-form':form,'#status':status,'#public-turnstile-widget':host,
+      '[data-realm-chip]':null
+    })[selector] ?? (selector==='[data-realm-chip]'?null:generic)
+  };
+  const window={
+    turnstile:{render:(selector,options)=>{renders.push({selector,...options});return 1;}},
+    addEventListener:(name,callback)=>listeners.set(name,callback)
+  };
+  const completion=runInNewContext(publicTicketSource,{
+    document,window,URLSearchParams,location:{search:'',pathname:'/public-tickets/sunveil'},
+    requestAnimationFrame:callback=>queueMicrotask(callback),setTimeout,
+    fetch:async (url,options)=>{
+      requests.push({url,method:options?.method??'GET'});
+      return {ok:true,json:async()=>({event:{accessMode:'public',name:'SUNVEIL',realm:'fire',minimumAge:21,ticketSalesOpen:salesOpen},turnstileSiteKey:'fixture-sitekey',applicationsReady:true})};
+    }
+  });
+  if(delayed){
+    // Allow all initial render work (including RAF callbacks) to run while
+    // the geometry is still provisional, then deliver the window load.
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(renders.length,0,'Never choose an irreversible Turnstile size before layout styles finish');
+    width=finalWidth;document.readyState='complete';listeners.get('load')?.();
+  }
+  await completion;
+  assert.deepEqual(requests,[{url:'/api/app-config?event=sunveil',method:'GET'}]);
+  if(!salesOpen){
+    assert.equal(renders.length,0);
+    assert.ok(controls.every(control=>control.disabled));
+    assert.match(status.textContent,/not open yet/);
+    return;
+  }
+  assert.equal(renders.length,1);
+  assert.equal(renders[0].selector,'#public-turnstile-widget');
+  assert.equal(renders[0].size,expected);
+  assert.equal(renders[0].sitekey,'fixture-sitekey');
+  assert.equal(renders[0].action,'public_ticket');
+  assert.equal(renders[0].theme,'dark');
+}
+await publicTicketLayout({viewport:390,initialWidth:260,finalWidth:316,delayed:true,expected:'normal'});
+await publicTicketLayout({viewport:320,initialWidth:246,finalWidth:246,delayed:true,expected:'compact'});
+await publicTicketLayout({viewport:430,initialWidth:356,finalWidth:356,expected:'normal'});
+await publicTicketLayout({viewport:390,initialWidth:260,finalWidth:316,delayed:true,salesOpen:false});
+console.log('Public ticket Turnstile: delayed normal/compact geometry, already-loaded layout, preserved action and closed sales passed.');
