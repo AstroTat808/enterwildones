@@ -58,7 +58,7 @@ export function deploymentCenterHandler({read=deploymentCenter,queue=releaseQueu
     if(url.searchParams.get('format')==='json'){
       try{
         const runtime=identity(context,PUBLISHED_BUILD_SHA)||(validSha(PUBLISHED_BUILD_SHA)?{sha:PUBLISHED_BUILD_SHA,deployId:validDeploy(context?.deploy?.id)?context.deploy.id:null,published:null}:null);
-        const data=await read({reviewedTree:rawEnv('RELEASE_164_REVIEWED_TREE'),token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime});
+        const data=await read({reviewedTree:rawEnv('RELEASE_164_REVIEWED_TREE'),adminReview:rawEnv('RELEASE_ADMIN_REVIEW'),token:rawEnv('WILDONES_NETLIFY_RELEASE_READ_TOKEN'),runtime});
         return Response.json(data,{headers});
       }catch{return Response.json({error:'Deployment evidence is unavailable.'},{status:503,headers});}
     }
